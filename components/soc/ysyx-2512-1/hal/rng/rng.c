@@ -16,8 +16,9 @@ ecos_err_t hal_rng_init(hal_rng_id_t id, const hal_rng_config_t *config)
     if (!rng_id_is_valid(id) || config == NULL)
         return ECOS_ERR_INVALID_ARGUMENT;
 
-    REG_RNG_0_SEED = config->seed;
+    /* The RNG only latches SEED while enabled. */
     REG_RNG_0_CTRL = RNG_CTRL_ENABLE;
+    REG_RNG_0_SEED = config->seed;
     return ECOS_OK;
 }
 
