@@ -1,0 +1,36 @@
+schema: 2
+id: starrysky-l5
+name: StarrySky L5
+aliases:
+  - l5
+category: StarrySkyL5
+arch: riscv
+target: ysyx-2611
+build:
+  default_profile: xip
+  profiles:
+    - xip
+  components:
+    - bsp-starrysky-l5
+resources:
+  console:
+    driver: driver-uart
+    instance: 0
+  i2c-bus:
+    driver: driver-i2c
+    controller: 0
+  qspi-bus:
+    driver: driver-qspi
+    controller: 0
+    clock_divider: 3
+  pwm-output:
+    driver: driver-pwm
+    controller: 0
+    channel: 0
+    gpio:
+      controller: 1
+      pin: 10
+monitor:
+  baudrate: 115200
+kconfig:
+  board: board.kconfig

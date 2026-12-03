@@ -4,6 +4,8 @@
 
 面向应用的公共文档：
 
+- [StarrySky L5 / YSYX-9](../components/soc/ysyx-2611/README.md) — `ysyx-2611` 轮询 Target、板级资源与 RTL 仿真
+
 - [install.md](install.md) — 安装指南：Python 安装器、安装路径、工具链处理与多版本切换
 - [cli.md](cli.md) — `ecos` CLI 命令、JSON 输出和工程工作流
 - [versioning.md](versioning.md) — 维护分支和开发分支命名、SemVer 与发布门槛

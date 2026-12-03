@@ -1,0 +1,20 @@
+config SOC_YSYX_2611
+    bool
+    default y
+
+menu "YSYX-9 clocks"
+    config YSYX_2611_UART0_CLOCK_HZ
+        int "UART0 peripheral clock (Hz)"
+        default 25000000
+        range 1000000 100000000
+        help
+            UART0 is 25 MHz in bypass, CPU/4 with PLL enabled. The default
+            covers bypass and the 100 MHz CPU strap. Other straps need an override.
+    config YSYX_2611_APB_CLOCK_MHZ
+        int "APB clock override (MHz, 0 = detect PLL/bypass)"
+        default 0
+        range 0 400
+        help
+            Current RTL selects 25 MHz in bypass and 100 MHz with PLL enabled.
+            Override only for a modified RTL clock tree.
+endmenu

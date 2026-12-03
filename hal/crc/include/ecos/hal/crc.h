@@ -14,8 +14,8 @@ typedef enum {
     HAL_CRC_ID_COUNT
 } hal_crc_id_t;
 
-/* CTRL 位布局（ysyx-2512 冒烟实测）：bit0 使能、bit3 装载 INIT、
- * bits[6:5] 模式选择；各模式对应的多项式/位宽由 SoC 定义。 */
+/* mode 对应的多项式/位宽及寄存器布局由 SoC 定义；
+ * 应用传递逻辑模式编号，具体 CTRL 位由 Target HAL 编码。 */
 typedef struct {
     uint32_t init_value;
     uint32_t xor_out;
