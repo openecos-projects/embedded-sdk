@@ -1,5 +1,7 @@
 # ECOS Embedded SDK 3.x 文档索引
 
+[SDK 开发与维护路线图](images/sdk-roadmap.svg) 按日历时间展示各版本的开发记录与维护计划。图中的历史起点分别取自 [1.0 仓库初始化](https://github.com/openecos-projects/embedded-sdk/commit/b290fa4)、[2.0 HAL 首次提交](https://github.com/openecos-projects/embedded-sdk/commit/f9db1ba)、[3.0 Python CLI](https://github.com/openecos-projects/embedded-sdk/commit/aca557f) 和 [3.1 的 CH32V103 适配](https://github.com/openecos-projects/embedded-sdk/commit/ccde44a)。3.2 从 `v3.1.1` 建立开发分支，预计于 2027 年 6 月发布；3.1 计划维护至 3.2 正式发布。
+
 面向应用的公共文档：
 
 - [install.md](install.md) — 安装指南：Python 安装器、安装路径、工具链处理与多版本切换

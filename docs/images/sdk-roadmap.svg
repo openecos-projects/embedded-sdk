@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1170" height="626" viewBox="0 0 1170 626" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">ECOS Embedded SDK 开发与维护路线图</title>
+  <desc id="desc">时间轴从 2025 年 10 月到 2027 年 6 月。3.2 开发与 3.1 维护并行；预计 2027 年 6 月发布 3.2，届时结束 3.1 维护。</desc>
+  <style>
+    text { font-family:system-ui,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif; fill:#183b40; }
+    .title { font-size:32px; font-weight:700; } .version { font-size:23px; font-weight:700; }
+    .sub,.axis,.legend { font-size:16px; fill:#42616a; } .date { font:15px system-ui,sans-serif; fill:#284e54; }
+    .year { font-size:20px; font-weight:650; } .plan { font-size:16px; font-weight:650; fill:#205b88; }
+  </style>
+  <rect width="1170" height="626" rx="14" fill="#f7faf9"/>
+  <text x="28" y="49" class="title">ECOS Embedded SDK 开发与维护路线图</text>
+  <g transform="translate(30 84)" class="legend">
+    <rect y="-12" width="26" height="12" rx="3" fill="#286b62"/><text x="36">开发记录</text>
+    <circle cx="166" cy="-6" r="6" fill="#163f39"/><text x="183">正式版标签</text>
+    <rect x="315" y="-12" width="26" height="12" rx="3" fill="#ffdfaa" stroke="#875c1a"/><text x="350">维护期（预计）</text>
+    <rect x="530" y="-12" width="26" height="12" rx="3" fill="#e4f0fa" stroke="#37749b" stroke-dasharray="4 2"/><text x="566">开发计划</text>
+  </g>
+  <rect x="23" y="107" width="1121" height="73" rx="5" fill="#e7efec"/>
+  <g class="year"><text x="34" y="152">版本与范围</text><text x="235" y="136">2025</text><text x="373" y="136">2026</text><text x="882" y="136">2027</text></g>
+  <g class="axis"><text x="235" y="166">10 月</text><text x="369" y="166">1 月</text><text x="495" y="166">4 月</text><text x="622" y="166">7 月</text><text x="749" y="166">10 月</text><text x="878" y="166">1 月</text><text x="1003" y="166">4 月</text><text x="1085" y="166">6 月</text></g>
+  <path d="M235 180V531 M363 111V531 M489 171V531 M616 171V531 M744 171V531 M873 111V531 M998 171V531" fill="none" stroke="#d4dfda"/>
+  <rect x="1083" y="180" width="42" height="351" fill="#dceaf3"/>
+  <path d="M23 246H1144 M23 314H1144 M23 382H1144 M23 450H1144 M23 531H1144" fill="none" stroke="#d4dfda"/>
+  <g class="version"><text x="34" y="207">1.0</text><text x="34" y="276">2.0</text><text x="34" y="344">3.0</text><text x="34" y="412">3.1</text><text x="34" y="480">3.2</text></g>
+  <g class="sub"><text x="34" y="232">L3、C2 板卡</text><text x="34" y="301">HAL 与驱动</text><text x="34" y="369">CLI 与工程模型</text><text x="34" y="437">CH32V103 适配</text><text x="34" y="506">2611 班车芯片适配</text></g>
+  <g fill="#286b62"><rect x="235" y="207" width="116" height="14" rx="4"/><rect x="482" y="275" width="72" height="14" rx="4"/><rect x="697" y="343" width="78" height="14" rx="4"/><rect x="775" y="411" width="58" height="14" rx="4"/></g>
+  <g class="date"><text x="235" y="201">10.01 → 12.23</text><text x="482" y="269">03.27 → 05.18</text><text x="697" y="337">08.28 → 10.23</text><text x="775" y="405">10.23 → 12.04</text></g>
+  <rect x="833" y="411" width="271" height="14" rx="4" fill="#ffdfaa" stroke="#875c1a"/>
+  <g fill="#163f39"><circle cx="351" cy="214" r="6"/><circle cx="554" cy="282" r="6"/><circle cx="775" cy="350" r="6"/><circle cx="833" cy="418" r="6"/></g>
+  <text x="853" y="444" class="sub">v3.1.1 发布后进入维护期</text>
+  <rect x="833" y="479" width="271" height="14" rx="4" fill="#e4f0fa" stroke="#37749b" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="833" y="472" class="date">12.04 建立开发分支</text>
+  <path d="M1104 418V486" stroke="#467490" fill="none" stroke-dasharray="3 3"/>
+  <text x="1123" y="519" text-anchor="end" class="plan">预计 2027.06 发布 3.2，同步结束 3.1 维护</text>
+  <text x="32" y="567" class="sub">3.2 目标　YSYX-9（PR #34，轮询 BSP）、ECOS-C6、ECOS-T4。</text>
+  <text x="32" y="599" class="sub">历史区间从可定位的版本工作提交画至正式版标签，日期按 UTC+8。计划终点按月表示。</text>
+</svg>

@@ -9,6 +9,8 @@ SDK 3.0 引入了Driver和BSP层，将SoC和板卡定义分离开，方便用户
 SDK 和 CLI 正式版均为 `3.1.1`。本版新增实验性 CH32V103 支持。RTC 备份域修复已纳入，实机复测待完成。详见[发布说明](docs/release-notes-3.1.1.md)。
 版本与发布规则见 [docs/versioning.md](docs/versioning.md)。
 
+![ECOS Embedded SDK 开发与维护甘特图，覆盖 1.0 至 3.2。3.1 预计维护至 3.2 正式发布，目标窗口为 2027 年 6 月。](docs/images/sdk-roadmap.svg)
+
 ---
 
 ## 目录
