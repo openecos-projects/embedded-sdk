@@ -47,7 +47,7 @@ class Ysyx2611Test(unittest.TestCase):
                 command += ["-I" + str(SDK_ROOT / "hal" / peripheral / "include"),
                             str(SOC / "hal" / peripheral / (peripheral + ".c"))]
             command += [str(SOC / "tests/test_mmio.c"), "-o", str(binary)]
-            subprocess.run(command, check=True, capture_output=True, text=True)
+            subprocess.run(command, check=True)
             subprocess.run([str(binary)], check=True, timeout=10)
 
 

@@ -44,9 +44,12 @@ int main(void)
     assert(hal_gpio_configure(HAL_GPIO_PORT_1, 15, &gpio) == ECOS_OK);
     assert(REG_GPIO_1_PADDIR == 0x8000u);
 
+    uint32_t pinmux_before_uart = REG_GPIO_1_IOFCFG;
+    assert(pinmux_before_uart == ((1u << 10) | (1u << 11) | (1u << 13)));
     REG_RCU_0_STAT = 0u;
     assert(hal_uart_init(HAL_UART_PORT_1, &uart) == ECOS_OK);
-    assert(REG_GPIO_1_IOFCFG == 3u && REG_GPIO_0_IOFCFG == 0x1ffu);
+    assert(REG_GPIO_1_IOFCFG == (pinmux_before_uart | 3u));
+    assert(REG_GPIO_0_IOFCFG == 0x1ffu);
     assert(REG_UART_1_DIV == 216u && REG_UART_1_LCR == 0x18u);
     assert(hal_clint_get_frequency_hz() == 25000000u);
     assert(hal_timer_init(0, &timer) == ECOS_OK);
