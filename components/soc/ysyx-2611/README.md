@@ -113,12 +113,11 @@ GPIO1[4:9] 对应 PS2/I2S，本适配尚未提供这两类 SDK HAL。
 
 ## 验证记录
 
-2026-12-03，Linux x86_64、xPack GCC 15.2.0-1、Verilator 5.034：
+以下是 PR #34 作者于 2026-12-03 在原始提交 `2252387` 上报告的结果。环境为 Linux x86_64、xPack GCC 15.2.0-1、Verilator 5.034，当时的 Board ID 为 `ecos-soc2609-sim`。外部 `ECOS_SoC2609` RTL 的 revision 尚待补充。
 
 - SDK CLI 单元测试：168 项，成功（1 项按环境跳过）。
-- SDK 官方 `ci_host_smoke.py --skip-install --skip-tests --board starrysky-l5`：
-  21 个兼容示例全部构建成功，并校验产物 ISA/ABI/Board 信息。
-- `ysyx-2611-smoke` RTL 仿真：core 0 (`ysyx_24070003`) bypass 25 MHz、
+- 板卡构建矩阵：21 个兼容示例全部构建成功，并校验产物 ISA/ABI/Board 信息。
+- 原 `soc2609-smoke` RTL 仿真：core 0 (`ysyx_24070003`) bypass 25 MHz、
   core 0 PLL 100 MHz、core 6 (`ysyx_26030082`) bypass 25 MHz，均得到
   `[TB][SDK2609] PASS`。其余核与时钟组合尚未运行。
 - ELF 检查：ELF32、RVE/soft-float、`rv32e2p0`、入口 `0x30000000`，
