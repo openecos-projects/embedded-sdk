@@ -1,0 +1,12 @@
+schema: 1
+id: bsp-starrysky-l5
+name: StarrySky L5 BSP
+cmake_target: ecos::bsp::starrysky_l5
+sources:
+  - bsp/console.c
+include_dirs:
+  - ../include
+dependencies:
+  - core-runtime
+private_dependencies:
+  - driver-uart

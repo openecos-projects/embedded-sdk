@@ -16,7 +16,7 @@ typedef enum {
 
 /* 该 RTC 是自由运行计数器加闹钟比较，不是日历钟。
  * prescaler 为输入时钟分频比，硬件写入 PSCR = prescaler - 1；
- * alarm_enabled 非零时同时使能闹钟触发（CTRL bit4）。 */
+ * alarm_enabled 非零时同时使能闹钟触发，CTRL 位由 Target HAL 编码。 */
 typedef struct {
     uint32_t prescaler;
     uint8_t alarm_enabled;
