@@ -6,6 +6,8 @@ English | [中文](README.md)
 
 Built around the new **HAL V2** hardware abstraction layer, this SDK utilizes Kconfig for graphical configuration and the CMake/Ninja build system, aiming to provide an efficient and secure embedded development experience.
 
+SDK and CLI version `3.1.1` add experimental CH32V103 support. This release includes the RTC backup-domain fix. Hardware retesting of `rtc-counter` is pending. See the [release notes](docs/release-notes-3.1.1.md).
+
 ---
 
 ## Table of Contents
@@ -52,17 +54,16 @@ ecos/embedded-sdk/
   (`riscv-none-elf-gcc`, selected and verified for the host by the installer)
 - CMake 3.20 or newer (the installer pins `cmake==3.31.10` in the SDK)
 - Ninja (the installer pins `ninja==1.11.1.4` in the SDK)
+- wlink 0.1.3 (selected and verified for the host by the installer; used by `ecos flash`)
 - Python 3.9 or newer
 
 #### Quick Installation
-Run the Python installer. On GNU/Linux it installs to
-`~/.local/share/ecos/sdk/3.0.0` by default together with the pinned toolchain and the
-CMake/Ninja build dependencies selected for the current host:
+Extract the release archive and run the Python installer. It installs the SDK in a versioned directory along with the host CLI, pinned toolchain, wlink, CMake and Ninja.
 ```bash
 python3 tools/install.py
 ```
-The installer reads the SDK `3.0.0` identity from `tools/sdk-manifest.json`, copies the
-manifest, and registers the installed SDK as active. It detects Bash, Zsh, Fish, or
+The installer reads the SDK `3.1.1` identity from `tools/sdk-manifest.json`
+and registers the installed SDK as active. It detects Bash, Zsh, Fish, or
 PowerShell, installs the matching `ecos` completion, and maintains a marked `ECOS SDK`
 block in that shell's user startup file. The block adds the SDK CLI and host build-tool
 paths plus completion; it does not persist `ECOS_SDK_HOME`. Reload the file using the
@@ -72,14 +73,16 @@ without writes or network access first with:
 python3 tools/install.py --dry-run
 ```
 
-Use `--archive <path>` for an offline xPack archive; the first Python/CMake/Ninja install
-still needs PyPI or a populated pip cache. `--skip-toolchain` skips only the cross compiler;
-the SDK's Python, CMake, and Ninja dependencies are still installed. Use
+Use `--archive <path>` for an offline xPack archive and `--wlink-archive <path>` for an
+offline wlink archive; the first Python/CMake/Ninja install still needs PyPI or a populated
+pip cache. `--skip-toolchain` skips only the cross compiler and `--skip-wlink` skips only
+wlink; the SDK's Python, CMake, and Ninja dependencies are still installed. Use
 `--shell bash|zsh|fish|powershell` to override shell
 detection, `--shell-profile <path>` to select a startup file, or `--shell none` to
-disable shell configuration. `--prefix <path>` names the parent directory; the installer
-appends the version from the SDK manifest. For example, `--prefix ~/ecos-sdks` installs
-this release at `~/ecos-sdks/3.0.0`. Use `--registration-name <name>` to choose the registration,
+disable shell configuration. For release installations, `--prefix <path>` names the
+parent directory and the installer appends the manifest version, for example
+`~/ecos-sdks/<sdk_version>`. Development mode keeps using the checkout.
+Use `--registration-name <name>` to choose the registration,
 `--no-activate` to preserve the current global selection, or `--force` to redeploy the SDK,
 replace its registration, and reinstall the toolchain when enabled. Use
 `--replace-registration` or `--force-toolchain` to force only that part. See
@@ -97,8 +100,8 @@ Toolchain detection, status inspection, and installation are provided by the Pyt
 ecos sdk register /path/to/checkout --name dev --activate
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.0.0
-ecos sdk pin 3.0.0 --project /path/to/project
+ecos sdk use 3.1.1
+ecos sdk pin 3.1.1 --project /path/to/project
 ecos sdk doctor
 ecos project list
 ecos project create hello --path ~/workspace
@@ -125,7 +128,7 @@ writes. Use `--archive <path>` to import an offline official archive.
 
 ### 4. Standard Development and Testing Workflow (Must Read)
 
-SDK 3.0 projects are created and orchestrated by the Python `ecos` CLI. Core builds use
+SDK 3.1 projects are created and orchestrated by the Python `ecos` CLI. Core builds use
 CMake and Ninja. Keep application projects outside the SDK installation and do not edit
 the source files under `examples/`.
 
@@ -162,6 +165,22 @@ ecos flash --project ~/my_workspace/my_smoke_test
 ecos monitor --project ~/my_workspace/my_smoke_test --port /dev/ttyUSB0
 ```
 
+#### Optional Agent Skill
+
+The SDK includes a portable [ECOS SDK Agent Skill](.agents/skills/ecos-sdk/SKILL.md)
+for project development, porting, troubleshooting and evidence-based hardware
+validation. It queries the selected SDK instead of embedding a Board capability
+list. Installation into an external application or user skills directory is opt-in:
+
+```bash
+python3 tools/install_skill.py --project /path/to/app --dry-run
+python3 tools/install_skill.py --project /path/to/app
+```
+
+The normal SDK installer does not enable it or edit Agent settings. See
+[docs/agent-skill.md](docs/agent-skill.md) for safe updates, client discovery,
+Windows usage and the optional read-only project checker.
+
 ---
 
 ### 5. HAL V2 API Migration Guide
@@ -178,7 +197,7 @@ The SDK has completely deprecated the low-level register direct operation code f
 ### 6. Third-Party Component Support
 
 #### ECOS Core Runtime (Errors and Logging)
-Core Runtime and the minimal libc subset are included by default in SDK 3.0 projects. Core Runtime provides shared `ECOS_ERR_*` error semantics and a heap-free logging service; libc supplies the memory operations needed by the freestanding compiler. A successfully initialized BSP Console installs itself as the log writer; output defaults to ASCII with CRLF line endings and no ANSI color.
+Core Runtime and the minimal libc subset are included by default in SDK 3.x projects. Core Runtime provides shared `ECOS_ERR_*` error semantics and a heap-free logging service; libc supplies the memory operations needed by the freestanding compiler. A successfully initialized BSP Console installs itself as the log writer; output defaults to ASCII with CRLF line endings and no ANSI color.
 
 - **Code Usage Example**:
   ```c

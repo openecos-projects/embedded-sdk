@@ -1,7 +1,7 @@
 # ECOS Python CLI
 
-该目录保存 SDK 3.0 Python `ecos` CLI 的包配置、源码、工具链清单和测试。
-命令层级、已实现能力和 3.0 计划接口见
+该目录保存 SDK 3.x Python `ecos` CLI 的包配置、源码、工具链清单和测试。
+命令层级、已实现能力和 3.x 计划接口见
 [`docs/cli.md`](../../docs/cli.md)。
 
 从仓库直接运行：
@@ -46,13 +46,12 @@ python3 tools/ecos.py completion powershell
 可用 `--shell` 覆盖识别结果、`--shell-profile` 指定启动文件或用 `--shell none`
 禁用配置。
 
-安装器从 `tools/sdk-manifest.json` 读取版本号和模式。当前仓库为 `development` 通道，
-默认注册 checkout 而不复制 SDK；正式 `release` 制品才部署到版本目录。
+安装器从 `tools/sdk-manifest.json` 读取版本号和模式。3.1.1 正式版默认部署到版本目录。
 在 release 模式下，`--prefix` 是版本目录的父目录，实际安装目标自动追加清单版本号。
 完整路径、共享工具链及用户 BSP 布局见 [`docs/install.md`](../../docs/install.md)。
 
 主机级 `bin/ecos` 与 `bin/ecos.cmd` 由 Python 安装器生成；旧版 Shell 工程入口已从
-源码树移除，也不会出现在 3.0 帮助或自动补全中。
+源码树移除，也不会出现在 3.x 帮助或自动补全中。
 
 构建或安装 Python 包时，以本目录作为项目根目录：
 

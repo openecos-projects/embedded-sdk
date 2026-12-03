@@ -1,9 +1,7 @@
-# ECOS SDK 3.0 安装指南
+# ECOS SDK 3.1 安装指南
 
-`tools/sdk-manifest.json` 是 SDK 身份、版本和发布文件范围的来源。使用
-`development` 通道清单的 checkout 从源码运行 `python3 tools/install.py` 时默认只注册
-源码树，不复制 SDK；带有 `release` 通道清单的正式制品才会部署到版本目录。本
-3.0.0 正式发布使用 `release` 通道。
+正式版 SDK 和 CLI 的版本均为 `3.1.1`。安装器读取 `tools/sdk-manifest.json` 的 `release` 通道，将发布包安装到版本目录。如需在源码树中开发，可显式选择 `--mode development`。版本、分支及发布门槛见
+[versioning.md](versioning.md)。
 
 ## 1. 开发 checkout
 
@@ -16,9 +14,9 @@ ecos sdk current
 ```
 
 开发模式把 checkout 注册为 `checkout`，源码修改立即生效。安装器还会在用户级目录安装
-Python `ecos` 启动器、CLI 依赖、CMake、Ninja、Shell 补全，以及缺失时的锁定工具链。
+Python `ecos` 启动器、CLI 依赖、CMake、Ninja、wlink、Shell 补全，以及缺失时的锁定工具链。
 `--dry-run` 不写文件也不访问网络。使用 `--skip-toolchain` 可暂缓交叉编译器安装；随后运行
-`ecos toolchain install`。
+`ecos toolchain install`。使用 `--skip-wlink` 可暂缓 wlink 烧录工具安装。
 
 要注册另一个 checkout 而不运行安装器，可执行：
 
@@ -26,10 +24,27 @@ Python `ecos` 启动器、CLI 依赖、CMake、Ninja、Shell 补全，以及缺�
 ecos sdk register /path/to/checkout --name dev --kind checkout --activate
 ```
 
+### 切换开发分支时刷新注册信息
+
+同一路径切到 `3.2-dev` 后，注册项和工程 pin 中保存的旧身份不会自动更新。
+如果出现 `no longer matches registration` 或 pin 身份不一致，先核对当前清单和
+`ecos sdk list`，不要关闭校验或把正式 `3.0.0` 安装重命名为开发版本。
+对于确实指向此 checkout 的旧注册名，可显式刷新并重新 pin：
+
+```bash
+ecos sdk register /path/to/checkout --name dev --kind checkout --replace --activate
+ecos sdk pin dev --project /path/to/project
+```
+
+这里 `dev` 必须替换为该 checkout 的实际旧注册名；只有确认其路径正确后才使用
+`--replace`。需要同时保留不同开发线时，使用独立 checkout / worktree 和不同注册名，
+不要让旧工程 pin 随同一路径的分支切换而漂移。安装器 `--replace-registration`
+同样需要显式选择，不会自动修改已有工程 pin。
+
 ## 2. 正式 release
 
 发布制品须由匹配 `tools/sdk-manifest.json` 中 `sdk_version` 的 Git tag 生成，清单
-`channel` 必须为 `release`。发布脚本只打包清单 `release.paths` 声明的 3.0 路径，并排除
+`channel` 必须为 `release`。发布脚本只打包清单 `release.paths` 声明的 SDK 路径，并排除
 `release.exclude` 列出的用户 BSP、测试和开发目录；未声明的工作树文件不会进入制品。
 
 发布脚本同时生成归档对应的 SPDX 2.3 文件清单和锁定主机依赖清单
@@ -65,7 +80,7 @@ release 模式把声明的 SDK 文件先复制到同一文件系统的 staging �
 
 全局 `ecos` CLI 不绑定某个 SDK 版本。GNU/Linux 和 macOS 默认入口是
 `~/.local/bin/ecos`，Windows 默认入口是 `%LOCALAPPDATA%\ECOS\bin\ecos.cmd`。
-CLI 包、Python 依赖、CMake、Ninja 和补全安装在主机级目录；切换 active SDK 只修改
+CLI 包、Python 依赖、CMake、Ninja、wlink 和补全安装在主机级目录；切换 active SDK 只修改
 注册表，不重写 `PATH`。可通过 `--host-prefix PATH` 指定主机工具前缀。
 
 交叉编译器按 `<toolchain-id>/<release>/<host>` 共享安装：
@@ -79,6 +94,50 @@ CLI 包、Python 依赖、CMake、Ninja 和补全安装在主机级目录；切�
 当前 SDK 锁定 xPack GNU RISC-V Embedded GCC `15.2.0-1`，编译器命令前缀是
 `riscv-none-elf-`。`ecos build` 通过工具链状态解析绝对路径，不要求把交叉编译器加入
 全局 `PATH`。下载缓存独立于安装目录；清理缓存不会删除已安装工具链。
+
+wlink 同样按 `<release>/<host>` 安装在主机级目录：
+
+| 平台 | 默认 wlink 根目录 |
+| --- | --- |
+| GNU/Linux | `~/.local/lib/ecos/tools/wlink/` |
+| macOS | `~/.local/lib/ecos/tools/wlink/` |
+| Windows | `%LOCALAPPDATA%\ECOS\lib\ecos\tools\wlink\` |
+
+当前锁定 wlink `0.1.3`。`ecos flash` 默认使用该受管安装；`--tool PATH` 或
+`ECOS_WLINK` 可覆盖。当前 pin 提供 `linux-x86_64`、`macos-arm64` 和
+`windows-x86_64` 资产；其他宿主会跳过 wlink 安装，需要手动提供可执行文件。
+
+Windows 的默认受管资产现在是
+`wlink-v0.1.3-win-x86.zip`。它使用原生 WCH 驱动路径，适配常见的
+WCH-Link WDM 驱动 `WCHLink_A64`，因此普通 Windows WCH-Link 安装不需要改设备标识或
+切换调试接口驱动。x86 wlink 可以在 Windows x64 上正常运行；这里的
+`windows-x86_64` 是主机平台键，不表示下载 x64 wlink。
+
+如果旧版本已经安装了 Windows x64 受管 wlink，请用修复后的 SDK checkout 执行一次：
+
+```powershell
+python tools/install.py --force --skip-toolchain --shell none
+```
+
+`--force` 会用默认 x86 资产替换同版本旧安装。若不能替换现有安装，可先执行
+`python tools/install.py --skip-wlink --shell none`，删除旧的受管 wlink 目录后再运行
+安装器。保留发行包文件和自定义工具的用户也可以继续显式指定：
+
+```powershell
+ecos flash --tool C:\tools\wlink-x86\wlink.exe
+# 或在当前 PowerShell 会话设置
+$env:ECOS_WLINK = "C:\tools\wlink-x86\wlink.exe"
+ecos flash
+```
+
+x64 wlink 仍可从 [wlink v0.1.3 release](https://github.com/ch32-rs/wlink/releases/tag/v0.1.3)
+手动下载，但它使用 nusb/WinUSB 后端，需要通过其他工具修改 WCH-Link 调试设备标识
+或绑定 WinUSB（复合设备还需正确的 USBCCGP 父驱动）。给 x64 程序补
+`CH375DLL64.dll` 不能解决驱动不兼容问题。改绑调试接口可能影响 WCH-LinkUtility/MRS，
+请不要替换串口接口驱动。
+
+遇到 `incompatible driver is installed for this interface` 时，CLI 返回配置诊断
+`ECOS_FLASH_DRIVER_INCOMPATIBLE`，不会自动换工具、重绑驱动或继续擦写。
 
 用户 BSP 存在版本目录之外：
 
@@ -117,6 +176,29 @@ python3 tools/install.py --skip-toolchain
 ecos toolchain install
 ```
 
+wlink 也可离线安装或暂缓：
+
+```bash
+python3 tools/install.py --wlink-archive /path/to/wlink-v0.1.3-linux-x64.tar.gz
+python3 tools/install.py --skip-wlink
+```
+
+`--skip-wlink` 之后可设置 `ECOS_WLINK` 或 `--tool` 指向手动准备的 wlink。
+
+### 更新已安装 CLI 的内置清单
+
+全局 `ecos` 使用主机级安装中的 Python 包和工具链清单；修改 SDK checkout 中的 JSON
+不会自动更新该副本。更新到修复 CH32V103 ISA/ABI 声明的代码后，应从此 checkout
+重跑安装器以刷新 CLI（PowerShell 将 `python3` 换为 `python`）：
+
+```bash
+python3 tools/install.py --skip-toolchain --skip-wlink --shell none
+```
+
+该命令仍会检查/安装主机 Python、CMake/Ninja 依赖并注册 SDK；不会重装交叉工具链和
+wlink，也不修改 Shell 配置。若有同名 SDK 注册冲突，确认目标 checkout 后添加
+`--replace-registration`。不要只修改已安装目录里的 JSON 作为长期修复。
+
 ## 5. 注册表与多版本
 
 默认注册表为 GNU/Linux `${XDG_CONFIG_HOME:-~/.config}/ecos/sdks.json`、macOS
@@ -127,10 +209,10 @@ ecos toolchain install
 ```bash
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.0.0
-ecos sdk pin 3.0.0 --project /path/to/project
+ecos sdk use 3.1.1
+ecos sdk pin 3.1.1 --project /path/to/project
 ecos sdk doctor
-ecos sdk unregister 3.0.0
+ecos sdk unregister 3.1.1
 ```
 
 `unregister` 只移除注册关系，不删除 checkout 或正式安装目录。SDK 选择优先级为单次
@@ -158,7 +240,22 @@ ecos completion bash
 
 安装结束后打开新终端，或重新加载对应启动文件。`--shell none` 不修改启动文件。
 
-## 7. 验证与移除
+## 7. 可选 Agent Skill
+
+SDK 自带 `.agents/skills/ecos-sdk/`，普通安装器不自动修改任何 Agent 设置。
+在 SDK 外的应用工程中使用时，可单独选择项目级、用户级或客户端自定义 Skill 目录：
+
+```bash
+python3 tools/install_skill.py --project /path/to/app --dry-run
+python3 tools/install_skill.py --project /path/to/app
+# 用户级是显式 opt-in：python3 tools/install_skill.py --user
+```
+
+Windows 使用 `python`。脚本离线运行，拒绝覆盖未受管或已被用户修改的同名 Skill；
+更新需显式 `--update`，不支持强制清除用户改动。安装 Skill 不会选择/切换 SDK，也不会
+自动构建或烧录。客户端发现、维护和只读诊断助手详见 [agent-skill.md](agent-skill.md)。
+
+## 8. 验证与移除
 
 ```bash
 ecos sdk current --format json
@@ -167,11 +264,11 @@ ecos toolchain status --format json
 ecos doctor --project /path/to/project --format json
 ```
 
-移除正式版本前先确认没有工程 pin 使用它，并预览准确路径：
+移除正式版本前先确认工程 pin 的使用情况，并预览准确路径。
 
 ```bash
-ecos sdk uninstall 3.0.0 --dry-run --format json
-ecos sdk uninstall 3.0.0
+ecos sdk uninstall 3.1.1 --dry-run --format json
+ecos sdk uninstall 3.1.1
 ```
 
 卸载命令只删除带有效安装标记、内容摘要未改变且没有其他注册项引用的 release 版本目录，
