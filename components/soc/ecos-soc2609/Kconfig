@@ -1,0 +1,20 @@
+config SOC_ECOS_SOC2609
+    bool
+    default y
+
+menu "ECOS SoC2609 clocks"
+    config SOC2609_UART0_CLOCK_HZ
+        int "UART0 peripheral clock (Hz)"
+        default 25000000
+        range 1000000 100000000
+        help
+            UART0 is 25 MHz in bypass, CPU/4 with PLL enabled. The default
+            covers bypass and the 100 MHz CPU strap. Other straps need an override.
+    config SOC2609_APB_CLOCK_MHZ
+        int "APB clock override (MHz, 0 = detect PLL/bypass)"
+        default 0
+        range 0 400
+        help
+            Current RTL selects 25 MHz in bypass and 100 MHz with PLL enabled.
+            Override only for a modified RTL clock tree.
+endmenu

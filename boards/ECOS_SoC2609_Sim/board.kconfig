@@ -1,0 +1,12 @@
+menu "ECOS SoC2609 simulation"
+    config BOARD_RAM_SIZE_KB
+        int
+        default 8192
+    config BOARD_FLASH_SIZE_KB
+        int
+        default 16384
+    config UART_BAUD_RATE
+        int "Console baud rate"
+        default 115200
+        range 1200 1000000
+endmenu

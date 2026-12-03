@@ -6,6 +6,7 @@
 - [install.md](install.md) — 安装指南：Python 安装器、安装路径、工具链处理与多版本切换
 - [cli.md](cli.md) — `ecos` CLI 命令、JSON 输出和工程工作流
 - [schemas.md](schemas.md) — Board、Target、Component 和 Example 的离线 schema 与样例
+- [ECOS SoC2609](../components/soc/ecos-soc2609/README.md) — Target 适配、启动内存、时钟与 Verilator 验证
 - [VS Code 扩展](../tools/vscode-ecos/README.md) — 3.0 CLI 的编辑器预览集成与构建任务
 - [toolchain-cli.md](toolchain-cli.md) — Python 工具链命令：`ecos` CLI 的工具链识别、状态检查与安装
 - [api/README.md](api/README.md) — 3.x 公共 API 概览：分层架构、错误模型、配置惯例与应用骨架

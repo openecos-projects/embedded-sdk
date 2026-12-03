@@ -1,0 +1,12 @@
+schema: 1
+id: bsp-ecos-soc2609-sim
+name: ECOS SoC2609 simulation BSP
+cmake_target: ecos::bsp::soc2609_sim
+sources:
+  - bsp/console.c
+include_dirs:
+  - ../include
+dependencies:
+  - core-runtime
+private_dependencies:
+  - driver-uart

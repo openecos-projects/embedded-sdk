@@ -1,0 +1,36 @@
+schema: 2
+id: ecos-soc2609-sim
+name: ECOS SoC2609 simulation
+aliases:
+  - ecos2609
+category: ECOS_SoC2609
+arch: riscv
+target: ecos-soc2609
+build:
+  default_profile: xip
+  profiles:
+    - xip
+  components:
+    - bsp-ecos-soc2609-sim
+resources:
+  console:
+    driver: driver-uart
+    instance: 0
+  i2c-bus:
+    driver: driver-i2c
+    controller: 0
+  qspi-bus:
+    driver: driver-qspi
+    controller: 0
+    clock_divider: 3
+  pwm-output:
+    driver: driver-pwm
+    controller: 0
+    channel: 0
+    gpio:
+      controller: 1
+      pin: 10
+monitor:
+  baudrate: 115200
+kconfig:
+  board: board.kconfig
