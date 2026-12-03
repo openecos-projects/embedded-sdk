@@ -19,9 +19,11 @@ SPEC.loader.exec_module(release)
 FIXTURE_RELEASE_PATHS = (
     "LICENSE",
     "README.md",
+    ".agents/skills/ecos-sdk",
     "boards",
     "tools/ecos_cli/src",
     "tools/install.py",
+    "tools/install_skill.py",
     release.MANIFEST_PATH,
 )
 FIXTURE_RELEASE_EXCLUDES = (
@@ -57,6 +59,10 @@ class ReleaseBuilderTest(unittest.TestCase):
             else:
                 path.mkdir(parents=True, exist_ok=True)
                 (path / ".keep").write_text("fixture\n", encoding="utf-8")
+        (root / ".agents/skills/ecos-sdk/SKILL.md").write_text(
+            "---\nname: ecos-sdk\ndescription: Release fixture\n---\n",
+            encoding="utf-8",
+        )
         (root / "boards/StarrySkyC1").mkdir(parents=True, exist_ok=True)
         (root / "boards/StarrySkyC1/Makefile").write_text(
             "legacy make entry\n", encoding="utf-8"
@@ -137,6 +143,8 @@ class ReleaseBuilderTest(unittest.TestCase):
             with zipfile.ZipFile(zip_path) as bundle:
                 names = set(bundle.namelist())
             self.assertIn(f"{prefix}/tools/install.py", names)
+            self.assertIn(f"{prefix}/tools/install_skill.py", names)
+            self.assertIn(f"{prefix}/.agents/skills/ecos-sdk/SKILL.md", names)
             self.assertFalse(any(name.startswith(f"{prefix}/bin/") for name in names))
             self.assertFalse(any(name.startswith(f"{prefix}/tools/fixdep/") for name in names))
             self.assertFalse(
@@ -198,6 +206,33 @@ class ReleaseBuilderTest(unittest.TestCase):
                 (output / "SHA256SUMS").read_text(encoding="ascii").splitlines(),
                 checksum_lines,
             )
+
+    def test_31_release_and_candidate_keep_exact_semver_identity(self):
+        for version in ("3.1.0-rc.1", "3.1.0"):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self.create_repository(root, version=version)
+                result = release.build_release(
+                    root, tag=f"v{version}", ref="HEAD", output_dir=root / "dist"
+                )
+                self.assertEqual(result["version"], version)
+                prefix = f"ecos-embedded-sdk-{version}"
+                with zipfile.ZipFile(root / "dist" / f"{prefix}.zip") as bundle:
+                    manifest = json.loads(bundle.read(f"{prefix}/{release.MANIFEST_PATH}"))
+                self.assertEqual(manifest["sdk_version"], version)
+                self.assertEqual(manifest["channel"], "release")
+                sbom = json.loads((root / "dist" / f"{prefix}.spdx.json").read_text())
+                self.assertEqual(sbom["packages"][0]["versionInfo"], version)
+
+    def test_matching_dev_prerelease_tag_cannot_bypass_release_channel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.create_repository(root, version="3.1.0-dev.0", channel="development")
+            with self.assertRaisesRegex(release.ReleaseError, "channel 'release'"):
+                release.build_release(
+                    root, tag="v3.1.0-dev.0", ref="HEAD", output_dir=root / "dist"
+                )
+            self.assertFalse((root / "dist").exists())
 
     def test_rejects_tag_that_does_not_match_manifest(self):
         with tempfile.TemporaryDirectory() as directory:

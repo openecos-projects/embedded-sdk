@@ -1,6 +1,6 @@
-# ECOS 3.0 命令行接口
+# ECOS 3.1 命令行接口
 
-本文管理 ECOS SDK 3.0 的 CLI 命令层级、命名规则、实现状态和公共行为。新增、重命名或
+本文管理 ECOS SDK 3.1 的 CLI 命令层级、命名规则、实现状态和公共行为。新增、重命名或
 废弃命令时，必须同时更新本文、Python 参数解析、帮助、四类 Shell 补全和对应测试。
 
 本文中的状态含义如下：
@@ -11,7 +11,7 @@
 | 计划中 | 已确定命令职责，但尚未实现；不得出现在正式帮助和补全中。 |
 | 已废弃 | 仅为迁移保留，执行时必须给出替代命令和移除版本。 |
 
-当前正式 CLI 包版本为 `3.0.0`。SDK 版本以 `tools/sdk-manifest.json` 为唯一来源，不能
+当前 CLI 包版本为 `3.1.1`。SDK 版本以 `tools/sdk-manifest.json` 为唯一来源，不能
 根据 CLI 包版本推断 SDK 版本。
 
 ## 1. 命令模型
@@ -72,14 +72,14 @@ ecos [--sdk NAME|VERSION|PATH] <command> [subcommand] [arguments] [options]
 `--sdk` 当前必须写在一级命令之前：
 
 ```bash
-ecos --sdk 3.0.0 toolchain status
+ecos --sdk 3.1.1 toolchain status
 ecos --sdk /path/to/sdk sdk current
 ```
 
 以下形式不属于当前语法：
 
 ```bash
-ecos toolchain --sdk 3.0.0 status
+ecos toolchain --sdk 3.1.1 status
 ```
 
 路径选择优先级固定为：命令行 `--sdk`、工程 pin、`ECOS_SDK_HOME` 兼容变量、
@@ -250,7 +250,7 @@ ecos project create hello --board starrysky-l4-c1
 ecos project create hello --name my-app
 ecos project create hello --name my-app --path ~/workspace --board starrysky-l4-c1
 ecos project create hello --target ysyx-2512-1
-ecos --sdk 3.0.0 project create hello --name hello-demo
+ecos --sdk 3.1.1 project create hello --name hello-demo
 ```
 
 创建后可随时切换硬件选择：
@@ -320,7 +320,8 @@ ecos menuconfig [--project PATH]
 ecos build [--project PATH] [--clean] [--format text|json]
 ecos clean [--project PATH] [--dry-run] [--format text|json]
 ecos doctor [--project PATH] [--format text|json]
-ecos flash [--project PATH] [--device DIRECTORY] [--format text|json]
+ecos flash [--project PATH] [--device DIRECTORY] [--tool PATH]
+           [--unprotect|--no-unprotect] [--format text|json]
 ecos monitor [--project PATH] [--port PORT] [--baudrate RATE]
              [--timeout SECONDS] [--expect TEXT] [--format text|json]
 ```
@@ -345,6 +346,21 @@ ecos monitor [--project PATH] [--port PORT] [--baudrate RATE]
 StarrySky L4C1 的 mass-storage provider 在 GNU/Linux、macOS 和 Windows 上由 Python 查找
 卷标，也允许 `--device` 显式指定挂载目录。`monitor` 使用 PySerial 发现或打开串口；JSON
 模式必须通过 `--timeout` 或 `--expect` 保证命令能够结束。
+
+CH32V103C8T6 声明 `provider: wlink`。此时 `--device` 不适用。工具选择顺序为
+`--tool`、`ECOS_WLINK`、Board 的显式 `flash.tool` 路径或自定义命令；Board 未指定工具
+或使用默认名称 `wlink` / `wlink.exe` 时，先查受管安装，缺失时才查 `PATH`。已有受管
+安装时，仅把其他 wlink 放到 `PATH` 不会覆盖它。
+
+命令会先运行 `wlink status` 检查读保护：若芯片处于保护状态，只有在
+`Board.flash.unprotect: true` 或显式 `--unprotect` 时才执行 `wlink unprotect`
+（全片擦除）后继续烧录，否则返回配置错误；`--no-unprotect` 可显式拒绝自动解除保护。
+
+Windows 默认受管 wlink 使用 x86 构建，兼容常见的 WCH WDM 驱动；`windows-x86_64`
+是主机平台键，不表示默认下载 x64 wlink。收到 `incompatible driver` 时返回
+`ECOS_FLASH_DRIVER_INCOMPATIBLE`（退出码 `3`），JSON 诊断的 `suggestion` 和文本输出
+会说明 x86 默认路径，以及 x64 wlink 所需的 WinUSB/设备标识设置。CLI 不会自动换工具、
+改绑驱动或继续擦写；驱动安装与已安装 CLI 清单的刷新方法见 [install.md](install.md)。
 
 `ecos clean` 只删除 CMake 缓存指向当前工程及其生成配置的 `build/`；无法识别的目录
 会保留并报错。`--dry-run` 返回待删除路径，不写入文件。`ecos build --clean` 保留为
@@ -447,6 +463,6 @@ ecos completion powershell
 4. 对机器接口增加 JSON envelope、诊断码和退出码契约测试。
 5. 更新 Bash、Zsh、Fish、PowerShell 补全及一致性测试。
 6. 将本文中的状态从“计划中”改为“已实现”，并补充完整参数说明。
-7. 涉及安装或迁移时同步更新 `docs/install.md` 和 SDK 3.0 开发边界。
+7. 涉及安装或迁移时同步更新 `docs/install.md` 和 [版本管理与发布规则](versioning.md)。
 
 命令只有在实现、帮助、补全、文档和测试一致时，才可以标记为“已实现”。

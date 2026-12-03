@@ -27,11 +27,11 @@ REPOSITORY_ROOT = Path(__file__).parents[3]
 
 class ToolchainInstallerTest(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
+        registry_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(registry_dir.cleanup)
         environment = mock.patch.dict(os.environ, {
-            "ECOS_SDK_HOME": "",
-            "ECOS_SDK_REGISTRY": str(Path(directory.name) / "sdks.json"),
+            "ECOS_SDK_HOME": str(REPOSITORY_ROOT),
+            "ECOS_SDK_REGISTRY": str(Path(registry_dir.name) / "sdks.json"),
         })
         environment.start()
         self.addCleanup(environment.stop)
@@ -270,8 +270,6 @@ class ToolchainInstallerTest(unittest.TestCase):
         with redirect_stdout(output):
             result = main(
                 [
-                    "--sdk",
-                    str(REPOSITORY_ROOT),
                     "toolchain",
                     "detect",
                     "--host",
@@ -298,8 +296,6 @@ class ToolchainInstallerTest(unittest.TestCase):
         with redirect_stdout(output):
             result = main(
                 [
-                    "--sdk",
-                    str(REPOSITORY_ROOT),
                     "toolchain",
                     "detect",
                     "--host",
@@ -322,8 +318,6 @@ class ToolchainInstallerTest(unittest.TestCase):
         with redirect_stdout(output):
             result = main(
                 [
-                    "--sdk",
-                    str(REPOSITORY_ROOT),
                     "toolchain",
                     "detect",
                     "--format",
@@ -348,8 +342,6 @@ class ToolchainInstallerTest(unittest.TestCase):
             with redirect_stdout(output), redirect_stderr(errors):
                 result = main(
                     [
-                        "--sdk",
-                        str(REPOSITORY_ROOT),
                         "toolchain",
                         "install",
                         "--host",
