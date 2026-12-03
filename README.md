@@ -170,10 +170,11 @@ Core Runtime 和 libc 子集是 SDK 3.0 工程的默认组件。Core Runtime 提
 
 - `1.0`：维护 `v1.0.0` 及后续 `1.x` 稳定修复
 - `main`：默认分支，集成已发布的 SDK 版本
-- `v3.0`：SDK 3.0 版本维护分支（原 `3.0-dev`）
+- `3.0`、`3.1`：分别维护 SDK 3.0 和 3.1 系列
+- `3.2-dev`：SDK 3.2 功能开发分支
 - `starryskypi`：StarrySkyPi 产品线分支
 
-完整规则见 [docs/branching.md](docs/branching.md)。
+维护分支使用 `主版本.次版本`，开发分支追加 `-dev`。正式发布标签使用 `v主版本.次版本.补丁号`，例如 `v3.1.1`。
 
 ---
 
