@@ -4,6 +4,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 SDK_ROOT = Path(__file__).parents[3]
@@ -21,8 +23,15 @@ class Soc2609Test(unittest.TestCase):
             self.assertEqual(main(prefix + ["validate", "--project",
                 str(Path(directory) / "soc2609-smoke")]), 0)
             # No fictitious interrupt capability on the polling target.
-            self.assertNotEqual(main(prefix + ["project", "create", "timer-interrupt",
-                "--board", "ecos-soc2609-sim", "--path", directory]), 0)
+            # Capture the expected diagnostic so a passing negative test does
+            # not print an ECOS-ERR line that looks like a suite failure.
+            output = StringIO()
+            with redirect_stdout(output), redirect_stderr(output):
+                result = main(prefix + ["project", "create", "timer-interrupt",
+                    "--board", "ecos-soc2609-sim", "--path", directory])
+            self.assertNotEqual(result, 0, output.getvalue())
+            self.assertIn("ECOS_PROJECT_CAPABILITY_MISMATCH", output.getvalue())
+            self.assertIn("interrupt, timer-interrupt", output.getvalue())
 
     @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("cc"),
                          "Linux mmap and a host C compiler are required")
