@@ -1,6 +1,6 @@
 # ECOS SDK 3.1 安装指南
 
-正式版 SDK 和 CLI 的版本均为 `3.1.0`。安装器读取 `tools/sdk-manifest.json` 的 `release` 通道，将发布包安装到版本目录。开发分支 `v3.1` 使用 `development` 通道，默认注册源码树。版本、分支及发布门槛见
+正式版 SDK 和 CLI 的版本均为 `3.1.1`。安装器读取 `tools/sdk-manifest.json` 的 `release` 通道，将发布包安装到版本目录。开发分支 `v3.1` 使用 `development` 通道，默认注册源码树。版本、分支及发布门槛见
 [versioning.md](versioning.md)。
 
 ## 1. 开发 checkout
@@ -209,10 +209,10 @@ wlink，也不修改 Shell 配置。若有同名 SDK 注册冲突，确认目标
 ```bash
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.1.0
-ecos sdk pin 3.1.0 --project /path/to/project
+ecos sdk use 3.1.1
+ecos sdk pin 3.1.1 --project /path/to/project
 ecos sdk doctor
-ecos sdk unregister 3.1.0
+ecos sdk unregister 3.1.1
 ```
 
 `unregister` 只移除注册关系，不删除 checkout 或正式安装目录。SDK 选择优先级为单次
@@ -267,8 +267,8 @@ ecos doctor --project /path/to/project --format json
 移除正式版本前先确认工程 pin 的使用情况，并预览准确路径。
 
 ```bash
-ecos sdk uninstall 3.1.0 --dry-run --format json
-ecos sdk uninstall 3.1.0
+ecos sdk uninstall 3.1.1 --dry-run --format json
+ecos sdk uninstall 3.1.1
 ```
 
 卸载命令只删除带有效安装标记、内容摘要未改变且没有其他注册项引用的 release 版本目录，

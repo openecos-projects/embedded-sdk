@@ -6,7 +6,7 @@ English | [中文](README.md)
 
 Built around the new **HAL V2** hardware abstraction layer, this SDK utilizes Kconfig for graphical configuration and the CMake/Ninja build system, aiming to provide an efficient and secure embedded development experience.
 
-SDK and CLI version `3.1.0` add experimental CH32V103 support. This release includes the RTC backup-domain fix. Hardware retesting of `rtc-counter` is pending. See the [release notes](docs/release-notes-3.1.0.md).
+SDK and CLI version `3.1.1` add experimental CH32V103 support. This release includes the RTC backup-domain fix. Hardware retesting of `rtc-counter` is pending. See the [release notes](docs/release-notes-3.1.1.md).
 
 ---
 
@@ -62,7 +62,7 @@ Extract the release archive and run the Python installer. It installs the SDK in
 ```bash
 python3 tools/install.py
 ```
-The installer reads the SDK `3.1.0` identity from `tools/sdk-manifest.json`
+The installer reads the SDK `3.1.1` identity from `tools/sdk-manifest.json`
 and registers the installed SDK as active. It detects Bash, Zsh, Fish, or
 PowerShell, installs the matching `ecos` completion, and maintains a marked `ECOS SDK`
 block in that shell's user startup file. The block adds the SDK CLI and host build-tool
@@ -100,8 +100,8 @@ Toolchain detection, status inspection, and installation are provided by the Pyt
 ecos sdk register /path/to/checkout --name dev --activate
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.1.0
-ecos sdk pin 3.1.0 --project /path/to/project
+ecos sdk use 3.1.1
+ecos sdk pin 3.1.1 --project /path/to/project
 ecos sdk doctor
 ecos project list
 ecos project create hello --path ~/workspace

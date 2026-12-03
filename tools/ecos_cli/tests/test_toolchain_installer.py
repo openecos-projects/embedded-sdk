@@ -27,7 +27,12 @@ REPOSITORY_ROOT = Path(__file__).parents[3]
 
 class ToolchainInstallerTest(unittest.TestCase):
     def setUp(self):
-        environment = mock.patch.dict(os.environ, {"ECOS_SDK_HOME": ""})
+        registry_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(registry_dir.cleanup)
+        environment = mock.patch.dict(os.environ, {
+            "ECOS_SDK_HOME": str(REPOSITORY_ROOT),
+            "ECOS_SDK_REGISTRY": str(Path(registry_dir.name) / "sdks.json"),
+        })
         environment.start()
         self.addCleanup(environment.stop)
 

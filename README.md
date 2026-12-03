@@ -6,7 +6,7 @@
 
 SDK 3.0 引入了Driver和BSP层，将SoC和板卡定义分离开，方便用户更加自由的进行配置。采用python构建kconfig 图形化配置与 CMake/Ninja 构建系统，致力于提供高效、安全的嵌入式开发体验。同时替换默认工具链为Xpack 多平台交叉编译工具链，使得SDK可以在多平台进行工作（目前主要支持Windows和Linux）
 
-SDK 和 CLI 正式版均为 `3.1.0`。本版新增实验性 CH32V103 支持。RTC 备份域修复已纳入，实机复测待完成。详见[发布说明](docs/release-notes-3.1.0.md)。
+SDK 和 CLI 正式版均为 `3.1.1`。本版新增实验性 CH32V103 支持。RTC 备份域修复已纳入，实机复测待完成。详见[发布说明](docs/release-notes-3.1.1.md)。
 版本与发布规则见 [docs/versioning.md](docs/versioning.md)。
 
 ---
@@ -38,7 +38,7 @@ SDK 和 CLI 正式版均为 `3.1.0`。本版新增实验性 CH32V103 支持。RT
 ```bash
 python3 tools/install.py
 ```
-安装器会读取 `tools/sdk-manifest.json` 中的 SDK `3.1.0` 标识，并将安装目录
+安装器会读取 `tools/sdk-manifest.json` 中的 SDK `3.1.1` 标识，并将安装目录
 注册为 active SDK。它会识别 Bash、Zsh、Fish 或 PowerShell，安装对应的 `ecos` 自动
 补全，并在该 Shell 的用户启动文件中维护带 `ECOS SDK` 标记的配置块。该配置块会添加
 SDK CLI、CMake/Ninja 路径和补全，不会持久设置 `ECOS_SDK_HOME`。安装完成后按输出提示
@@ -72,8 +72,8 @@ python3 tools/install.py --dry-run
 ecos sdk register /path/to/checkout --name dev --activate
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.1.0
-ecos sdk pin 3.1.0 --project /path/to/project
+ecos sdk use 3.1.1
+ecos sdk pin 3.1.1 --project /path/to/project
 ecos sdk doctor
 ecos project list
 ecos project create hello --path ~/workspace
