@@ -46,8 +46,7 @@ python3 tools/ecos.py completion powershell
 可用 `--shell` 覆盖识别结果、`--shell-profile` 指定启动文件或用 `--shell none`
 禁用配置。
 
-安装器从 `tools/sdk-manifest.json` 读取版本号和模式。当前仓库为 `development` 通道，
-默认注册 checkout 而不复制 SDK；正式 `release` 制品才部署到版本目录。
+安装器从 `tools/sdk-manifest.json` 读取版本号和模式。3.1.0 正式版默认部署到版本目录。
 在 release 模式下，`--prefix` 是版本目录的父目录，实际安装目标自动追加清单版本号。
 完整路径、共享工具链及用户 BSP 布局见 [`docs/install.md`](../../docs/install.md)。
 

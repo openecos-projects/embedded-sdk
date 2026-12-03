@@ -11,7 +11,7 @@
 | 计划中 | 已确定命令职责，但尚未实现；不得出现在正式帮助和补全中。 |
 | 已废弃 | 仅为迁移保留，执行时必须给出替代命令和移除版本。 |
 
-当前 CLI 包版本为 `3.1.0.dev0`。SDK 版本以 `tools/sdk-manifest.json` 为唯一来源，不能
+当前 CLI 包版本为 `3.1.0`。SDK 版本以 `tools/sdk-manifest.json` 为唯一来源，不能
 根据 CLI 包版本推断 SDK 版本。
 
 ## 1. 命令模型
@@ -72,14 +72,14 @@ ecos [--sdk NAME|VERSION|PATH] <command> [subcommand] [arguments] [options]
 `--sdk` 当前必须写在一级命令之前：
 
 ```bash
-ecos --sdk 3.1.0-dev.0 toolchain status
+ecos --sdk 3.1.0 toolchain status
 ecos --sdk /path/to/sdk sdk current
 ```
 
 以下形式不属于当前语法：
 
 ```bash
-ecos toolchain --sdk 3.1.0-dev.0 status
+ecos toolchain --sdk 3.1.0 status
 ```
 
 路径选择优先级固定为：命令行 `--sdk`、工程 pin、`ECOS_SDK_HOME` 兼容变量、
@@ -250,7 +250,7 @@ ecos project create hello --board starrysky-l4-c1
 ecos project create hello --name my-app
 ecos project create hello --name my-app --path ~/workspace --board starrysky-l4-c1
 ecos project create hello --target ysyx-2512-1
-ecos --sdk 3.1.0-dev.0 project create hello --name hello-demo
+ecos --sdk 3.1.0 project create hello --name hello-demo
 ```
 
 创建后可随时切换硬件选择：

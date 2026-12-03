@@ -6,11 +6,7 @@ English | [中文](README.md)
 
 Built around the new **HAL V2** hardware abstraction layer, this SDK utilizes Kconfig for graphical configuration and the CMake/Ninja build system, aiming to provide an efficient and secure embedded development experience.
 
-This is the `v3.1` development line: SDK `3.1.0-dev.0`, CLI package `3.1.0.dev0`.
-It is not the final `3.1.0` release. Maintenance for the 3.0 series uses `v3.0`.
-The temporary `3.0.1` development branch has been retired; all its commits remain
-in `v3.1`, and the CH32V103 hardware-validation boundaries are unchanged. See
-[versioning and release policy](docs/versioning.md).
+SDK and CLI version `3.1.0` add experimental CH32V103 support. This release includes the RTC backup-domain fix. Hardware retesting of `rtc-counter` is pending. See the [release notes](docs/release-notes-3.1.0.md).
 
 ---
 
@@ -62,14 +58,12 @@ ecos/embedded-sdk/
 - Python 3.9 or newer
 
 #### Quick Installation
-Run the Python installer. This development checkout is registered in place; it is not
-copied to a version directory. The installer also installs the host CLI, pinned
-toolchain, wlink, and CMake/Ninja build dependencies selected for the current host:
+Extract the release archive and run the Python installer. It installs the SDK in a versioned directory along with the host CLI, pinned toolchain, wlink, CMake and Ninja.
 ```bash
 python3 tools/install.py
 ```
-The installer reads the SDK `3.1.0-dev.0` identity from `tools/sdk-manifest.json`
-and registers this checkout as the active SDK. It detects Bash, Zsh, Fish, or
+The installer reads the SDK `3.1.0` identity from `tools/sdk-manifest.json`
+and registers the installed SDK as active. It detects Bash, Zsh, Fish, or
 PowerShell, installs the matching `ecos` completion, and maintains a marked `ECOS SDK`
 block in that shell's user startup file. The block adds the SDK CLI and host build-tool
 paths plus completion; it does not persist `ECOS_SDK_HOME`. Reload the file using the
@@ -106,8 +100,8 @@ Toolchain detection, status inspection, and installation are provided by the Pyt
 ecos sdk register /path/to/checkout --name dev --activate
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.1.0-dev.0
-ecos sdk pin 3.1.0-dev.0 --project /path/to/project
+ecos sdk use 3.1.0
+ecos sdk pin 3.1.0 --project /path/to/project
 ecos sdk doctor
 ecos project list
 ecos project create hello --path ~/workspace

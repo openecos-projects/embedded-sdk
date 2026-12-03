@@ -121,6 +121,10 @@ jobs:
             (cd "$existing" && sha256sum --check SHA256SUMS)
           else
             release_options=(--verify-tag --generate-notes --title "ECOS Embedded SDK ${tag#v}")
+            notes="docs/release-notes-${tag#v}.md"
+            if [[ -f "$notes" ]]; then
+              release_options+=(--notes-file "$notes")
+            fi
             if [[ "$tag" == *-* ]]; then
               release_options+=(--prerelease)
             fi

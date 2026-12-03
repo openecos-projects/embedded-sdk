@@ -1,9 +1,6 @@
 # ECOS SDK 3.1 安装指南
 
-`tools/sdk-manifest.json` 是 SDK 身份、版本和发布文件范围的来源。当前 `v3.1` 分支的
-SDK 标识为 `3.1.0-dev.0`，CLI 包版本为 `3.1.0.dev0`，`channel` 为 `development`。
-因此从本 checkout 运行 `python3 tools/install.py` 默认只注册源码树，不复制 SDK。
-带有 `release` 通道清单的正式制品才会部署到版本目录。版本、分支及发布门槛见
+正式版 SDK 和 CLI 的版本均为 `3.1.0`。安装器读取 `tools/sdk-manifest.json` 的 `release` 通道，将发布包安装到版本目录。开发分支 `v3.1` 使用 `development` 通道，默认注册源码树。版本、分支及发布门槛见
 [versioning.md](versioning.md)。
 
 ## 1. 开发 checkout
@@ -212,10 +209,10 @@ wlink，也不修改 Shell 配置。若有同名 SDK 注册冲突，确认目标
 ```bash
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.1.0-dev.0
-ecos sdk pin 3.1.0-dev.0 --project /path/to/project
+ecos sdk use 3.1.0
+ecos sdk pin 3.1.0 --project /path/to/project
 ecos sdk doctor
-ecos sdk unregister 3.1.0-dev.0
+ecos sdk unregister 3.1.0
 ```
 
 `unregister` 只移除注册关系，不删除 checkout 或正式安装目录。SDK 选择优先级为单次
@@ -267,8 +264,7 @@ ecos toolchain status --format json
 ecos doctor --project /path/to/project --format json
 ```
 
-移除正式版本前先确认没有工程 pin 使用它，并预览准确路径（以下仅用于未来已安装的
-正式 `3.1.0`，不适用于当前开发 checkout）：
+移除正式版本前先确认工程 pin 的使用情况，并预览准确路径。
 
 ```bash
 ecos sdk uninstall 3.1.0 --dry-run --format json

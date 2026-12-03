@@ -6,9 +6,7 @@
 
 SDK 3.0 引入了Driver和BSP层，将SoC和板卡定义分离开，方便用户更加自由的进行配置。采用python构建kconfig 图形化配置与 CMake/Ninja 构建系统，致力于提供高效、安全的嵌入式开发体验。同时替换默认工具链为Xpack 多平台交叉编译工具链，使得SDK可以在多平台进行工作（目前主要支持Windows和Linux）
 
-当前分支为 `v3.1`，SDK 标识为 `3.1.0-dev.0`，CLI 包版本为 `3.1.0.dev0`；
-这是开发版本，不是正式 `3.1.0` 发布。3.0 系列维护使用 `v3.0`；原临时开发分支
-`3.0.1` 已撤销，其全部提交保留在 `v3.1` 中，CH32V103 实机验证边界保持不变。
+SDK 和 CLI 正式版均为 `3.1.0`。本版新增实验性 CH32V103 支持。RTC 备份域修复已纳入，实机复测待完成。详见[发布说明](docs/release-notes-3.1.0.md)。
 版本与发布规则见 [docs/versioning.md](docs/versioning.md)。
 
 ---
@@ -36,12 +34,11 @@ SDK 3.0 引入了Driver和BSP层，将SoC和板卡定义分离开，方便用户
 详细的安装路径、参数、离线安装、多版本和故障排查见
 [docs/install.md](docs/install.md)。
 
-运行 Python 安装器。当前开发 checkout 默认注册源码目录，并安装当前宿主对应的
-CLI、锁定工具链、CMake/Ninja 和 wlink，不会复制 SDK 到版本目录：
+解压发布包后运行 Python 安装器。安装器会部署 SDK，并安装当前宿主对应的 CLI、锁定工具链、CMake/Ninja 和 wlink。
 ```bash
 python3 tools/install.py
 ```
-安装器会读取 `tools/sdk-manifest.json` 中的 SDK `3.1.0-dev.0` 标识，并将当前 checkout
+安装器会读取 `tools/sdk-manifest.json` 中的 SDK `3.1.0` 标识，并将安装目录
 注册为 active SDK。它会识别 Bash、Zsh、Fish 或 PowerShell，安装对应的 `ecos` 自动
 补全，并在该 Shell 的用户启动文件中维护带 `ECOS SDK` 标记的配置块。该配置块会添加
 SDK CLI、CMake/Ninja 路径和补全，不会持久设置 `ECOS_SDK_HOME`。安装完成后按输出提示
@@ -75,8 +72,8 @@ python3 tools/install.py --dry-run
 ecos sdk register /path/to/checkout --name dev --activate
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.1.0-dev.0
-ecos sdk pin 3.1.0-dev.0 --project /path/to/project
+ecos sdk use 3.1.0
+ecos sdk pin 3.1.0 --project /path/to/project
 ecos sdk doctor
 ecos project list
 ecos project create hello --path ~/workspace
