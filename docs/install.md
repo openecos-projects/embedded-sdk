@@ -1,6 +1,6 @@
 # ECOS SDK 3.1 安装指南
 
-正式版 SDK 和 CLI 的版本均为 `3.1.1`。安装器读取 `tools/sdk-manifest.json` 的 `release` 通道，将发布包安装到版本目录。开发分支 `v3.1` 使用 `development` 通道，默认注册源码树。版本、分支及发布门槛见
+正式版 SDK 和 CLI 的版本均为 `3.1.1`。安装器读取 `tools/sdk-manifest.json` 的 `release` 通道，将发布包安装到版本目录。如需在源码树中开发，可显式选择 `--mode development`。版本、分支及发布门槛见
 [versioning.md](versioning.md)。
 
 ## 1. 开发 checkout
@@ -24,9 +24,9 @@ Python `ecos` 启动器、CLI 依赖、CMake、Ninja、wlink、Shell 补全，�
 ecos sdk register /path/to/checkout --name dev --kind checkout --activate
 ```
 
-### 从旧开发版本切换到 `v3.1`
+### 切换开发分支时刷新注册信息
 
-同一路径从 `3.0.1` 切到 `v3.1` 后，注册项和工程 pin 中保存的旧身份不会自动更新。
+同一路径切到 `3.2-dev` 后，注册项和工程 pin 中保存的旧身份不会自动更新。
 如果出现 `no longer matches registration` 或 pin 身份不一致，先核对当前清单和
 `ecos sdk list`，不要关闭校验或把正式 `3.0.0` 安装重命名为开发版本。
 对于确实指向此 checkout 的旧注册名，可显式刷新并重新 pin：

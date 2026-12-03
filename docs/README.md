@@ -4,7 +4,7 @@
 
 - [install.md](install.md) — 安装指南：Python 安装器、安装路径、工具链处理与多版本切换
 - [cli.md](cli.md) — `ecos` CLI 命令、JSON 输出和工程工作流
-- [versioning.md](versioning.md) — `v3.1` 开发身份、维护边界、SemVer 与后续 RC / 正式发布门槛
+- [versioning.md](versioning.md) — 维护分支和开发分支命名、SemVer 与发布门槛
 - [agent-skill.md](agent-skill.md) — ECOS SDK Agent Skill：工程/适配/排错/验收流程及显式安装
 - [schemas.md](schemas.md) — Board、Target、Component 和 Example 的离线 schema 与样例
 - [VS Code 扩展](../tools/vscode-ecos/README.md) — 3.x CLI 的编辑器预览集成与构建任务
