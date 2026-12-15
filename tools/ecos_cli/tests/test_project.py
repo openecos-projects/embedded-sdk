@@ -12,7 +12,7 @@ from unittest import mock
 SOURCE_ROOT = Path(__file__).parents[1] / "src"
 sys.path.insert(0, str(SOURCE_ROOT))
 
-from ecos_cli import build, dependencies  # noqa: E402
+from ecos_cli import build, dependencies, project_model  # noqa: E402
 from ecos_cli.cli import ExitCode, main  # noqa: E402
 from ecos_cli.sdk_registry import SdkRegistry  # noqa: E402
 
@@ -180,6 +180,46 @@ class ProjectCreateTest(unittest.TestCase):
                 by_name["pwm-basic"]["supported_boards"], ["starrysky-l4"]
             )
             self.assertEqual(by_name["pwm-basic"]["requires"], ["pwm-output"])
+
+    def test_project_list_discovers_components_once_per_invocation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = create_sdk(Path(directory) / "sdk")
+            for example in (sdk / "examples").rglob("ecos-example.yml"):
+                example.write_text(
+                    example.read_text(encoding="utf-8") + "components: [demo]\n",
+                    encoding="utf-8",
+                )
+            component = sdk / "components/ecos-component.yml"
+            component.write_text("schema: 1\nid: demo\n", encoding="utf-8")
+
+            with mock.patch.dict(os.environ, {"ECOS_USER_BSP_ROOT": str(sdk / "boards")}):
+                with mock.patch.object(
+                    project_model,
+                    "_component_candidates",
+                    wraps=project_model._component_candidates,
+                ) as discover:
+                    result, payload = self.run_list_json(sdk)
+                    self.assertEqual(result, ExitCode.OK, payload)
+                    discover.assert_called_once()
+
+                duplicate = sdk / "drivers/ecos-component.yml"
+                duplicate.write_bytes(component.read_bytes())
+                result, payload = self.run_list_json(sdk)
+
+            self.assertEqual(result, ExitCode.CONFIG, payload)
+            diagnostic = payload["diagnostics"][0]
+            self.assertEqual(diagnostic["code"], "ECOS_PROJECT_COMPONENT_INVALID")
+            self.assertIn(str(component.resolve()), diagnostic["message"])
+            self.assertIn(str(duplicate.resolve()), diagnostic["message"])
+
+    def test_project_list_skips_component_discovery_without_roots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = create_sdk(Path(directory) / "sdk")
+            (sdk / "components/ecos-component.yml").write_text("id: [", encoding="utf-8")
+
+            with mock.patch.dict(os.environ, {"ECOS_USER_BSP_ROOT": str(sdk / "boards")}):
+                result, payload = self.run_list_json(sdk)
+            self.assertEqual(result, ExitCode.OK, payload)
 
     def test_list_rejects_invalid_current_board_schema(self):
         with tempfile.TemporaryDirectory() as directory:

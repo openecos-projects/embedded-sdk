@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from functools import cache
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 import yaml
 
@@ -1263,8 +1264,11 @@ def _resolve_toolchain_requirement(
     }
 
 
-def _component_candidates(context: SdkContext) -> dict[str, list[tuple[Path, dict[str, Any]]]]:
-    candidates: dict[str, list[tuple[Path, dict[str, Any]]]] = {}
+_ComponentCandidates = dict[str, list[tuple[Path, dict[str, Any]]]]
+
+
+def _component_candidates(context: SdkContext) -> _ComponentCandidates:
+    candidates: _ComponentCandidates = {}
     for resource_name in COMPONENT_RESOURCE_NAMES:
         if resource_name not in context.manifest["layout"]:
             continue
@@ -1283,12 +1287,16 @@ def _component_candidates(context: SdkContext) -> dict[str, list[tuple[Path, dic
 
 
 def _resolve_components(
-    context: SdkContext, requested: Iterable[str], inputs: _Inputs
+    context: SdkContext,
+    requested: Iterable[str],
+    inputs: _Inputs,
+    *,
+    get_candidates: Optional[Callable[[], _ComponentCandidates]] = None,
 ) -> list[dict[str, Any]]:
     requested_list = list(requested)
     if not requested_list:
         return []
-    candidates = _component_candidates(context)
+    candidates = get_candidates() if get_candidates is not None else _component_candidates(context)
     resolved: dict[str, dict[str, Any]] = {}
     cmake_targets: dict[str, str] = {}
     visiting: list[str] = []
@@ -1408,7 +1416,11 @@ def _resolve_components(
 
 
 def validate_example_source(
-    context: SdkContext, example_root: Path, expected_name: str
+    context: SdkContext,
+    example_root: Path,
+    expected_name: str,
+    *,
+    get_candidates: Optional[Callable[[], _ComponentCandidates]] = None,
 ) -> dict[str, Any]:
     """Validate a source Example and its Component graph before project creation."""
 
@@ -1423,7 +1435,9 @@ def validate_example_source(
             ]
         )
     )
-    components = _resolve_components(context, component_roots, inputs)
+    components = _resolve_components(
+        context, component_roots, inputs, get_candidates=get_candidates
+    )
     return {
         "example": example,
         "components": components,
@@ -1512,9 +1526,17 @@ def list_examples(context: SdkContext) -> dict[str, Any]:
     core_components = list(
         context.manifest.get("build", {}).get("core_components", [])
     )
+
+    # Share discovery only within this listing. Each graph still validates its own inputs.
+    @cache
+    def get_candidates() -> _ComponentCandidates:
+        return _component_candidates(context)
+
     examples: list[dict[str, Any]] = []
     for name, example_root in sorted(discovered.items()):
-        validated = validate_example_source(context, example_root, name)
+        validated = validate_example_source(
+            context, example_root, name, get_candidates=get_candidates
+        )
         example = validated["example"]
         effective_requirements = set(example["requires"])
         for component in validated["components"]:
@@ -1535,6 +1557,7 @@ def list_examples(context: SdkContext) -> dict[str, Any]:
                 context,
                 component_roots,
                 _Inputs(example_root, context.root, context.user_bsp_root),
+                get_candidates=get_candidates,
             )
             requested = set(example["requires"])
             for component in components:
