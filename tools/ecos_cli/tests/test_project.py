@@ -12,7 +12,7 @@ from unittest import mock
 SOURCE_ROOT = Path(__file__).parents[1] / "src"
 sys.path.insert(0, str(SOURCE_ROOT))
 
-from ecos_cli import build, dependencies, project_model  # noqa: E402
+from ecos_cli import build, dependencies, project, project_model  # noqa: E402
 from ecos_cli.cli import ExitCode, main  # noqa: E402
 from ecos_cli.sdk_registry import SdkRegistry  # noqa: E402
 
@@ -954,6 +954,80 @@ class ProjectCreateTest(unittest.TestCase):
                 "ECOS_PROJECT_EXAMPLE_AMBIGUOUS",
             )
             self.assertFalse((workspace / "hello").exists())
+
+    def test_create_discovers_once_and_revalidates_component_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            sdk = create_sdk(root / "sdk")
+            workspace = root / "workspace"
+            workspace.mkdir()
+            example = sdk / "examples/hello_world/ecos-example.yml"
+            example.write_text(
+                example.read_text(encoding="utf-8") + "components: [demo]\n",
+                encoding="utf-8",
+            )
+            (sdk / "components/ecos-component.yml").write_text(
+                "schema: 1\nid: demo\ninclude_dirs: [include]\n", encoding="utf-8"
+            )
+            header = sdk / "components/include/demo.h"
+            header.parent.mkdir()
+            header.write_bytes(b"/* demo */")
+            original_read = Path.read_bytes
+
+            for flags in (["--dry-run"], []):
+                with self.subTest(flags=flags):
+                    reads = 0
+
+                    def read(path):
+                        nonlocal reads
+                        if path == header:
+                            reads += 1
+                            if reads == 2:
+                                raise OSError("second header read failed")
+                        return original_read(path)
+
+                    with (
+                        mock.patch.dict(os.environ, {"ECOS_USER_BSP_ROOT": str(sdk / "boards")}),
+                        mock.patch.object(
+                            project, "resolve_example", wraps=project.resolve_example
+                        ) as find,
+                        mock.patch.object(
+                            project_model, "_component_candidates",
+                            wraps=project_model._component_candidates,
+                        ) as discover,
+                        mock.patch.object(Path, "read_bytes", read),
+                    ):
+                        result, payload = self.run_json(
+                            sdk, "hello_world", "--board", "l4", "--path", str(workspace), *flags
+                        )
+
+                    find.assert_called_once()
+                    discover.assert_called_once()
+                    self.assertEqual(result, ExitCode.CONFIG, payload)
+                    self.assertIn("second header read failed", payload["diagnostics"][0]["message"])
+                    self.assertEqual(list(workspace.iterdir()), [])
+
+    def test_create_rechecks_components_when_copying_into_a_resource_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = create_sdk(Path(directory) / "sdk")
+            example = sdk / "examples/hello_world"
+            manifest = example / "ecos-example.yml"
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8") + "components: [demo]\n",
+                encoding="utf-8",
+            )
+            for parent in (example, sdk / "components"):
+                (parent / "ecos-component.yml").write_text(
+                    "schema: 1\nid: demo\n", encoding="utf-8"
+                )
+
+            with mock.patch.dict(os.environ, {"ECOS_USER_BSP_ROOT": str(sdk / "boards")}):
+                result, payload = self.run_json(
+                    sdk, "hello_world", "--board", "l4", "--path", str(sdk / "drivers")
+                )
+            self.assertEqual(result, ExitCode.CONFIG, payload)
+            self.assertIn("ambiguous", payload["diagnostics"][0]["message"])
+            self.assertEqual(list((sdk / "drivers").iterdir()), [])
 
     def test_dry_run_does_not_write(self):
         with tempfile.TemporaryDirectory() as directory:

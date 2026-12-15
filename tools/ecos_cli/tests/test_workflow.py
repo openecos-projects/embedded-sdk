@@ -16,7 +16,7 @@ sys.path.insert(0, str(SOURCE_ROOT))
 
 from ecos_cli import artifacts, configuration, doctor, flashing, monitoring  # noqa: E402
 from ecos_cli.cli import ExitCode, main  # noqa: E402
-from ecos_cli.project_model import ManifestValidationError, _read_manifest  # noqa: E402
+from ecos_cli.project_model import ManifestValidationError, _Inputs, _read_manifest  # noqa: E402
 from ecos_cli.sdk_context import SdkContext  # noqa: E402
 from ecos_cli.sdk_manifest import context_from_root  # noqa: E402
 from test_project import create_sdk  # noqa: E402
@@ -128,6 +128,57 @@ def fake_elf() -> dict:
         "segments": [],
         "symbols": {"_start": 0x1000, "main": 0x1010},
     }
+
+
+class IncludeDirectoryTest(unittest.TestCase):
+    def test_tracks_nested_headers_and_excludes_project_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in (
+                "build/ignored.h",
+                ".git/ignored.hh",
+                ".ecos/generated/ignored.inc",
+                ".ecos/config.H",
+                "src/build/nested.HpP",
+                "src/main.c",
+            ):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"test")
+            (root / "empty.h").mkdir()
+
+            inputs = _Inputs(root, root)
+            inputs.add_include_directory(root)
+            self.assertEqual(
+                [item["identity"] for item in inputs.values()],
+                ["project:.ecos/config.H", "project:src/build/nested.HpP"],
+            )
+
+    def test_include_scan_propagates_io_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inputs = _Inputs(root, root)
+            with mock.patch("os.scandir", side_effect=OSError("scan failed")):
+                with self.assertRaisesRegex(OSError, "scan failed"):
+                    inputs.add_include_directory(root)
+
+    def test_rescans_and_rereads_headers_in_sorted_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "z.h").write_bytes(b"first")
+            inputs = _Inputs(root, root)
+            inputs.add_include_directory(root)
+
+            (root / "a.inc").write_bytes(b"second")
+            inputs.add_include_directory(root)
+            self.assertEqual(
+                [item["identity"] for item in inputs.values()],
+                ["project:a.inc", "project:z.h"],
+            )
+
+            with mock.patch.object(Path, "read_bytes", side_effect=OSError("read failed")):
+                with self.assertRaisesRegex(ManifestValidationError, r"a\.inc: read failed"):
+                    inputs.add_include_directory(root)
 
 
 class ConfigurationWorkflowTest(unittest.TestCase):

@@ -157,14 +157,26 @@ def _read_board_identity(path: Path) -> tuple[str, tuple[str, ...], str]:
     return board_id, tuple(aliases), target or ""
 
 
-def resolve_board(context: SdkContext, board: str) -> tuple[str, str]:
+BoardIndex = dict[str, list[tuple[str, str]]]
+
+
+def board_index(paths: tuple[Path, ...]) -> BoardIndex:
+    index: BoardIndex = {}
+    for path in paths:
+        board_id, aliases, target = _read_board_identity(path)
+        for key in dict.fromkeys((board_id, *aliases)):
+            index.setdefault(key, []).append((board_id, target))
+    return index
+
+
+def resolve_board(
+    context: SdkContext, board: str, *, index: Optional[BoardIndex] = None
+) -> tuple[str, str]:
     requested = validate_selection("board ID", board)
     assert requested is not None
-    matches: list[tuple[str, str]] = []
-    for manifest_path in context.board_manifests():
-        board_id, aliases, target = _read_board_identity(manifest_path)
-        if requested == board_id or requested in aliases:
-            matches.append((board_id, target))
+    if index is None:
+        index = board_index(context.board_manifests())
+    matches = index.get(requested, [])
     if not matches:
         raise BoardNotFound(f"SDK Board does not exist: {requested}")
     if len(matches) > 1:
@@ -460,8 +472,13 @@ def create_project(
     force: bool = False,
     validator: Optional[Callable[[Path], None]] = None,
     plan_validator: Optional[Callable[[Path, dict[str, Any]], None]] = None,
+    source_validator: Optional[Callable[[Path, str], None]] = None,
 ) -> dict[str, Any]:
     example_name = normalize_example_name(example)
+    source = None
+    if source_validator is not None:
+        source = resolve_example(context, example_name)
+        source_validator(source, example_name)
     project_name = validate_project_name(
         name if name is not None else example_name
     )
@@ -474,7 +491,8 @@ def create_project(
     elif target is not None:
         selected_target = resolve_target(context, target)
     selected_profile = validate_selection("profile", profile)
-    source = resolve_example(context, example_name)
+    if source is None:
+        source = resolve_example(context, example_name)
     project_parent = (parent or Path.cwd()).expanduser().resolve()
     if not project_parent.is_dir():
         raise InvalidProjectArgument(

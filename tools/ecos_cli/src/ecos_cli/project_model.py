@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
-from functools import cache
+from functools import cache, cached_property
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
@@ -28,6 +29,7 @@ SUPPORTED_BUILD_OUTPUTS = {
     "compile_commands",
 }
 REQUIRED_BUILD_OUTPUTS = {"elf", "bin", "hex", "map", "size", "compile_commands"}
+HEADER_SUFFIXES = {".h", ".hh", ".hpp", ".hxx", ".inc"}
 COMPONENT_RESOURCE_NAMES = ("components", "hal", "drivers", "devices", "boards")
 CMAKE_TARGET_PATTERN = re.compile(r"^ecos(?:::[a-z][a-z0-9_]*){2,}$")
 GPIO_CONTROLLER_MAX = 3
@@ -66,11 +68,15 @@ def _read_manifest(
     if not isinstance(value, dict):
         raise ManifestValidationError(f"{kind} manifest must be a mapping: {path}")
     if validate_schema:
-        try:
-            schema_contract.validate_manifest(kind.lower(), value, path)
-        except schema_contract.SchemaValidationError as exc:
-            raise ManifestValidationError(str(exc)) from exc
+        _validate_schema(path, kind, value)
     return value
+
+
+def _validate_schema(path: Path, kind: str, value: dict[str, Any]) -> None:
+    try:
+        schema_contract.validate_manifest(kind.lower(), value, path)
+    except schema_contract.SchemaValidationError as exc:
+        raise ManifestValidationError(str(exc)) from exc
 
 
 def _check_keys(
@@ -157,13 +163,13 @@ def _resolved_path(
     field: str,
     manifest_path: Path,
     *,
-    allowed_root: Optional[Path] = None,
+    resolved_boundary: Optional[Path] = None,
     must_be_file: bool = True,
 ) -> Path:
     declared = Path(value)
     candidate = declared if declared.is_absolute() else root / declared
     resolved = candidate.resolve()
-    boundary = (allowed_root or root).resolve()
+    boundary = resolved_boundary if resolved_boundary is not None else root.resolve()
     try:
         resolved.relative_to(boundary)
     except ValueError as exc:
@@ -187,7 +193,7 @@ def _path_list(
     field: str,
     manifest_path: Path,
     *,
-    allowed_root: Optional[Path] = None,
+    resolved_boundary: Optional[Path] = None,
     directories: bool = False,
 ) -> list[Path]:
     declared = _string_list(values, field, manifest_path)
@@ -197,7 +203,7 @@ def _path_list(
             item,
             field,
             manifest_path,
-            allowed_root=allowed_root,
+            resolved_boundary=resolved_boundary,
             must_be_file=not directories,
         )
         for item in declared
@@ -546,6 +552,12 @@ def _display_resource(
     }
 
 
+def _handle_include_scan_error(error: OSError) -> None:
+    # Match rglob's handling of inaccessible directories without hiding I/O failures.
+    if not isinstance(error, PermissionError):
+        raise error
+
+
 class _Inputs:
     def __init__(
         self, project_root: Path, sdk_root: Path, user_bsp_root: Optional[Path] = None
@@ -590,19 +602,26 @@ class _Inputs:
         """Track headers that can affect compilation without hashing derived state."""
 
         directory = path.resolve()
-        for candidate in sorted(directory.rglob("*")):
-            if not candidate.is_file():
-                continue
-            try:
-                relative = candidate.relative_to(self.project_root)
-            except ValueError:
-                relative = None
-            if relative is not None and (
-                relative.parts[:1] in {("build",), (".git",)}
-                or relative.parts[:2] == (".ecos", "generated")
-            ):
-                continue
-            if candidate.suffix.lower() in {".h", ".hh", ".hpp", ".hxx", ".inc"}:
+        try:
+            parts = directory.relative_to(self.project_root).parts
+        except ValueError:
+            parts = ()
+        if parts[:1] in {("build",), (".git",)} or parts[:2] == (".ecos", "generated"):
+            return
+
+        # Discover headers afresh, but never descend into project-generated trees.
+        headers: list[Path] = []
+        for root, dirs, files in os.walk(directory, onerror=_handle_include_scan_error):
+            parent = Path(root)
+            if parent == self.project_root:
+                dirs[:] = [name for name in dirs if name not in {"build", ".git"}]
+            elif parent.name == ".ecos" and parent.parent == self.project_root:
+                dirs[:] = [name for name in dirs if name != "generated"]
+            headers.extend(
+                parent / name for name in files if Path(name).suffix.lower() in HEADER_SUFFIXES
+            )
+        for candidate in sorted(headers):
+            if candidate.is_file():
                 self.add(candidate)
 
     def values(self) -> list[dict[str, Any]]:
@@ -619,31 +638,57 @@ class _Inputs:
         return hashlib.sha256(encoded).hexdigest()
 
 
-def _find_board_manifest(context: SdkContext, board_id: str) -> Path:
-    matches: list[Path] = []
-    for path in context.board_manifests():
-        value = _read_manifest(path, "Board", validate_schema=False)
-        if value.get("schema") == 2:
-            value = _read_manifest(path, "Board")
-        aliases = value.get("aliases", [])
-        if value.get("id") == board_id or (
-            isinstance(aliases, list) and board_id in aliases
-        ):
-            matches.append(path.resolve())
-    if not matches:
-        raise project.BoardNotFound(f"SDK Board does not exist: {board_id}")
-    if len(matches) > 1:
-        raise project.BoardManifestError(
-            f"Board ID or alias is ambiguous in the SDK: {board_id}"
-        )
-    return matches[0]
+class _BoardCatalog:
+    """Read each board once per command for model validation and alias lookup."""
+
+    def __init__(self, context: SdkContext) -> None:
+        self.paths = context.board_manifests()
+        self._values: dict[Path, dict[str, Any]] = {}
+
+    def read(self, path: Path) -> dict[str, Any]:
+        if path not in self._values:
+            value = _read_manifest(path, "Board", validate_schema=False)
+            if value.get("schema") == 2:
+                _validate_schema(path, "Board", value)
+            self._values[path] = value
+        return self._values[path]
+
+    @cached_property
+    def identities(self) -> project.BoardIndex:
+        # Identity checks also cover legacy boards and precede full model validation.
+        return project.board_index(self.paths)
+
+    @cached_property
+    def _by_name(self) -> dict[str, list[Path]]:
+        index: dict[str, list[Path]] = {}
+        for path in self.paths:
+            value = self.read(path)
+            aliases = value.get("aliases", [])
+            names = [value.get("id")]
+            if isinstance(aliases, list):
+                names.extend(aliases)
+            for name in {item for item in names if isinstance(item, str)}:
+                index.setdefault(name, []).append(path)
+        return index
+
+    def find(self, board_id: str) -> Path:
+        matches = self._by_name.get(board_id, [])
+        if not matches:
+            raise project.BoardNotFound(f"SDK Board does not exist: {board_id}")
+        if len(matches) > 1:
+            raise project.BoardManifestError(
+                f"Board ID or alias is ambiguous in the SDK: {board_id}"
+            )
+        return matches[0].resolve()
 
 
 def _resolve_board(
-    context: SdkContext, requested: str, expected_target: str, inputs: _Inputs
+    catalog: _BoardCatalog, requested: str, expected_target: str, inputs: _Inputs
 ) -> dict[str, Any]:
-    path = _find_board_manifest(context, requested)
-    value = _read_manifest(path, "Board")
+    path = catalog.find(requested)
+    value = catalog.read(path)
+    if value.get("schema") != 2:
+        _validate_schema(path, "Board", value)
     _check_keys(
         value,
         {
@@ -966,7 +1011,7 @@ def _resolve_target(
         kind="Target build",
         path=path,
     )
-    sdk_root = context.root.resolve()
+    sdk_root = inputs.sdk_root
     cmake = _resolved_path(
         root,
         _string(build.get("cmake", "CMakeLists.txt"), "Target.build.cmake", path) or "",
@@ -998,7 +1043,7 @@ def _resolve_target(
         build.get("sources"),
         "Target.build.sources",
         path,
-        allowed_root=sdk_root,
+        resolved_boundary=sdk_root,
     )
     fallback_sources: list[Path] = []
     for field in ("startup", "loader"):
@@ -1016,7 +1061,7 @@ def _resolve_target(
         build.get("include_dirs"),
         "Target.build.include_dirs",
         path,
-        allowed_root=sdk_root,
+        resolved_boundary=sdk_root,
         directories=True,
     )
     capability_sources = _mapping(
@@ -1041,7 +1086,7 @@ def _resolve_target(
                 declared,
                 f"Target.build.capability_sources.{capability}",
                 path,
-                allowed_root=sdk_root,
+                resolved_boundary=sdk_root,
             )
         ]
     for capability, declared in capability_include_dirs.items():
@@ -1056,7 +1101,7 @@ def _resolve_target(
                 declared,
                 f"Target.build.capability_include_dirs.{capability}",
                 path,
-                allowed_root=sdk_root,
+                resolved_boundary=sdk_root,
                 directories=True,
             )
         ]
@@ -1267,23 +1312,35 @@ def _resolve_toolchain_requirement(
 _ComponentCandidates = dict[str, list[tuple[Path, dict[str, Any]]]]
 
 
+def _component_roots(context: SdkContext) -> Iterable[Path]:
+    for name in COMPONENT_RESOURCE_NAMES:
+        if name not in context.manifest["layout"]:
+            continue
+        if name == "boards":
+            yield from context.board_roots()
+        else:
+            yield context.resource(name)
+
+
 def _component_candidates(context: SdkContext) -> _ComponentCandidates:
     candidates: _ComponentCandidates = {}
-    for resource_name in COMPONENT_RESOURCE_NAMES:
-        if resource_name not in context.manifest["layout"]:
-            continue
-        resource_roots = (
-            context.board_roots()
-            if resource_name == "boards"
-            else (context.resource(resource_name),)
-        )
-        for resource_root in resource_roots:
-            for path in sorted(resource_root.rglob("ecos-component.yml")):
-                value = _read_manifest(path, "Component")
-                component_id = value.get("id")
-                if isinstance(component_id, str) and component_id:
-                    candidates.setdefault(component_id, []).append((path.resolve(), value))
+    for resource_root in _component_roots(context):
+        for path in sorted(resource_root.rglob("ecos-component.yml")):
+            value = _read_manifest(path, "Component")
+            component_id = value.get("id")
+            if isinstance(component_id, str) and component_id:
+                candidates.setdefault(component_id, []).append((path.resolve(), value))
     return candidates
+
+
+def component_discovery(context: SdkContext) -> Callable[[], _ComponentCandidates]:
+    """Share lazy discovery within one command, keeping each graph's checks independent."""
+
+    @cache
+    def get_candidates() -> _ComponentCandidates:
+        return _component_candidates(context)
+
+    return get_candidates
 
 
 def _resolve_components(
@@ -1300,7 +1357,7 @@ def _resolve_components(
     resolved: dict[str, dict[str, Any]] = {}
     cmake_targets: dict[str, str] = {}
     visiting: list[str] = []
-    sdk_root = context.root.resolve()
+    sdk_root = inputs.sdk_root
 
     def visit(component_id: str) -> None:
         if component_id in resolved:
@@ -1372,8 +1429,8 @@ def _resolve_components(
             visit(dependency)
         visiting.pop()
         root = path.parent
-        allowed_root = (
-            context.user_bsp_root
+        resolved_boundary = (
+            inputs.user_bsp_root
             if path.is_relative_to(context.user_bsp_root)
             else sdk_root
         )
@@ -1382,14 +1439,14 @@ def _resolve_components(
             value.get("sources"),
             "Component.sources",
             path,
-            allowed_root=allowed_root,
+            resolved_boundary=resolved_boundary,
         )
         include_dirs = _path_list(
             root,
             value.get("include_dirs"),
             "Component.include_dirs",
             path,
-            allowed_root=allowed_root,
+            resolved_boundary=resolved_boundary,
             directories=True,
         )
         inputs.add(path)
@@ -1474,11 +1531,11 @@ def list_examples(context: SdkContext) -> dict[str, Any]:
     targets: dict[str, dict[str, Any]] = {}
     boards: list[dict[str, Any]] = []
     board_ids: set[str] = set()
-    for manifest_path in context.board_manifests():
-        value = _read_manifest(manifest_path, "Board", validate_schema=False)
+    catalog = _BoardCatalog(context)
+    for manifest_path in catalog.paths:
+        value = catalog.read(manifest_path)
         if value.get("schema") != 2:
             continue
-        value = _read_manifest(manifest_path, "Board")
         target_id = _string(value.get("target"), "Board.target", manifest_path)
         assert target_id is not None
         target_manifest = (
@@ -1497,7 +1554,7 @@ def list_examples(context: SdkContext) -> dict[str, Any]:
         if target is None:
             target = _resolve_target(context, target_id, catalog_inputs)
             targets[target_id] = target
-        board = _resolve_board(context, board_id, target_id, catalog_inputs)
+        board = _resolve_board(catalog, board_id, target_id, catalog_inputs)
         if board["arch"] is not None and board["arch"] != target["arch"]:
             raise CapabilityMismatchError(
                 f"Board {board_id!r} uses architecture {board['arch']!r}, "
@@ -1527,11 +1584,7 @@ def list_examples(context: SdkContext) -> dict[str, Any]:
         context.manifest.get("build", {}).get("core_components", [])
     )
 
-    # Share discovery only within this listing. Each graph still validates its own inputs.
-    @cache
-    def get_candidates() -> _ComponentCandidates:
-        return _component_candidates(context)
-
+    get_candidates = component_discovery(context)
     examples: list[dict[str, Any]] = []
     for name, example_root in sorted(discovered.items()):
         validated = validate_example_source(
@@ -1598,16 +1651,22 @@ def list_examples(context: SdkContext) -> dict[str, Any]:
 
 def describe_board(context: SdkContext, requested: str) -> dict[str, Any]:
     board_id, target_id = project.resolve_board(context, requested)
+    return _describe_board(context, board_id, target_id, _BoardCatalog(context))
+
+
+def _describe_board(
+    context: SdkContext, board_id: str, target_id: str, catalog: _BoardCatalog
+) -> dict[str, Any]:
     inputs = _Inputs(context.root, context.root, context.user_bsp_root)
     target = _resolve_target(context, target_id, inputs)
-    board = _resolve_board(context, board_id, target_id, inputs)
+    board = _resolve_board(catalog, board_id, target_id, inputs)
     if board["arch"] is not None and board["arch"] != target["arch"]:
         raise CapabilityMismatchError(
             f"Board {board_id!r} uses architecture {board['arch']!r}, "
             f"but Target {target_id!r} uses {target['arch']!r}"
         )
     aliases = _string_list(
-        _read_manifest(Path(board["manifest"]), "Board").get("aliases"),
+        catalog.read(Path(board["manifest"])).get("aliases"),
         "Board.aliases",
         Path(board["manifest"]),
     )
@@ -1631,14 +1690,15 @@ def describe_board(context: SdkContext, requested: str) -> dict[str, Any]:
 
 def list_boards(context: SdkContext) -> dict[str, Any]:
     boards = []
-    for path in context.board_manifests():
-        value = _read_manifest(path, "Board", validate_schema=False)
+    catalog = _BoardCatalog(context)
+    for path in catalog.paths:
+        value = catalog.read(path)
         if value.get("schema") != 2:
             continue
-        value = _read_manifest(path, "Board")
         board_id = _string(value.get("id"), "Board.id", path)
         assert board_id is not None
-        board = describe_board(context, board_id)
+        board_id, target_id = project.resolve_board(context, board_id, index=catalog.identities)
+        board = _describe_board(context, board_id, target_id, catalog)
         boards.append(
             {key: board[key] for key in (
                 "id", "name", "aliases", "target", "arch", "default_profile",
@@ -1688,7 +1748,10 @@ def describe_component(context: SdkContext, component_id: str) -> dict[str, Any]
 def list_components(context: SdkContext) -> dict[str, Any]:
     candidates = _component_candidates(context)
     components = _resolve_components(
-        context, sorted(candidates), _Inputs(context.root, context.root, context.user_bsp_root)
+        context,
+        sorted(candidates),
+        _Inputs(context.root, context.root, context.user_bsp_root),
+        get_candidates=lambda: candidates,
     )
     return {
         "sdk": {"id": context.sdk_id, "version": context.version},
@@ -1713,7 +1776,10 @@ def _list_component_resource(
         if any(path.is_relative_to(resource_root) for path, _ in matches)
     )
     resolved = _resolve_components(
-        context, requested, _Inputs(context.root, context.root, context.user_bsp_root)
+        context,
+        requested,
+        _Inputs(context.root, context.root, context.user_bsp_root),
+        get_candidates=lambda: candidates,
     )
     return {
         "sdk": {"id": context.sdk_id, "version": context.version},
@@ -1760,6 +1826,7 @@ def resolve_project(
     project_root: Optional[Path] = None,
     metadata_override: Optional[dict[str, Any]] = None,
     example_source: Optional[Path] = None,
+    get_candidates: Optional[Callable[[], _ComponentCandidates]] = None,
 ) -> dict[str, Any]:
     """Resolve all project inputs without writing or invoking external tools."""
 
@@ -1804,7 +1871,6 @@ def resolve_project(
             "project has no Target; run 'ecos project set-board BOARD' or "
             "'ecos project set-target TARGET'"
         )
-    target_id = project.resolve_target(context, target_id)
     target = _resolve_target(context, target_id, inputs)
     toolchain_requirement = _resolve_toolchain_requirement(context, target)
 
@@ -1813,7 +1879,7 @@ def resolve_project(
     if board_value is not None:
         if not isinstance(board_value, str) or not board_value:
             raise ManifestValidationError("project Board must be a non-empty string or null")
-        board = _resolve_board(context, board_value, target_id, inputs)
+        board = _resolve_board(_BoardCatalog(context), board_value, target_id, inputs)
         board_arch = board.get("arch")
         if board_arch is not None and board_arch != target["arch"]:
             raise CapabilityMismatchError(
@@ -1836,7 +1902,13 @@ def resolve_project(
     if board is not None:
         requested_components.extend(board["components"])
     component_roots = list(dict.fromkeys(requested_components))
-    components = _resolve_components(context, component_roots, inputs)
+    # A staged copy inside a discovery root can introduce additional component manifests.
+    if get_candidates is not None and example_source is None and component_roots:
+        if any(root.is_relative_to(path.resolve()) for path in _component_roots(context)):
+            get_candidates = None
+    components = _resolve_components(
+        context, component_roots, inputs, get_candidates=get_candidates
+    )
 
     requested_capabilities = set(example["requires"])
     for component in components:

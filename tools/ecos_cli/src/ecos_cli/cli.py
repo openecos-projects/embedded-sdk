@@ -1474,19 +1474,24 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
         elif args.project_command == "info":
             data = _project_info(sdk_context, args.project)
         elif args.project_command == "create":
-            example_name = project.normalize_example_name(args.example)
-            source = project.resolve_example(sdk_context, example_name)
-            project_model.validate_example_source(
-                sdk_context, source, example_name
-            )
+            get_candidates = project_model.component_discovery(sdk_context)
+
+            def validate_source(source: Path, example_name: str) -> None:
+                project_model.validate_example_source(
+                    sdk_context, source, example_name, get_candidates=get_candidates
+                )
+
             validator = None
             plan_validator = None
             if args.board is not None or args.target is not None:
                 validator = lambda root: project_model.resolve_project(
-                    sdk_context, project_root=root
+                    sdk_context, project_root=root, get_candidates=get_candidates
                 )
                 plan_validator = lambda source, metadata: project_model.resolve_project(
-                    sdk_context, example_source=source, metadata_override=metadata
+                    sdk_context,
+                    example_source=source,
+                    metadata_override=metadata,
+                    get_candidates=get_candidates,
                 )
             data = project.create_project(
                 sdk_context,
@@ -1500,6 +1505,7 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
                 force=args.force,
                 validator=validator,
                 plan_validator=plan_validator,
+                source_validator=validate_source,
             )
         elif args.project_command == "set-board":
             data = project.set_board(
