@@ -103,7 +103,12 @@ target_link_libraries(ecos_target_objects PRIVATE ecos_build_options)
 
 if(CONFIG_LINK_TARGET_MEM AND ECOS_USE_MEM_LOADER)
     set(_ecos_application_target application)
-    set(_ecos_application_output_name app)
+    # Keep the intermediate payload distinct even on case-insensitive hosts.
+    if(FIRMWARE_NAME MATCHES "^[Aa][Pp][Pp]$")
+        set(_ecos_application_output_name ecos_mem_payload)
+    else()
+        set(_ecos_application_output_name app)
+    endif()
 else()
     set(_ecos_application_target firmware)
     set(_ecos_application_output_name "${FIRMWARE_NAME}")
@@ -182,7 +187,7 @@ foreach(_ecos_component_key IN LISTS ECOS_COMPONENT_ROOT_KEYS)
 endforeach()
 
 if(_ecos_application_target STREQUAL "application")
-    set(_ecos_application_map "${OUTPUT_DIR}/app.map")
+    set(_ecos_application_map "${OUTPUT_DIR}/${_ecos_application_output_name}.map")
 else()
     set(_ecos_application_map "${OUTPUT_DIR}/${FIRMWARE_NAME}.map")
 endif()
@@ -203,7 +208,7 @@ set_property(TARGET ${_ecos_application_target} APPEND PROPERTY LINK_DEPENDS
 )
 
 if(_ecos_application_target STREQUAL "application")
-    set(ECOS_MEM_LOADER_APP_BINARY "${OUTPUT_DIR}/app.bin")
+    set(ECOS_MEM_LOADER_APP_BINARY "${OUTPUT_DIR}/${_ecos_application_output_name}.bin")
     configure_file(
         "${COMMON_ROOT}/legacy_mem_payload.S.in"
         "${CMAKE_BINARY_DIR}/legacy_mem_payload.S"

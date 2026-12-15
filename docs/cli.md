@@ -283,9 +283,15 @@ ecos build
 
 `ecos build` 必须重新验证 Board 到 Target 的映射，随后从
 `components/soc/<target>/CMakeLists.txt` 加载目标构建规则，并使用 Ninja 生成器。
-StarrySky L4C1 当前生成 `build/retrosoc_fw.elf`、`.bin`、`.txt`、`.hex`、`.map`、`.size`
+StarrySky L4C1 默认生成 `build/retrosoc_fw.elf`、`.bin`、`.txt`、`.hex`、`.map`、`.size`
 和 `compile_commands.json`；缺少 ELF、BIN、HEX、MAP、size 报告或编译数据库时即使
 底层构建命令返回成功也视为失败。
+
+可通过 `ecos menuconfig` 设置固件名，也可以在 `.ecos/project.config` 中写入
+`CONFIG_FIRMWARE_NAME="sensor-v2.1"`，再运行 `ecos build`。产物清单和
+`ecos project info` 会使用新的文件名。未设置或为空时沿用 `retrosoc_fw`。
+固件名最长 250 个字符，以英文字母、数字或下划线开头，后续还可以使用点号和连字符。
+末尾不能是点号。禁止使用路径、Windows 保留设备名及与构建缓存冲突的 `CMakeCache`。
 
 创建工程必须完成以下工作：
 
@@ -362,9 +368,10 @@ Windows 默认受管 wlink 使用 x86 构建，兼容常见的 WCH WDM 驱动；
 会说明 x86 默认路径，以及 x64 wlink 所需的 WinUSB/设备标识设置。CLI 不会自动换工具、
 改绑驱动或继续擦写；驱动安装与已安装 CLI 清单的刷新方法见 [install.md](install.md)。
 
-`ecos clean` 只删除 CMake 缓存指向当前工程及其生成配置的 `build/`；无法识别的目录
-会保留并报错。`--dry-run` 返回待删除路径，不写入文件。`ecos build --clean` 保留为
-兼容入口，使用同一归属检查。
+`ecos clean` 和 `ecos build --clean` 使用相同的构建目录归属检查。
+工程缺少 `CMakeLists.txt` 时，CLI 还会核对 Target 的 CMake 入口、构建目录和生成配置。
+切板并重新配置后，旧 Target 需要相符的产物清单。无法确认归属时保留目录并报错。
+`--dry-run` 只返回待删除路径。
 
 `ecos doctor` 不修改工程。工程、宿主 CMake/Ninja 或锁定工具链不可用时返回错误；
 已声明的烧录器卷或串口暂未连接时返回 warning，允许离线编译开发。
@@ -399,6 +406,9 @@ status
 data
 diagnostics
 ```
+
+已识别的子命令在参数校验或 SDK 解析失败时也会保留完整的 `command`，
+例如 `project.info` 或 `board.describe`，调用方可以按原命令读取 `diagnostics`。
 
 JSON 数据写入标准输出；日志、警告和下载进度写入标准错误。机器模式不得包含颜色控制符。
 面向人的文本输出使用统一的 `【ECOS-INFO】`、`【ECOS-WARN】` 和 `【ECOS-ERR】` 前缀。

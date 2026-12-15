@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+from . import artifacts
 from .project_model import ProjectModelError, resolve_project
 from .sdk_context import SdkContext
 
@@ -651,6 +652,10 @@ def configure_project(
                 else {}
             ),
         )
+    try:
+        artifacts.resolve_firmware_name(values.get("FIRMWARE_NAME", ""))
+    except artifacts.ArtifactValidationError as exc:
+        raise ConfigurationError(str(exc)) from exc
     configuration_fingerprint = _configuration_fingerprint(
         resolved["source_fingerprint"], config_content
     )

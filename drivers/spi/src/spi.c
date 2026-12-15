@@ -46,6 +46,8 @@ ecos_err_t ecos_spi_init(ecos_spi_id_t spi, const ecos_spi_config_t *config)
         !valid_mode(config->mode) || !valid_order(config->bit_order) ||
         config->cs_port >= ECOS_GPIO_PORT_COUNT || config->cs_pin >= 32u)
         return ECOS_ERR_INVALID_ARGUMENT;
+    if (selected[spi] != 0u)
+        return ECOS_ERR_BUSY;
     hal_spi_config_t hal_config = {
         config->clock_hz,
         (hal_spi_mode_t)config->mode,
@@ -53,10 +55,13 @@ ecos_err_t ecos_spi_init(ecos_spi_id_t spi, const ecos_spi_config_t *config)
     };
     if (hal_spi_init(spi, &hal_config) != ECOS_OK)
         return ECOS_ERR_IO;
-    if (ecos_gpio_configure(config->cs_port, config->cs_pin, &gpio) != ECOS_OK)
+    if (ecos_gpio_configure(config->cs_port, config->cs_pin, &gpio) != ECOS_OK ||
+        set_cs(config, ECOS_GPIO_LEVEL_HIGH) != ECOS_OK) {
+        /* A successful HAL reconfiguration also invalidates the old setup. */
+        initialized[spi] = 0u;
+        (void)hal_spi_deinit(spi);
         return ECOS_ERR_IO;
-    if (set_cs(config, ECOS_GPIO_LEVEL_HIGH) != ECOS_OK)
-        return ECOS_ERR_IO;
+    }
     configs[spi] = *config;
     initialized[spi] = 1u;
     selected[spi] = 0u;
@@ -65,36 +70,40 @@ ecos_err_t ecos_spi_init(ecos_spi_id_t spi, const ecos_spi_config_t *config)
 
 ecos_err_t ecos_spi_deinit(ecos_spi_id_t spi)
 {
+    ecos_err_t result = ecos_spi_deselect(spi);
+
+    if (result != ECOS_OK)
+        return result;
+    result = hal_spi_deinit(spi);
+    if (result == ECOS_OK)
+        initialized[spi] = 0u;
+    return result;
+}
+
+static ecos_err_t set_selected(ecos_spi_id_t spi, uint8_t select)
+{
+    ecos_err_t result;
+
     if (!valid_id(spi))
         return ECOS_ERR_INVALID_ARGUMENT;
     if (initialized[spi] == 0u)
         return ECOS_ERR_NOT_INITIALIZED;
-    (void)set_cs(&configs[spi], ECOS_GPIO_LEVEL_HIGH);
-    selected[spi] = 0u;
-    initialized[spi] = 0u;
-    return hal_spi_deinit(spi);
+    if (select != 0u && selected[spi] != 0u)
+        return ECOS_ERR_BUSY;
+    result = set_cs(&configs[spi], select ? ECOS_GPIO_LEVEL_LOW : ECOS_GPIO_LEVEL_HIGH);
+    if (result == ECOS_OK)
+        selected[spi] = select;
+    return result;
 }
 
 ecos_err_t ecos_spi_select(ecos_spi_id_t spi)
 {
-    if (!valid_id(spi))
-        return ECOS_ERR_INVALID_ARGUMENT;
-    if (initialized[spi] == 0u)
-        return ECOS_ERR_NOT_INITIALIZED;
-    if (selected[spi] != 0u)
-        return ECOS_ERR_BUSY;
-    selected[spi] = 1u;
-    return set_cs(&configs[spi], ECOS_GPIO_LEVEL_LOW);
+    return set_selected(spi, 1u);
 }
 
 ecos_err_t ecos_spi_deselect(ecos_spi_id_t spi)
 {
-    if (!valid_id(spi))
-        return ECOS_ERR_INVALID_ARGUMENT;
-    if (initialized[spi] == 0u)
-        return ECOS_ERR_NOT_INITIALIZED;
-    selected[spi] = 0u;
-    return set_cs(&configs[spi], ECOS_GPIO_LEVEL_HIGH);
+    return set_selected(spi, 0u);
 }
 
 ecos_err_t ecos_spi_transfer(ecos_spi_id_t spi, const void *tx, void *rx, size_t size)

@@ -52,8 +52,10 @@
     "exclude": [
       "boards/UserBSP",
       "components/core/tests",
+      "devices/esp01s_at/tests",
       "drivers/i2c/tests",
-      "drivers/qspi/tests"
+      "drivers/qspi/tests",
+      "drivers/spi/tests"
     ]
   }
 }

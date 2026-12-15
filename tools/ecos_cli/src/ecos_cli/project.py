@@ -356,6 +356,21 @@ def _write_metadata_atomic(path: Path, metadata: dict[str, Any]) -> None:
         ) from exc
 
 
+def _validate_update(
+    context: SdkContext,
+    project_root: Optional[Path],
+    metadata: dict[str, Any],
+    validator: Optional[Callable[[dict[str, Any]], None]],
+) -> None:
+    from . import project_model
+
+    if validator is not None:
+        validator(metadata)
+    project_model.resolve_project(
+        context, project_root=project_root, metadata_override=metadata
+    )
+
+
 def set_board(
     context: SdkContext,
     board: str,
@@ -371,8 +386,7 @@ def set_board(
     metadata["schema"] = PROJECT_SCHEMA_VERSION
     metadata["board"] = board_id
     metadata["target"] = target
-    if validator is not None:
-        validator(metadata)
+    _validate_update(context, project_root, metadata, validator)
     changed = previous != {"board": board_id, "target": target}
     if (changed or old_schema != PROJECT_SCHEMA_VERSION) and not dry_run:
         _write_metadata_atomic(metadata_path, metadata)
@@ -402,8 +416,7 @@ def set_target(
     metadata["schema"] = PROJECT_SCHEMA_VERSION
     metadata["board"] = None
     metadata["target"] = target_id
-    if validator is not None:
-        validator(metadata)
+    _validate_update(context, project_root, metadata, validator)
     changed = previous != {"board": None, "target": target_id}
     if (changed or old_schema != PROJECT_SCHEMA_VERSION) and not dry_run:
         _write_metadata_atomic(metadata_path, metadata)
@@ -433,8 +446,7 @@ def set_profile(
     old_schema = metadata["schema"]
     metadata["schema"] = PROJECT_SCHEMA_VERSION
     metadata["profile"] = profile_id
-    if validator is not None:
-        validator(metadata)
+    _validate_update(context, project_root, metadata, validator)
     changed = previous != profile_id
     if (changed or old_schema != PROJECT_SCHEMA_VERSION) and not dry_run:
         _write_metadata_atomic(metadata_path, metadata)
@@ -474,11 +486,20 @@ def create_project(
     plan_validator: Optional[Callable[[Path, dict[str, Any]], None]] = None,
     source_validator: Optional[Callable[[Path, str], None]] = None,
 ) -> dict[str, Any]:
+    """Validate source and selected hardware before publishing a project.
+
+    Optional callbacks add checks to the same validation used by the CLI.
+    """
+    from . import project_model
+
     example_name = normalize_example_name(example)
-    source = None
+    source = resolve_example(context, example_name)
     if source_validator is not None:
-        source = resolve_example(context, example_name)
         source_validator(source, example_name)
+    get_candidates = project_model.component_discovery(context)
+    project_model.validate_example_source(
+        context, source, example_name, get_candidates=get_candidates
+    )
     project_name = validate_project_name(
         name if name is not None else example_name
     )
@@ -491,8 +512,6 @@ def create_project(
     elif target is not None:
         selected_target = resolve_target(context, target)
     selected_profile = validate_selection("profile", profile)
-    if source is None:
-        source = resolve_example(context, example_name)
     project_parent = (parent or Path.cwd()).expanduser().resolve()
     if not project_parent.is_dir():
         raise InvalidProjectArgument(
@@ -533,6 +552,11 @@ def create_project(
     if dry_run:
         if plan_validator is not None:
             plan_validator(source, metadata)
+        if selected_target is not None:
+            project_model.resolve_project(
+                context, example_source=source, metadata_override=metadata,
+                get_candidates=get_candidates,
+            )
         return data
 
     try:
@@ -557,6 +581,10 @@ def create_project(
             write_project_pin(temporary, context)
         if validator is not None:
             validator(temporary)
+        if selected_target is not None:
+            project_model.resolve_project(
+                context, project_root=temporary, get_candidates=get_candidates
+            )
 
         if destination_exists:
             backup = project_parent / (

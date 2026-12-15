@@ -329,6 +329,25 @@ def _validate_elf(elf: dict[str, Any], resolved: dict[str, Any]) -> dict[str, An
     }
 
 
+def resolve_firmware_name(value: str) -> str:
+    """Return a portable output stem shared by CMake and the artifact manifest."""
+    if value == "":
+        return "retrosoc_fw"
+    if (
+        not isinstance(value, str)
+        or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,249}", value)
+        or value.endswith(".")
+    ):
+        raise ArtifactValidationError(f"invalid FIRMWARE_NAME: {value!r}")
+    # The generated .txt must not overwrite CMakeCache.txt.
+    stem = value.partition(".")[0].upper()
+    if value.lower() == "cmakecache" or re.fullmatch(
+        r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", stem
+    ):
+        raise ArtifactValidationError(f"reserved FIRMWARE_NAME: {value!r}")
+    return value
+
+
 def _artifact_paths(
     build_dir: Path, firmware_name: str, outputs: list[str]
 ) -> dict[str, Path]:
@@ -345,8 +364,11 @@ def create_manifest(
     project_root: Path,
     resolved: dict[str, Any],
     *,
-    firmware_name: str = "retrosoc_fw",
+    firmware_name: Optional[str] = None,
 ) -> dict[str, Any]:
+    if firmware_name is None:
+        firmware_name = resolved["configuration"].get("values", {}).get("FIRMWARE_NAME", "")
+    firmware_name = resolve_firmware_name(firmware_name)
     root = project_root.resolve()
     build_dir = root / "build"
     outputs = resolved["build"]["outputs"]

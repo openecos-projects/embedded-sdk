@@ -12,6 +12,7 @@ from . import artifacts
 from . import configuration
 from . import dependencies
 from . import project
+from . import project_model
 from . import toolchain
 from .sdk_context import SdkContext
 
@@ -40,41 +41,107 @@ class BuildOutputError(BuildError):
     """The Target build did not produce its required firmware outputs."""
 
 
+def _matches_target_build(
+    context: Optional[SdkContext],
+    root: Path,
+    metadata: dict[str, Any],
+    cache: dict[str, Path],
+) -> bool:
+    """Recognize the SDK source directory used by projects without a CMake entry."""
+    target = cache.get("ECOS_TARGET_DIR")
+    if (
+        context is None
+        or target is None
+        or not target.name
+        or cache.get("CMAKE_CACHEFILE_DIR") != root / "build"
+        or metadata["sdk"]["id"] != context.sdk_id
+        or metadata["sdk"]["version"] != context.version
+        or target != context.resource("components") / "soc" / target.name
+        or target.resolve() != target
+    ):
+        return False
+
+    # Check the SDK's declared CMake entry independently of the cache.
+    definition = project_model.describe_target(context, target.name)
+    source = Path(definition["build"]["cmake"]).parent
+    if source != cache.get("CMAKE_HOME_DIRECTORY") or not source.is_relative_to(target):
+        return False
+
+    # Board selection may have changed since this directory was built.
+    resolved = configuration.load_resolved_project(root)
+    if (
+        resolved["project"]["name"] != metadata["name"]
+        or Path(resolved["project"]["root"]) != root
+        or Path(resolved["sdk"]["root"]) != context.root
+    ):
+        return False
+    if resolved["project"]["target"] == target.name:
+        return Path(resolved["build"]["cmake"]).parent == source
+
+    # A subsequent configure can already describe the new board. In that case
+    # the last build manifest must independently identify the previous target.
+    manifest = artifacts.load_manifest(root, verify=False)
+    return (
+        manifest["project"]["name"] == metadata["name"]
+        and manifest["project"]["target"] == target.name
+        and manifest["sdk"]["id"] == context.sdk_id
+        and manifest["sdk"]["version"] == context.version
+    )
+
+
+def _recognized_build(
+    context: Optional[SdkContext], root: Path, metadata: dict[str, Any]
+) -> bool:
+    build_dir = root / "build"
+    cache_file = build_dir / "CMakeCache.txt"
+    config = root / configuration.GENERATED_DIRECTORY / configuration.RESOLVED_CMAKE_FILE
+    if (
+        not build_dir.is_dir()
+        or build_dir.resolve() != build_dir
+        or not cache_file.is_file()
+        or cache_file.resolve() != cache_file
+        or config.resolve() != config
+    ):
+        return False
+
+    keys = {
+        "CMAKE_HOME_DIRECTORY", "CMAKE_CACHEFILE_DIR", "ECOS_PROJECT_CONFIG", "ECOS_TARGET_DIR"
+    }
+    paths: dict[str, Path] = {}
+    for line in cache_file.read_text(encoding="utf-8").splitlines():
+        key, _, entry = line.partition(":")
+        if key not in keys:
+            continue
+        _, _, value = entry.partition("=")
+        if not value or key in paths or not Path(value).is_absolute():
+            return False
+        paths[key] = Path(value)
+    if paths.get("ECOS_PROJECT_CONFIG") != config:
+        return False
+    if paths.get("CMAKE_HOME_DIRECTORY") == root:
+        # Older project-root builds only recorded the source and config paths.
+        return paths.get("CMAKE_CACHEFILE_DIR", build_dir) == build_dir
+    return config.is_file() and _matches_target_build(context, root, metadata, paths)
+
+
 def clean_project(
-    *, project_root: Optional[Path] = None, dry_run: bool = False
+    *,
+    context: Optional[SdkContext] = None,
+    project_root: Optional[Path] = None,
+    dry_run: bool = False,
 ) -> dict[str, Any]:
     root = (project_root or Path.cwd()).expanduser().resolve()
     _, metadata = project.load_project_metadata(root)
     build_dir = root / "build"
-    exists = build_dir.exists() or build_dir.is_symlink()
+    exists = os.path.lexists(build_dir)
     if exists:
-        if build_dir.is_symlink() or not build_dir.is_dir():
-            raise BuildConfigurationError(
-                f"build path is not a regular directory: {build_dir}"
-            )
-        cache = build_dir / "CMakeCache.txt"
         try:
-            lines = cache.read_text(encoding="utf-8").splitlines()
-        except OSError as exc:
+            recognized = _recognized_build(context, root, metadata)
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
             raise BuildConfigurationError(
                 f"cannot verify that {build_dir} belongs to this ECOS project: {exc}"
             ) from exc
-        values: dict[str, str] = {}
-        for line in lines:
-            if line.startswith(("CMAKE_HOME_DIRECTORY:", "ECOS_PROJECT_CONFIG:")):
-                key, value = line.split("=", 1)
-                values[key.split(":", 1)[0]] = value
-        expected_config = (
-            root
-            / configuration.GENERATED_DIRECTORY
-            / configuration.RESOLVED_CMAKE_FILE
-        ).resolve()
-        if (
-            not values.get("CMAKE_HOME_DIRECTORY")
-            or Path(values["CMAKE_HOME_DIRECTORY"]).resolve() != root
-            or not values.get("ECOS_PROJECT_CONFIG")
-            or Path(values["ECOS_PROJECT_CONFIG"]).resolve() != expected_config
-        ):
+        if not recognized:
             raise BuildConfigurationError(
                 f"refusing to remove an unrecognized build directory: {build_dir}"
             )
@@ -126,18 +193,20 @@ def build_project(
     json_output: bool = False,
 ) -> dict[str, Any]:
     root = (project_root or Path.cwd()).expanduser().resolve()
-    _, metadata = project.load_project_metadata(root)
-    target = metadata.get("target")
-    board = metadata.get("board")
-
-    build_dir = root / "build"
     if clean:
-        return clean_project(project_root=root)
+        return clean_project(context=context, project_root=root)
+    build_dir = root / "build"
 
     try:
         configured = configuration.configure_project(context, project_root=root)
         resolved = configuration.load_resolved_project(root)
-    except (configuration.ConfigurationError, configuration.ProjectModelError) as exc:
+        firmware_name = artifacts.resolve_firmware_name(
+            resolved["configuration"]["values"].get("FIRMWARE_NAME", "")
+        )
+    except (
+        configuration.ConfigurationError, configuration.ProjectModelError,
+        artifacts.ArtifactValidationError,
+    ) as exc:
         raise BuildConfigurationError(str(exc)) from exc
     target = resolved["project"]["target"]
     board = resolved["project"]["board"]
@@ -228,7 +297,7 @@ def build_project(
         f"-DECOS_TOOLCHAIN_ROOT={_cmake_path(toolchain_root)}",
         f"-DECOS_TARGET_DIR={_cmake_path(target_root)}",
         f"-DECOS_PROJECT_CONFIG={_cmake_path(project_config)}",
-        "-DFIRMWARE_NAME=retrosoc_fw",
+        f"-DFIRMWARE_NAME={firmware_name}",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
     ]
     result = subprocess.run(
@@ -249,7 +318,9 @@ def build_project(
         raise BuildCommandError(result.returncode)
 
     try:
-        artifact_manifest = artifacts.create_manifest(root, resolved)
+        artifact_manifest = artifacts.create_manifest(
+            root, resolved, firmware_name=firmware_name
+        )
     except artifacts.ArtifactError as exc:
         raise BuildOutputError(str(exc)) from exc
     outputs = {

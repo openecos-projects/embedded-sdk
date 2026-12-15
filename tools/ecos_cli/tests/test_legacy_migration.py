@@ -11,7 +11,7 @@ SOURCE_ROOT = Path(__file__).parents[1] / "src"
 SDK_ROOT = Path(__file__).parents[3]
 sys.path.insert(0, str(SOURCE_ROOT))
 
-from ecos_cli.artifacts import inspect_elf  # noqa: E402
+from ecos_cli.artifacts import inspect_elf, load_manifest  # noqa: E402
 from ecos_cli.cli import ExitCode, main  # noqa: E402
 from test_l4_build import host_tool_is_ready, sdk_toolchain_is_ready  # noqa: E402
 
@@ -73,6 +73,26 @@ class LegacyMigrationBuildTest(unittest.TestCase):
                 firmware.read_bytes()[output_offset:output_offset + 4],
                 b"\x00\x80\x00\x00",
             )
+
+    def test_mem_firmware_named_app_does_not_overwrite_the_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = self.build_example(Path(directory), "hello", "starrysky-l3-1", "mem")
+            output = project / "build"
+            self.assertTrue((output / "app.bin").is_file())
+            (project / ".ecos/project.config").write_text(
+                'CONFIG_FIRMWARE_NAME="app"\n', encoding="utf-8"
+            )
+            messages = StringIO()
+            with redirect_stdout(messages), redirect_stderr(messages):
+                result = main(["--sdk", str(SDK_ROOT), "build", "--project", str(project)])
+            self.assertEqual(result, ExitCode.OK, messages.getvalue())
+            manifest = load_manifest(project)
+            self.assertEqual(manifest["files"]["bin"]["path"], "build/app.bin")
+            payload = (output / "ecos_mem_payload.bin").read_bytes()
+            firmware = (output / "app.bin").read_bytes()
+            self.assertTrue(payload)
+            self.assertNotEqual(firmware, payload)
+            self.assertIn(payload, firmware)
 
     def test_l3_1_ps2_and_wdg_examples_link_public_stack(self):
         expected = {

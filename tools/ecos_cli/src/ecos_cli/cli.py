@@ -128,6 +128,18 @@ def _requested_output_format(arguments: Sequence[str]) -> str:
     return "text"
 
 
+def _subcommand_name(group: str, arguments: Sequence[str]) -> str:
+    """Keep the requested command in error envelopes before dispatch."""
+    if group == "sdk" and arguments:
+        if arguments[0] == "--registry":
+            arguments = arguments[2:]
+        elif arguments[0].startswith("--registry="):
+            arguments = arguments[1:]
+    if arguments and not arguments[0].startswith("-"):
+        return f"{group}.{arguments[0]}"
+    return group
+
+
 def _add_selection_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--format", choices=("text", "json"), default="text", dest="output_format"
@@ -270,13 +282,12 @@ def _toolchain_exception(
 def run_toolchain(argv: Sequence[str], sdk_context: SdkContext) -> int:
     parser = create_toolchain_parser(sdk_context)
     raw_arguments = list(argv)
-    requested_format = "json" if "--format" in raw_arguments and "json" in raw_arguments else "text"
-    requested_command = raw_arguments[0] if raw_arguments else "unknown"
+    requested_format = _requested_output_format(raw_arguments)
     try:
         args = parser.parse_args(raw_arguments)
     except UsageError as exc:
         return emit_error(
-            f"toolchain.{requested_command}",
+            _subcommand_name("toolchain", raw_arguments),
             requested_format,
             "ECOS_USAGE_INVALID_ARGUMENTS",
             str(exc),
@@ -507,13 +518,12 @@ def _print_sdk_data(command: str, data: dict[str, Any], console: ConsoleProgress
 def run_sdk(argv: Sequence[str], *, global_sdk: Optional[str] = None) -> int:
     parser = create_sdk_parser()
     raw_arguments = list(argv)
-    requested_format = "json" if "--format" in raw_arguments and "json" in raw_arguments else "text"
-    requested_command = next((value for value in raw_arguments if not value.startswith("-")), "unknown")
+    requested_format = _requested_output_format(raw_arguments)
     try:
         args = parser.parse_args(raw_arguments)
     except UsageError as exc:
         return emit_error(
-            f"sdk.{requested_command}",
+            _subcommand_name("sdk", raw_arguments),
             requested_format,
             "ECOS_USAGE_INVALID_ARGUMENTS",
             str(exc),
@@ -665,7 +675,8 @@ def run_resource(
         args = parser.parse_args(list(argv))
     except UsageError as exc:
         return emit_error(
-            resource, _requested_output_format(argv), "ECOS_USAGE_INVALID_ARGUMENTS",
+            _subcommand_name(resource, argv), _requested_output_format(argv),
+            "ECOS_USAGE_INVALID_ARGUMENTS",
             str(exc), ExitCode.USAGE,
         )
 
@@ -719,7 +730,8 @@ def run_schema(argv: Sequence[str]) -> int:
         args = parser.parse_args(list(argv))
     except UsageError as exc:
         return emit_error(
-            "schema", _requested_output_format(argv), "ECOS_USAGE_INVALID_ARGUMENTS",
+            _subcommand_name("schema", argv), _requested_output_format(argv),
+            "ECOS_USAGE_INVALID_ARGUMENTS",
             str(exc), ExitCode.USAGE,
         )
 
@@ -889,7 +901,9 @@ def run_clean(argv: Sequence[str], sdk_context: SdkContext) -> int:
             "ECOS_USAGE_INVALID_ARGUMENTS", str(exc), ExitCode.USAGE,
         )
     try:
-        data = build.clean_project(project_root=args.project, dry_run=args.dry_run)
+        data = build.clean_project(
+            context=sdk_context, project_root=args.project, dry_run=args.dry_run
+        )
     except project.ProjectError as exc:
         return _project_error("clean", args.output_format, exc)
     except build.BuildConfigurationError as exc:
@@ -1454,12 +1468,11 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
     parser = create_project_parser()
     raw_arguments = list(argv)
     requested_format = _requested_output_format(raw_arguments)
-    requested_command = raw_arguments[0] if raw_arguments else "unknown"
     try:
         args = parser.parse_args(raw_arguments)
     except UsageError as exc:
         return emit_error(
-            f"project.{requested_command}",
+            _subcommand_name("project", raw_arguments),
             requested_format,
             "ECOS_USAGE_INVALID_ARGUMENTS",
             str(exc),
@@ -1474,25 +1487,6 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
         elif args.project_command == "info":
             data = _project_info(sdk_context, args.project)
         elif args.project_command == "create":
-            get_candidates = project_model.component_discovery(sdk_context)
-
-            def validate_source(source: Path, example_name: str) -> None:
-                project_model.validate_example_source(
-                    sdk_context, source, example_name, get_candidates=get_candidates
-                )
-
-            validator = None
-            plan_validator = None
-            if args.board is not None or args.target is not None:
-                validator = lambda root: project_model.resolve_project(
-                    sdk_context, project_root=root, get_candidates=get_candidates
-                )
-                plan_validator = lambda source, metadata: project_model.resolve_project(
-                    sdk_context,
-                    example_source=source,
-                    metadata_override=metadata,
-                    get_candidates=get_candidates,
-                )
             data = project.create_project(
                 sdk_context,
                 args.example,
@@ -1503,9 +1497,6 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
                 profile=args.profile,
                 dry_run=args.dry_run,
                 force=args.force,
-                validator=validator,
-                plan_validator=plan_validator,
-                source_validator=validate_source,
             )
         elif args.project_command == "set-board":
             data = project.set_board(
@@ -1513,11 +1504,6 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
                 args.board,
                 project_root=args.project,
                 dry_run=args.dry_run,
-                validator=lambda metadata: project_model.resolve_project(
-                    sdk_context,
-                    project_root=args.project,
-                    metadata_override=metadata,
-                ),
             )
         elif args.project_command == "set-target":
             data = project.set_target(
@@ -1525,11 +1511,6 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
                 args.target,
                 project_root=args.project,
                 dry_run=args.dry_run,
-                validator=lambda metadata: project_model.resolve_project(
-                    sdk_context,
-                    project_root=args.project,
-                    metadata_override=metadata,
-                ),
             )
         elif args.project_command == "set-profile":
             data = project.set_profile(
@@ -1537,11 +1518,6 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
                 args.profile,
                 project_root=args.project,
                 dry_run=args.dry_run,
-                validator=lambda metadata: project_model.resolve_project(
-                    sdk_context,
-                    project_root=args.project,
-                    metadata_override=metadata,
-                ),
             )
         if args.output_format == "json":
             emit_json(envelope(command, "ok", data))
@@ -1752,7 +1728,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 ).resolve(explicit=sdk_selector)
             except SdkResolutionError as exc:
                 return emit_error(
-                    "schema", _requested_output_format(command_args),
+                    _subcommand_name(command, command_args), _requested_output_format(command_args),
                     "ECOS_SDK_RESOLUTION_FAILED", str(exc), ExitCode.CONFIG,
                 )
         return run_schema(command_args)
@@ -1763,7 +1739,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ).resolve(explicit=sdk_selector)
         except SdkResolutionError as exc:
             return emit_error(
-                "toolchain",
+                _subcommand_name(command, command_args),
                 _requested_output_format(command_args),
                 "ECOS_SDK_RESOLUTION_FAILED",
                 str(exc),
@@ -1778,7 +1754,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ).resolve(explicit=sdk_selector, project=_project_hint(command_args))
         except SdkResolutionError as exc:
             return emit_error(
-                "project",
+                _subcommand_name(command, command_args),
                 _requested_output_format(command_args),
                 "ECOS_SDK_RESOLUTION_FAILED",
                 str(exc),
@@ -1793,7 +1769,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ).resolve(explicit=sdk_selector)
         except SdkResolutionError as exc:
             return emit_error(
-                command,
+                _subcommand_name(command, command_args),
                 _requested_output_format(command_args),
                 "ECOS_SDK_RESOLUTION_FAILED",
                 str(exc),
