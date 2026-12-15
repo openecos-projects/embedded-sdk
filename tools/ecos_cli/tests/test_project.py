@@ -124,6 +124,69 @@ class ProjectCreateTest(unittest.TestCase):
             )
         return result, json.loads(output.getvalue())
 
+    def test_explain_matches_project_resolution_without_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sdk = create_sdk(root / "sdk")
+            example = sdk / "examples/get-started/hello/ecos-example.yml"
+            board = sdk / "boards/StarrySkyL4/ecos-board.yml"
+            target = sdk / "components/soc/ysyx-2512/ecos-soc.yml"
+
+            def append(path, text):
+                path.write_text(path.read_text(encoding="utf-8") + text, encoding="utf-8")
+
+            append(example, "requires: [pwm-output, pwm]\n")
+            append(board, "resources:\n  pwm-output:\n    driver: driver-pwm\n")
+            append(target, "capabilities: [pwm]\n")
+
+            def explain(board_id):
+                output = StringIO()
+                with redirect_stdout(output):
+                    result = main([
+                        "--sdk", str(sdk), "project", "explain", "hello",
+                        "--board", board_id, "--format", "json",
+                    ])
+                return result, json.loads(output.getvalue())
+
+            before = sorted(str(p.relative_to(sdk)) for p in sdk.rglob("*"))
+            ok, compatible = explain("l4")
+            self.assertEqual(ok, ExitCode.OK)
+            self.assertEqual(compatible["data"]["board"], "starrysky-l4")
+            self.assertTrue(compatible["data"]["compatible"])
+            self.assertEqual(compatible["data"]["reasons"], [])
+
+            ok, incompatible = explain("l3_1")
+            self.assertEqual(ok, ExitCode.OK)
+            self.assertFalse(incompatible["data"]["compatible"])
+            self.assertEqual(
+                [(r["kind"], r["name"], r["check"]) for r in incompatible["data"]["reasons"]],
+                [("target_capability", "pwm", "Target.capabilities"),
+                 ("board_resource", "pwm-output", "Board.resources")],
+            )
+            self.assertEqual(sorted(str(p.relative_to(sdk)) for p in sdk.rglob("*")), before)
+
+            _, listed = self.run_list_json(sdk)
+            hello = next(e for e in listed["data"]["examples"] if e["name"] == "hello")
+            self.assertEqual(hello["supported_boards"], ["starrysky-l4"])
+            work = root / "outside"
+            work.mkdir()
+            checked, _ = self.run_json(sdk, "hello", "--path", str(work), "--board", "l3_1", "--dry-run")
+            self.assertNotEqual(checked, ExitCode.OK)
+            checked, _ = self.run_json(sdk, "hello", "--path", str(work), "--board", "l4", "--dry-run")
+            self.assertEqual(checked, ExitCode.OK)
+            self.assertEqual(list(work.iterdir()), [])
+
+            append(example, "unsupported_boards: [starrysky-l4]\n")
+            ok, excluded = explain("l4")
+            self.assertEqual(ok, ExitCode.OK)
+            self.assertFalse(excluded["data"]["compatible"])
+            self.assertEqual(excluded["data"]["reasons"], [{
+                "kind": "explicit_exclusion", "name": "starrysky-l4",
+                "check": "Example.unsupported_boards",
+            }])
+            invalid, _ = explain("unknown-board")
+            self.assertNotEqual(invalid, ExitCode.OK)
+
     def test_lists_examples_and_compatible_boards(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
