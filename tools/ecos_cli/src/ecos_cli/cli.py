@@ -1279,6 +1279,14 @@ def create_project_parser() -> argparse.ArgumentParser:
         dest="output_format",
         help="output format",
     )
+    explain = commands.add_parser(
+        "explain", help="explain why an SDK example is or is not compatible with a Board"
+    )
+    explain.add_argument("example", metavar="EXAMPLE")
+    explain.add_argument("--board", required=True, metavar="ID")
+    explain.add_argument(
+        "--format", choices=("text", "json"), default="text", dest="output_format"
+    )
     info = commands.add_parser("info", help="inspect the selected project")
     info.add_argument("--project", type=Path, default=Path.cwd())
     info.add_argument(
@@ -1471,6 +1479,8 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
     try:
         if args.project_command == "list":
             data = project_model.list_examples(sdk_context)
+        elif args.project_command == "explain":
+            data = project_model.explain_compatibility(sdk_context, args.example, args.board)
         elif args.project_command == "info":
             data = _project_info(sdk_context, args.project)
         elif args.project_command == "create":
@@ -1541,6 +1551,15 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
             emit_json(envelope(command, "ok", data))
         elif args.project_command == "list":
             _print_project_list(data, ConsoleProgress())
+        elif args.project_command == "explain":
+            console = ConsoleProgress()
+            status = "compatible" if data["compatible"] else "incompatible"
+            console.info(f"{data['example']} / {data['board']} ({data['target']}): {status}")
+            for reason in data["reasons"]:
+                if reason["kind"] == "explicit_exclusion":
+                    console.info(f"  - explicitly excluded by {reason['check']}")
+                else:
+                    console.info(f"  - missing {reason['name']}: check {reason['check']}")
         elif args.project_command == "create":
             _print_project_data(data, ConsoleProgress())
         elif args.project_command == "info":
@@ -1666,6 +1685,7 @@ def print_help() -> None:
     print("  device list|describe             Inspect Device Driver bus dependencies")
     print("  schema list|describe|validate    Inspect and check manifest schemas")
     print("  project list                     List SDK examples and compatible Boards")
+    print("  project explain EXAMPLE --board ID  Explain Example/Board compatibility")
     print("  project create EXAMPLE           Create a project from an SDK example")
     print("  project info                     Inspect the selected project state")
     print("  project set-board BOARD          Select a Board and its mapped Target")

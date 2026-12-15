@@ -44,6 +44,13 @@ class ManifestValidationError(ProjectModelError):
 class CapabilityMismatchError(ProjectModelError):
     """The selected hardware cannot satisfy an application requirement."""
 
+    def __init__(
+        self, message: str, *, excluded: bool = False, missing: tuple[str, ...] = ()
+    ) -> None:
+        super().__init__(message)
+        self.excluded = excluded
+        self.missing = missing
+
 
 class ComponentResolutionError(ProjectModelError):
     """A component dependency cannot be resolved."""
@@ -1431,6 +1438,17 @@ def validate_example_source(
     }
 
 
+def _available_requirements(target: dict[str, Any], board: Optional[dict[str, Any]]) -> set[str]:
+    available = set(target["capabilities"])
+    if board is not None:
+        available.update(board["resources"])
+    return available
+
+
+def _missing_requirements(requested: Iterable[str], available: set[str]) -> tuple[str, ...]:
+    return tuple(sorted(set(requested).difference(available)))
+
+
 def list_examples(context: SdkContext) -> dict[str, Any]:
     """Return validated SDK Examples and their compatible Boards."""
 
@@ -1540,10 +1558,8 @@ def list_examples(context: SdkContext) -> dict[str, Any]:
             for component in components:
                 requested.update(component["requires"])
             target = targets[board["target"]]
-            available = set(target["capabilities"])
-            available.update(board["resources"])
             if (
-                requested.issubset(available)
+                not _missing_requirements(requested, _available_requirements(target, board))
                 and board["id"] not in example["unsupported_boards"]
             ):
                 supported_boards.append(board["id"])
@@ -1731,6 +1747,79 @@ def describe_device(context: SdkContext, device_id: str) -> dict[str, Any]:
     return _describe_component_resource(context, "devices", device_id)
 
 
+def _requirement_kinds(context: SdkContext, missing: tuple[str, ...]) -> dict[str, str]:
+    """Classify names using declarations, not heuristics about hardware names."""
+    board_names = set(
+        schema_contract.load_schema("board")["properties"]["resources"]["properties"]
+    )
+    target_names: set[str] = set()
+    target_manifests = (
+        context.resource("components") / "soc"
+    ).glob("*/ecos-soc.yml")
+    for paths, names, field, kind in (
+        (context.board_manifests(), board_names, "resources", "Board"),
+        (target_manifests, target_names, "capabilities", "Target"),
+    ):
+        for path in paths:
+            try:
+                manifest = _read_manifest(path, kind, validate_schema=False)
+            except ManifestValidationError:
+                # Unrelated manifests provide hints only; ignore incomplete ones.
+                continue
+            values = manifest.get(field)
+            if isinstance(values, (dict, list)):
+                names.update(value for value in values if isinstance(value, str))
+    return {
+        name: (
+            "board_resource" if name in board_names and name not in target_names
+            else "target_capability" if name in target_names and name not in board_names
+            else "requirement"
+        )
+        for name in missing
+    }
+
+
+def explain_compatibility(
+    context: SdkContext, example_name: str, requested_board: str
+) -> dict[str, Any]:
+    """Explain the default project configuration without creating or building it."""
+    example_name = project.normalize_example_name(example_name)
+    source = project.resolve_example(context, example_name)
+    board, target = project.resolve_board(context, requested_board)
+    validate_example_source(context, source, example_name)
+    metadata = project.project_metadata(
+        context, example_name=example_name, project_name=example_name,
+        board=board, target=target, profile=None,
+    )
+    reasons: list[dict[str, str]] = []
+    try:
+        resolve_project(context, example_source=source, metadata_override=metadata)
+    except CapabilityMismatchError as exc:
+        if exc.excluded:
+            reasons.append({
+                "kind": "explicit_exclusion", "name": board,
+                "check": "Example.unsupported_boards",
+            })
+        elif exc.missing:
+            kinds = _requirement_kinds(context, exc.missing)
+            fields = {
+                "board_resource": "Board.resources",
+                "target_capability": "Target.capabilities",
+                "requirement": "Board.resources / Target.capabilities",
+            }
+            reasons.extend(
+                {"kind": kinds[name], "name": name, "check": fields[kinds[name]]}
+                for name in exc.missing
+            )
+        else:
+            raise
+    return {
+        "sdk": {"id": context.sdk_id, "version": context.version},
+        "example": example_name, "board": board, "target": target,
+        "compatible": not reasons, "reasons": reasons,
+    }
+
+
 def resolve_project(
     context: SdkContext,
     *,
@@ -1804,7 +1893,8 @@ def resolve_project(
     example = _resolve_example(root, example_name, inputs)
     if board is not None and board["id"] in example["unsupported_boards"]:
         raise CapabilityMismatchError(
-            f"Example {example_name!r} does not support Board {board['id']!r}"
+            f"Example {example_name!r} does not support Board {board['id']!r}",
+            excluded=True,
         )
     requested_components = list(
         context.manifest.get("build", {}).get("core_components", [])
@@ -1818,14 +1908,13 @@ def resolve_project(
     requested_capabilities = set(example["requires"])
     for component in components:
         requested_capabilities.update(component["requires"])
-    available_capabilities = set(target["capabilities"])
-    if board is not None:
-        available_capabilities.update(board["resources"])
-    missing = sorted(requested_capabilities.difference(available_capabilities))
+    available_capabilities = _available_requirements(target, board)
+    missing = _missing_requirements(requested_capabilities, available_capabilities)
     if missing:
         selected = board["id"] if board else target_id
         raise CapabilityMismatchError(
-            f"{selected} cannot satisfy required capabilities: {', '.join(missing)}"
+            f"{selected} cannot satisfy required capabilities: {', '.join(missing)}",
+            missing=missing,
         )
 
     target_core_sources = list(target["build"]["sources"])

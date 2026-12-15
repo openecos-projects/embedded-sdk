@@ -104,6 +104,7 @@ ecos toolchain --sdk 3.1.1 status
 | `ecos toolchain status` | 检查工具链安装状态和编译器身份。 |
 | `ecos toolchain install` | 下载或导入并安装锁定的工具链。 |
 | `ecos project list` | 列出可创建的 Example、有效能力需求和兼容 Board。 |
+| `ecos project explain EXAMPLE --board ID` | 只读说明指定 Board 与 Example 的兼容性。 |
 | `ecos project create EXAMPLE` | 从指定 Example 创建外部工程并写入工程元数据。 |
 | `ecos project set-board BOARD` | 设置 Board，并用 Board 清单映射覆盖 Target。 |
 | `ecos project set-target TARGET` | 设置 Target/SoC，并清空工程的 Board。 |
@@ -217,6 +218,18 @@ ecos project list [--format text|json]
 
 列表从 SDK 的 Example、Component、Board 和 Target 清单实时解析兼容关系。清单损坏或
 Example 名称重名时命令明确失败，不生成临时工程或 `.ecos` 派生文件。
+
+只查一组 Example 与 Board 的默认配置时，可以运行：
+
+```bash
+ecos project explain hello --board starrysky-l4-c1
+ecos project explain hello --board starrysky-l4-c1 --format json
+```
+
+该命令复用项目校验的解析流程，不创建工程或构建固件。JSON 的 `data.compatible`
+给出结论，`reasons` 给出缺失项/显式排除和要核对的清单字段。已知结果（包括不兼容）
+均为成功查询；未知 ID、清单错误等仍返回非零退出码。若缺失项无法从 SDK 中的已有声明
+确定归属，会同时提示核对 Board 和 Target，不猜它一定是哪一层。
 
 工程创建的正式接口为：
 
