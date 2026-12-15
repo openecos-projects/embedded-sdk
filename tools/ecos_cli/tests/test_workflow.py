@@ -253,6 +253,29 @@ class BuildContractTest(unittest.TestCase):
                     build.clean_project(context=self.context, project_root=self.project)
                 self.assertTrue(marker.exists())
 
+    def test_clean_accepts_aliased_project_prefix_only(self):
+        alias = self.project.parent.parent / "workspace-alias"
+        try:
+            alias.symlink_to(self.project.parent, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"directory symlinks unavailable: {exc}")
+        cached = alias / self.project.name
+        self.output.mkdir()
+        self.write_cache(
+            CMAKE_HOME_DIRECTORY=cached,
+            CMAKE_CACHEFILE_DIR=cached / "build",
+            ECOS_PROJECT_CONFIG=cached / ".ecos/generated/resolved-project.cmake",
+        )
+        result = build.clean_project(project_root=self.project, dry_run=True)
+        self.assertEqual(result["paths"], [str(self.output)])
+        self.assertTrue(self.output.exists())
+
+        linked_output = self.project / "other"
+        linked_output.symlink_to(self.output, target_is_directory=True)
+        self.write_cache(CMAKE_HOME_DIRECTORY=cached, CMAKE_CACHEFILE_DIR=linked_output)
+        with self.assertRaises(build.BuildConfigurationError):
+            build.clean_project(project_root=self.project, dry_run=True)
+
     def test_clean_rejects_linked_build_directory(self):
         outside = self.project.parent / "outside"
         outside.mkdir()
