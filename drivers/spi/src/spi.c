@@ -53,8 +53,9 @@ ecos_err_t ecos_spi_init(ecos_spi_id_t spi, const ecos_spi_config_t *config)
         (hal_spi_mode_t)config->mode,
         (hal_spi_bit_order_t)config->bit_order,
     };
-    if (hal_spi_init(spi, &hal_config) != ECOS_OK)
-        return ECOS_ERR_IO;
+    ecos_err_t result = hal_spi_init(spi, &hal_config);
+    if (result != ECOS_OK)
+        return result;
     if (ecos_gpio_configure(config->cs_port, config->cs_pin, &gpio) != ECOS_OK ||
         set_cs(config, ECOS_GPIO_LEVEL_HIGH) != ECOS_OK) {
         /* A successful HAL reconfiguration also invalidates the old setup. */

@@ -1,4 +1,5 @@
 #include "ecos/hal/i2c.h"
+#include "ecos/hal/internal/i2c_poll.h"
 #include "cl1_2512_soc.h"
 
 #include <stddef.h>
@@ -12,11 +13,6 @@
 #define I2C_COMMAND_STOP               0x40u
 #define I2C_COMMAND_STOP_READ          0x68u
 #define I2C_COMMAND_CLEAR_STATUS       0x01u
-#define I2C_STATUS_RX_NACK             0x80u
-#define I2C_STATUS_BUSY                0x40u
-#define I2C_STATUS_ARBITRATION_LOST    0x20u
-#define I2C_STATUS_TRANSFER_IN_PROGRESS 0x02u
-#define I2C_STATUS_COMPLETE            0x01u
 #define I2C_TRANSFER_TIMEOUT           1000000u
 
 static uint8_t i2c_initialized[CL1_2512_I2C_COUNT];
@@ -26,42 +22,26 @@ static int i2c_id_is_valid(hal_i2c_id_t i2c)
     return i2c < CL1_2512_I2C_COUNT;
 }
 
-static ecos_err_t i2c_wait_for_transfer(void)
+static uint32_t i2c_read_status(void)
 {
-    uint32_t timeout = I2C_TRANSFER_TIMEOUT;
+    return REG_I2C_0_SR;
+}
 
-    while (timeout-- != 0u) {
-        uint32_t status = REG_I2C_0_SR;
-
-        if ((status & I2C_STATUS_ARBITRATION_LOST) != 0u)
-            return ECOS_ERR_IO;
-        if ((status & I2C_STATUS_COMPLETE) != 0u)
-            break;
-    }
-    if ((REG_I2C_0_SR & I2C_STATUS_COMPLETE) == 0u)
-        return ECOS_ERR_TIMEOUT;
-
-    timeout = I2C_TRANSFER_TIMEOUT;
-    while ((REG_I2C_0_SR & I2C_STATUS_TRANSFER_IN_PROGRESS) != 0u) {
-        if ((REG_I2C_0_SR & I2C_STATUS_ARBITRATION_LOST) != 0u)
-            return ECOS_ERR_IO;
-        if (timeout-- == 0u)
-            return ECOS_ERR_TIMEOUT;
-    }
-    return ECOS_OK;
+static ecos_err_t i2c_wait_for_transfer(int check_ack)
+{
+    ecos_err_t result = i2c_poll_status(
+        i2c_read_status, I2C_STATUS_COMPLETE,
+        I2C_STATUS_COMPLETE, I2C_TRANSFER_TIMEOUT, 0);
+    if (result != ECOS_OK)
+        return result;
+    return i2c_poll_status(i2c_read_status, I2C_STATUS_TRANSFER_IN_PROGRESS,
+                           0u, I2C_TRANSFER_TIMEOUT, check_ack);
 }
 
 static ecos_err_t i2c_wait_idle(void)
 {
-    uint32_t timeout = I2C_TRANSFER_TIMEOUT;
-
-    while ((REG_I2C_0_SR & I2C_STATUS_BUSY) != 0u) {
-        if ((REG_I2C_0_SR & I2C_STATUS_ARBITRATION_LOST) != 0u)
-            return ECOS_ERR_IO;
-        if (timeout-- == 0u)
-            return ECOS_ERR_TIMEOUT;
-    }
-    return ECOS_OK;
+    return i2c_poll_status(i2c_read_status, I2C_STATUS_BUSY,
+                           0u, I2C_TRANSFER_TIMEOUT, 0);
 }
 
 static ecos_err_t i2c_stop(void)
@@ -73,17 +53,10 @@ static ecos_err_t i2c_stop(void)
 
 static ecos_err_t i2c_send_byte(uint8_t value, uint8_t command)
 {
-    ecos_err_t result;
-
     REG_I2C_0_CMD = I2C_COMMAND_CLEAR_STATUS;
     REG_I2C_0_TXR = value;
     REG_I2C_0_CMD = command;
-    result = i2c_wait_for_transfer();
-    if (result != ECOS_OK)
-        return result;
-    if ((REG_I2C_0_SR & I2C_STATUS_RX_NACK) != 0u)
-        return ECOS_ERR_NOT_FOUND;
-    return ECOS_OK;
+    return i2c_wait_for_transfer(1);
 }
 
 static ecos_err_t i2c_receive_byte(uint8_t command, uint8_t *value)
@@ -95,7 +68,7 @@ static ecos_err_t i2c_receive_byte(uint8_t command, uint8_t *value)
 
     REG_I2C_0_CMD = I2C_COMMAND_CLEAR_STATUS;
     REG_I2C_0_CMD = command;
-    result = i2c_wait_for_transfer();
+    result = i2c_wait_for_transfer(0);
     if (result != ECOS_OK)
         return result;
     *value = (uint8_t)REG_I2C_0_RXR;

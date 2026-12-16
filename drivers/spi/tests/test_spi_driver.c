@@ -60,6 +60,8 @@ ecos_err_t ecos_gpio_set_level(ecos_gpio_port_t port, uint8_t pin,
 
 static void test_init_rollback(void)
 {
+    init_result = ECOS_ERR_UNSUPPORTED;
+    assert(ecos_spi_init(0u, &config) == ECOS_ERR_UNSUPPORTED);
     init_result = ECOS_ERR_IO;
     assert(ecos_spi_init(0u, &config) == ECOS_ERR_IO);
     assert(deinit_calls == 0 && write_calls == 0);
