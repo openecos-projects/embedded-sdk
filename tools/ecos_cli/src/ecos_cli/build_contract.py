@@ -47,6 +47,10 @@ class BuildLayout:
         return self.build_dir / ARTIFACT_MANIFEST_NAME
 
     @property
+    def incomplete_build(self) -> Path:
+        return self.build_dir / ".ecos-incomplete"
+
+    @property
     def user_config(self) -> Path:
         return self.root / PROJECT_CONFIG_FILE
 

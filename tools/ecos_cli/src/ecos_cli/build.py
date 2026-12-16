@@ -9,11 +9,13 @@ from pathlib import Path
 from typing import Any, Optional, Union
 
 from . import artifacts
+from . import build_state
 from . import configuration
 from . import dependencies
 from . import project_model
 from . import toolchain
 from .build_contract import BuildLayout
+from .file_lock import InvalidLock, LockBusy, exclusive_lock
 from .project_metadata import load_project_metadata
 from .sdk_context import SdkContext
 
@@ -214,6 +216,9 @@ def build_project(
     layout = BuildLayout(root)
     build_dir = layout.build_dir
 
+    if os.path.lexists(build_dir) and (not build_dir.is_dir() or build_dir.resolve() != build_dir):
+        raise BuildConfigurationError(f"expected a regular build directory: {build_dir}")
+
     try:
         configured = configuration.configure_project(context, project_root=root)
         resolved = configuration.load_resolved_project(root)
@@ -313,28 +318,15 @@ def build_project(
         f"-DFIRMWARE_NAME={firmware_name}",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
     ]
-    result = subprocess.run(
-        configure_command, cwd=root, env=environment, check=False,
-        **({"stdout": 2} if json_output else {}),
-    )
-    if result.returncode != 0:
-        raise BuildCommandError(result.returncode)
-
-    result = subprocess.run(
-        [cmake, "--build", str(build_dir), "--parallel"],
-        cwd=root,
-        env=environment,
-        check=False,
-        **({"stdout": 2} if json_output else {}),
-    )
-    if result.returncode != 0:
-        raise BuildCommandError(result.returncode)
-
     try:
-        artifact_manifest = artifacts.create_manifest(
-            root, resolved, firmware_name=firmware_name
-        )
-    except artifacts.ArtifactError as exc:
+        with exclusive_lock(root / ".ecos/.build.lock", transient=True):
+            artifact_manifest = _build_native(
+                context, layout, resolved, configure_command, ninja, compiler, environment,
+                firmware_name, json_output,
+            )
+    except (LockBusy, InvalidLock) as exc:
+        raise BuildConfigurationError(f"cannot acquire project build lock: {exc}") from exc
+    except (artifacts.ArtifactError, OSError, ValueError) as exc:
         raise BuildOutputError(str(exc)) from exc
     outputs = {
         name: str(root / item["path"])
@@ -352,3 +344,46 @@ def build_project(
         "configuration_fingerprint": resolved["configuration"]["fingerprint"],
         "reconfigured": configured.data["changed"],
     }
+
+
+def _build_native(
+    context: SdkContext, layout: BuildLayout, resolved: dict[str, Any],
+    configure_command: list[str], ninja: str, compiler: Path, environment: dict[str, str],
+    firmware_name: str, json_output: bool,
+) -> dict[str, Any]:
+    root = layout.root
+    build_dir = layout.build_dir
+    try:
+        previous = artifacts.load_manifest(root, context=context)
+    except (artifacts.ArtifactError, OSError):
+        previous = None
+    plan = build_state.plan(layout, resolved, configure_command, ninja, compiler, previous)
+    build_command = [configure_command[0], "--build", str(build_dir), "--parallel"]
+    if plan.clean_first:
+        # Never pass a clean target to a build tree we cannot identify.
+        clean_project(context=context, project_root=root, dry_run=True)
+        build_command.append("--clean-first")
+    # Keep a failed or interrupted native build ineligible for info/flash
+    # even when its partial writes happened to leave the old outputs intact.
+    pending = layout.incomplete_build
+    pending.mkdir(parents=True, exist_ok=True)
+    if pending.resolve() != pending or any(pending.iterdir()):
+        raise BuildConfigurationError(f"invalid build marker: {pending}")
+    commands = [configure_command, build_command] if plan.configure else [build_command]
+    for command in commands:
+        result = subprocess.run(
+            command, cwd=root, env=environment, check=False,
+            **({"stdout": 2} if json_output else {}),
+        )
+        if result.returncode != 0:
+            raise BuildCommandError(result.returncode)
+
+    state = build_state.capture(
+        layout, context, resolved, configure_command, ninja, compiler, environment,
+        previous if not plan.configure else None,
+    )
+    manifest = artifacts.create_manifest(
+        root, resolved, firmware_name=firmware_name, native_build=state
+    )
+    pending.rmdir()
+    return manifest

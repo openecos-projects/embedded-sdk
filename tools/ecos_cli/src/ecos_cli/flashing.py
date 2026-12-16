@@ -432,7 +432,7 @@ def flash_project(
             f"Board {board['id']!r} uses unsupported flash provider {provider!r}"
         )
     try:
-        manifest = artifacts.load_manifest(root, verify=True)
+        manifest = artifacts.load_manifest(root, verify=True, context=context)
     except artifacts.ArtifactError as exc:
         raise FlashArtifactError(str(exc)) from exc
     if manifest.get("source_fingerprint") != resolved["source_fingerprint"]:

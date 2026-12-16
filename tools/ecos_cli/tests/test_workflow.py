@@ -154,6 +154,46 @@ class IncludeDirectoryTest(unittest.TestCase):
                 ["project:.ecos/config.H", "project:src/build/nested.HpP"],
             )
 
+    def test_rechecks_cmake_helpers_and_nonstandard_includes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            top = root / "soc/ysyx-l3/CMakeLists.txt"
+            paths = [root / "include/nested/table.def", root / "soc/cmake/components.cmake",
+                     root / "soc/legacy-common/CMakeLists.txt",
+                     root / "soc/legacy-common/generate_outputs.cmake"]
+            for item in paths:
+                item.parent.mkdir(parents=True, exist_ok=True)
+                item.write_bytes(b"first")
+
+            def fingerprint():
+                inputs = _Inputs(root, root)
+                inputs.add_cmake_dependencies(top)
+                inputs.add_include_directory(root / "include")
+                return inputs.fingerprint()
+
+            for item in paths:
+                before = fingerprint()
+                item.write_bytes(b"second")
+                self.assertNotEqual(before, fingerprint())
+
+    def test_escaping_header_link_is_rechecked_after_successful_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "project"
+            root.mkdir()
+            path = root / "part.h"
+            path.write_bytes(b"initial")
+            inputs = _Inputs(root, root)
+            inputs.add_include_directory(root)
+            path.unlink()
+            outside = root.parent / "other.h"
+            outside.write_bytes(b"outside")
+            try:
+                path.symlink_to(outside)
+            except OSError as exc:
+                self.skipTest(f"cannot create symbolic links here: {exc}")
+            with self.assertRaisesRegex(ManifestValidationError, "outside"):
+                inputs.add_include_directory(root)
+
     def test_include_scan_propagates_io_failures(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -403,6 +443,41 @@ class BuildContractTest(unittest.TestCase):
             build.clean_project(context=self.context, project_root=self.project)
         self.assertTrue((outside / "CMakeCache.txt").exists())
 
+    def test_native_build_preserves_unmanaged_tree_and_rejects_failed_outputs(self):
+        configured = configuration.configure_project(self.context, project_root=self.project)
+        write_fake_outputs(self.project)
+        marker = self.output / "preserve-me"
+        marker.write_bytes(b"untouched")
+        args = (
+            self.context, build.BuildLayout(self.project), configured.resolved,
+            ["cmake"], "ninja", self.target / "gcc", {}, "retrosoc_fw", False,
+        )
+        with mock.patch.object(build.subprocess, "run") as process:
+            with self.assertRaisesRegex(build.BuildConfigurationError, "unrecognized"):
+                build._build_native(*args)
+            process.assert_not_called()
+        self.assertEqual(marker.read_bytes(), b"untouched")
+
+        self.write_cache()
+        with mock.patch.object(artifacts, "inspect_elf", return_value=fake_elf()):
+            artifacts.create_manifest(self.project, configured.resolved)
+        self.assertTrue(artifacts.load_manifest(self.project))
+        with mock.patch.object(build.subprocess, "run", side_effect=[
+            mock.Mock(returncode=0), mock.Mock(returncode=1),
+        ]) as process:
+            with self.assertRaises(build.BuildCommandError):
+                build._build_native(*args)
+            self.assertIn("--clean-first", process.call_args.args[0])
+        with self.assertRaisesRegex(artifacts.ArtifactManifestError, "incomplete native build"):
+            artifacts.load_manifest(self.project)
+        with (
+            mock.patch.object(build.subprocess, "run", return_value=mock.Mock(returncode=0)),
+            mock.patch.object(build.build_state, "capture", return_value={"dependencies": {}}),
+            mock.patch.object(artifacts, "inspect_elf", return_value=fake_elf()),
+        ):
+            build._build_native(*args)
+        self.assertTrue(artifacts.load_manifest(self.project, context=self.context))
+
     def test_firmware_name_reaches_cmake_and_manifest(self):
         manifest = self.target / "ecos-soc.yml"
         with manifest.open("a", encoding="utf-8") as stream:
@@ -414,6 +489,7 @@ class BuildContractTest(unittest.TestCase):
             'CONFIG_FIRMWARE_NAME="sensor-v2.1"\n', encoding="utf-8"
         )
         write_fake_outputs(self.project, "sensor-v2.1")
+        self.write_cache()
         with (
             mock.patch.object(build, "_resolve_host_tool", return_value="tool"),
             mock.patch.object(build.toolchain, "detect_host", return_value="linux-x86_64"),
@@ -422,6 +498,7 @@ class BuildContractTest(unittest.TestCase):
                 return_value={"state": "installed", "active_root": str(self.sdk)},
             ),
             mock.patch.object(build.toolchain, "compiler_path", return_value=manifest),
+            mock.patch.object(build.build_state, "capture", return_value={}),
             mock.patch.object(build.subprocess, "run", return_value=mock.Mock(returncode=0)) as run,
             mock.patch.object(artifacts, "inspect_elf", return_value=fake_elf()),
         ):

@@ -210,7 +210,7 @@ ecos self update [--check] [--dry-run] [--prerelease]
 
 SDK 更新的 `data.active_before` 和 `data.active_after` 表示执行前及计划执行后的全局选择。在线 ZIP 的 `archive_size` 以字节计，未知时为 `null`。下载进度只出现在文本模式。传输中断可自动重试，校验和本地写盘失败直接报错。
 
-`--check` 只比较版本。`--dry-run` 预览操作。在线 SDK 预览只读取发布列表，实际下载时才校验包内容。离线预览校验 ZIP。受管 CLI 的检查和预览均下载并校验发布包，从中读取独立的 Python 版本。在这些命令中，只有 `self update` 会替换当前受管 CLI，拒绝从源码或 pip 入口覆盖其他安装。网络失败返回退出码 6。详细操作见[安装指南](install.md)。
+`--check` 只比较版本。`--dry-run` 预览操作。在线 SDK 预览只请求发布列表，并核对已有同版本安装的本地内容。离线预览还会校验 ZIP 并比对待装文件。受管 CLI 检查与预览优先校验绑定到 ZIP 的独立版本元数据。旧发布缺少该文件时仍校验完整发布包。在这些命令中，只有 `self update` 会替换当前受管 CLI，拒绝从源码或 pip 入口覆盖其他安装。网络失败返回退出码 6。详细操作见[安装指南](install.md)。
 
 ## 5. 工具链命令组
 
@@ -244,7 +244,7 @@ ecos project migrate --rollback [--project PATH] [--dry-run] [--format text|json
 
 迁移前按目标注册项重新解析工程，包括 Board、Target、组件和清单依赖。仅支持相同 SDK ID 的 3.x 工程和目标。预览不写文件，`data.previous` 和 `data.sdk` 给出变更前后的选择。`data.changed` 表示文件内容是否需要变化。
 
-应用时更新 `.ecos/project.yml` 和 `.ecos/sdk.json`，保存最近一次有变化的原始内容到 `.ecos/migration-backup.json`。不修改源文件、构建产物或全局 active。YAML 重新序列化可能改变注释和排版。写入失败时尝试恢复已替换的文件，不保证断电时多文件同时生效。
+应用时更新 `.ecos/project.yml` 和 `.ecos/sdk.json`，保存最近一次有变化的原始内容到 `.ecos/migration-backup.json`。不修改源文件、构建产物或全局 active。YAML 重新序列化可能改变注释和排版。替换首个文件前会写入 `.ecos/.migration-pending.json`。若进程中断，先用原命令加 `--dry-run` 检查计划，再重跑原迁移或用 `ecos project migrate --rollback` 撤销未提交的迁移。回退本身中断时，重跑回退即可。只有文件仍符合记录的前态或后态才允许恢复。出现意外修改时先备份并核对，不要删除日志。恢复前自动选择或覆盖 pin 及相关 SDK 卸载会受到限制。旧版在日志生成前就中断的迁移无法自动还原。
 
 `--rollback` 恢复上一步元数据并消耗备份，迁移后文件被编辑则拒绝覆盖。回退不会自动安装或重新注册旧 SDK。请保留旧版本，操作后执行 `ecos validate` 并重新配置、构建。
 
@@ -394,6 +394,8 @@ ecos monitor [--project PATH] [--port PORT] [--baudrate RATE]
 文件的路径、大小和 SHA-256，以及架构、ISA、ABI、入口、段布局、SDK、Board、Target、
 工具链、源码指纹和配置指纹。`flash` 只接受摘要完整、配置未过期且符合当前 Board 的产物清单，
 不会猜测固件文件名。
+
+构建清单中的 `native_build` 记录原生构建图和输入摘要，包括 Ninja 记下的额外头文件及 CMake 依赖。只有原产物、工具和构建图通过校验后，才复用已有配置。源文件在修改后保留旧时间戳、产物内容被替换或上次构建中断时，可能触发重新配置及全量重建。旧版产物缺少校验依据时，先重新运行 `ecos build`。
 
 StarrySky L4C1 的 mass-storage provider 在 GNU/Linux、macOS 和 Windows 上由 Python 查找
 卷标，也允许 `--device` 显式指定挂载目录。`monitor` 使用 PySerial 发现或打开串口；JSON

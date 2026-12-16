@@ -94,6 +94,17 @@ class LegacyMigrationBuildTest(unittest.TestCase):
             self.assertNotEqual(firmware, payload)
             self.assertIn(payload, firmware)
 
+    def test_l3_1_led_bsp_builds_alongside_i2c(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = self.build_example(Path(directory), "i2c-scan", "starrysky-l3-1")
+            header = (project / ".ecos/generated/include/ecos/board_resources.h").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("#define ECOS_BOARD_HAS_LED 1", header)
+            self.assertIn("#define ECOS_BOARD_HAS_I2C_BUS 1", header)
+            elf = inspect_elf(project / "build/retrosoc_fw.elf")
+            self.assertIn("ecos_i2c_probe", elf["symbols"])
+
     def test_l3_1_ps2_and_wdg_examples_link_public_stack(self):
         expected = {
             "ps2-keycodes": ("ecos_ps2_read", "hal_ps2_read"),

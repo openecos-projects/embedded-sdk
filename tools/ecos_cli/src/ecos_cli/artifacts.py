@@ -10,11 +10,13 @@ import tempfile
 from pathlib import Path
 from typing import Any, Optional
 
+from . import build_state
 from .build_contract import (
     ARTIFACT_MANIFEST_NAME as ARTIFACT_MANIFEST_NAME,
     REQUIRED_BUILD_OUTPUTS,
     BuildLayout,
 )
+from .sdk_context import SdkContext
 
 
 ARTIFACT_SCHEMA_VERSION = 1
@@ -358,6 +360,7 @@ def create_manifest(
     resolved: dict[str, Any],
     *,
     firmware_name: Optional[str] = None,
+    native_build: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     if firmware_name is None:
         firmware_name = resolved["configuration"].get("values", {}).get("FIRMWARE_NAME", "")
@@ -438,10 +441,17 @@ def create_manifest(
         "files": files,
         "elf": elf,
     }
+    if native_build is not None:
+        manifest["native_build"] = native_build
     manifest_path = layout.artifact_manifest
     content = json.dumps(manifest, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     temporary_path: Optional[Path] = None
     try:
+        if (
+            manifest_path.is_file() and manifest_path.resolve() == manifest_path
+            and manifest_path.read_bytes() == content.encode("utf-8")
+        ):
+            return {**manifest, "manifest": str(manifest_path)}
         with tempfile.NamedTemporaryFile(
             "w",
             encoding="utf-8",
@@ -556,7 +566,9 @@ def _validate_manifest_structure(value: Any, path: Path) -> dict[str, Any]:
     return value
 
 
-def load_manifest(project_root: Path, *, verify: bool = True) -> dict[str, Any]:
+def load_manifest(
+    project_root: Path, *, verify: bool = True, context: Optional[SdkContext] = None,
+) -> dict[str, Any]:
     layout = BuildLayout(project_root.resolve())
     path = layout.artifact_manifest
     try:
@@ -565,13 +577,14 @@ def load_manifest(project_root: Path, *, verify: bool = True) -> dict[str, Any]:
         raise ArtifactManifestError(
             f"artifact manifest does not exist: {path}; run 'ecos build'"
         ) from exc
-    except json.JSONDecodeError as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ArtifactManifestError(f"artifact manifest is invalid JSON: {path}") from exc
-    return validate_manifest(layout, value, verify=verify)
+    return validate_manifest(layout, value, verify=verify, context=context)
 
 
 def validate_manifest(
-    layout: BuildLayout, value: Any, *, verify: bool = True
+    layout: BuildLayout, value: Any, *, verify: bool = True,
+    context: Optional[SdkContext] = None,
 ) -> dict[str, Any]:
     """Validate the same parsed manifest used for project identity checks."""
     root = layout.root
@@ -579,6 +592,17 @@ def validate_manifest(
     value = _validate_manifest_structure(value, path)
     files = value["files"]
     if verify:
+        if layout.incomplete_build.exists():
+            raise ArtifactManifestError("incomplete native build; run 'ecos build'")
+        if context is not None and (
+            "native_build" in value or (layout.build_dir / "build.ninja").exists()
+        ):
+            try:
+                build_state.verify_dependencies(layout, context, value.get("native_build"))
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise ArtifactManifestError(
+                    f"cannot verify native build inputs: {exc}; run 'ecos build'"
+                ) from exc
         build_root = layout.build_dir.resolve()
         seen_paths: set[Path] = set()
         for name, item in files.items():

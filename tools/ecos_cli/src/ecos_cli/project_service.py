@@ -323,7 +323,7 @@ def project_info(sdk_context: SdkContext, root: Path) -> dict[str, Any]:
         and artifact_data.get("configuration_fingerprint") == fingerprint
     ):
         try:
-            manifest = artifacts.validate_manifest(layout, artifact_data)
+            manifest = artifacts.validate_manifest(layout, artifact_data, context=sdk_context)
         except artifacts.ArtifactError:
             pass  # Do not advertise stale or corrupt outputs.
         else:

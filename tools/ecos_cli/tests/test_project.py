@@ -821,6 +821,8 @@ class ProjectCreateTest(unittest.TestCase):
             ) as installation_status, mock.patch(
                 "ecos_cli.build.subprocess", run=mock.Mock(side_effect=fake_cmake)
             ) as process, mock.patch(
+                "ecos_cli.build.build_state.capture", return_value={}
+            ), mock.patch(
                 "ecos_cli.build.artifacts.create_manifest",
                 return_value={
                     "files": {},
@@ -907,6 +909,8 @@ class ProjectCreateTest(unittest.TestCase):
             ), mock.patch(
                 "ecos_cli.build.subprocess", run=mock.Mock(side_effect=fake_cmake)
             ) as process, mock.patch(
+                "ecos_cli.build.build_state.capture", return_value={}
+            ), mock.patch(
                 "ecos_cli.build.artifacts.create_manifest",
                 return_value={
                     "files": {},
