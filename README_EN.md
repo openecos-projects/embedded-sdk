@@ -160,6 +160,8 @@ Build outputs and `artifacts.json` are written to the project's `build/` directo
 changing the Board metadata, run `ecos configure` and `ecos build` again; application
 sources remain shared across compatible Boards.
 
+Ubuntu CI cross-compiles all declared board and example pairs. The firmware archive covers L4C1, T1-Pico, C2 and L5. CH32V103 and the remaining boards have separate build reports.
+
 Hardware operations use the same CLI:
 
 ```bash

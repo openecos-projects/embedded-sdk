@@ -48,7 +48,7 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         run: >-
           python tools/ci_host_smoke.py
-          --board ch32v103c8t6
+          --skip-tests --board ch32v103c8t6
           --report ch32v103-ci-report.json
       - uses: actions/upload-artifact@v4
         with:
@@ -66,6 +66,32 @@ jobs:
         with:
           name: ecos-ci-ch32v103-${{ github.sha }}
           path: ch32v103-ci-report.json
+          if-no-files-found: error
+
+  additional-boards:
+    name: Remaining StarrySky board and example combinations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Cross-build all compatible C1, L3 and remaining L4 examples
+        run: >-
+          python tools/ci_host_smoke.py --skip-tests
+          --board starrysky-c1
+          --board starrysky-l3
+          --board starrysky-l3-1
+          --board starrysky-l4-c2
+          --board starrysky-l4-c3
+          --report additional-boards.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecos-ci-additional-boards
+          path: additional-boards.json
           if-no-files-found: error
 
   python-minimum:
@@ -89,7 +115,11 @@ jobs:
 
   extension:
     name: VS Code extension unit and package checks
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7

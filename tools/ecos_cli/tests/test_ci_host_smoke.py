@@ -1,6 +1,7 @@
 """Board selection for the CI firmware build matrix."""
 
 import json
+import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,26 @@ from tools import ci_host_smoke
 
 
 class CiBoardSelectionTest(unittest.TestCase):
+    def test_workflow_builds_each_packaged_board_once(self):
+        import yaml
+
+        sdk = Path(__file__).parents[3]
+        jobs = yaml.safe_load((sdk / ".github/workflows/ci.yml").read_bytes())["jobs"]
+        scheduled = []
+        for job in jobs.values():
+            for step in job.get("steps", []):
+                command = step.get("run", "")
+                if "tools/ci_host_smoke.py" not in command:
+                    continue
+                args = shlex.split(command)
+                scheduled.extend(args[i + 1] for i, arg in enumerate(args) if arg == "--board")
+        boards = [
+            yaml.safe_load(p.read_bytes())["id"]
+            for p in (sdk / "boards").glob("*/ecos-board.yml")
+            if p.parent.name != "UserBSP"
+        ]
+        self.assertCountEqual(scheduled, boards)
+
     def test_builds_only_selected_boards_and_compatible_examples(self):
         boards = ["starrysky-l4-c1", "starrysky-t1-pico", "starrysky-c2"]
         builds = []

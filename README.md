@@ -131,11 +131,11 @@ ecos build --project ~/my_workspace/my_smoke_test --format json
 构建产物和 `artifacts.json` 位于工程的 `build/` 目录。切换 Board 时修改工程元数据后
 重新执行 `ecos configure` 和 `ecos build`，不需要复制板卡专用应用源码。
 
-CI 的 Ubuntu 全量构建会遍历每个 Board 支持的全部 Example，并上传
-`ecos-firmware-matrix-<commit>` 产物。压缩包和其中的 `firmware/` 目录包含按
+Ubuntu CI 分组交叉构建各 Board 声明支持的 Example。L4C1、T1-Pico、C2 和 L5 的固件会上传为
+`ecos-firmware-matrix-<commit>`。CH32V103 和其他板卡提供独立构建报告。压缩包和其中的 `firmware/` 目录包含按
 `<example>-<board>.bin` 命名的固件、`manifest.json` 和 `SHA256SUMS`；清单记录实际
 profile、ISA、ABI、大小、摘要以及源码/配置指纹，自动化测试可以据此选择并校验固件。
-本地可用同一命令复现：`python tools/ci_host_smoke.py --all-examples --firmware-dir ci-firmware`。
+本地运行 `python tools/ci_host_smoke.py --all-examples --firmware-dir ci-firmware` 可构建并打包全部支持组合。
 
 硬件操作使用同一 CLI：
 

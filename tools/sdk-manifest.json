@@ -52,11 +52,15 @@
     "exclude": [
       "boards/UserBSP",
       "components/core/tests",
+      "components/heap/tests",
+      "components/libc/tests",
+      "components/soc/ch32v103/tests",
       "devices/esp01s_at/tests",
       "devices/st7789/tests",
       "drivers/i2c/tests",
       "drivers/qspi/tests",
-      "drivers/spi/tests"
+      "drivers/spi/tests",
+      "drivers/uart/tests"
     ]
   }
 }
