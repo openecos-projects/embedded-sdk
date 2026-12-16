@@ -8,27 +8,16 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import dependencies, flashing, monitoring, project, toolchain
+from .diagnostics import diagnostic
 from .project_model import ProjectModelError, resolve_project
 from .sdk_context import SdkContext
-
-
-def _issue(
-    code: str, severity: str, message: str, *, resource: str, suggestion: str
-) -> dict[str, str]:
-    return {
-        "code": code,
-        "severity": severity,
-        "message": message,
-        "resource": resource,
-        "suggestion": suggestion,
-    }
 
 
 def inspect_environment(
     context: SdkContext, *, project_root: Optional[Path] = None
 ) -> dict[str, Any]:
     root = (project_root or Path.cwd()).expanduser().resolve()
-    diagnostics: list[dict[str, str]] = []
+    diagnostics: list[dict[str, Any]] = []
     checks: dict[str, Any] = {
         "sdk": {"state": "valid", **context.as_dict()},
         "project": {"state": "invalid", "path": str(root)},
@@ -50,7 +39,7 @@ def inspect_environment(
         }
     except (ProjectModelError, project.ProjectError) as exc:
         diagnostics.append(
-            _issue(
+            diagnostic(
                 "ECOS_DOCTOR_PROJECT_INVALID",
                 "error",
                 str(exc),
@@ -73,7 +62,7 @@ def inspect_environment(
         if selected is None:
             checks["host_tools"][name] = {"state": "missing"}
             diagnostics.append(
-                _issue(
+                diagnostic(
                     "ECOS_DOCTOR_HOST_TOOL_MISSING",
                     "error",
                     f"required host tool {name} was not found",
@@ -87,7 +76,7 @@ def inspect_environment(
         checks["host_tools"][name] = {"state": state, **probe}
         if not probe["valid"]:
             diagnostics.append(
-                _issue(
+                diagnostic(
                     "ECOS_DOCTOR_HOST_TOOL_INVALID",
                     "error",
                     f"host tool {name} does not meet the SDK minimum version",
@@ -122,7 +111,7 @@ def inspect_environment(
         checks["toolchain"] = {"host": host, **status}
         if status["state"] != "installed":
             diagnostics.append(
-                _issue(
+                diagnostic(
                     "ECOS_DOCTOR_TOOLCHAIN_NOT_READY",
                     "error",
                     f"SDK toolchain state is {status['state']}",
@@ -136,7 +125,7 @@ def inspect_environment(
     except toolchain.ToolchainError as exc:
         checks["toolchain"] = {"state": "invalid", "error": str(exc)}
         diagnostics.append(
-            _issue(
+            diagnostic(
                 "ECOS_DOCTOR_TOOLCHAIN_INVALID",
                 "error",
                 str(exc),
@@ -161,7 +150,7 @@ def inspect_environment(
                 }
                 if not devices:
                     diagnostics.append(
-                        _issue(
+                        diagnostic(
                             "ECOS_DOCTOR_PROGRAMMER_DISCONNECTED",
                             "warning",
                             f"programmer volume {label!r} is not mounted",
@@ -181,7 +170,7 @@ def inspect_environment(
                         "error": str(exc),
                     }
                     diagnostics.append(
-                        _issue(
+                        diagnostic(
                             "ECOS_DOCTOR_FLASH_TOOL_MISSING",
                             "warning",
                             str(exc),
@@ -209,7 +198,7 @@ def inspect_environment(
                 }
                 if not ports:
                     diagnostics.append(
-                        _issue(
+                        diagnostic(
                             "ECOS_DOCTOR_SERIAL_DISCONNECTED",
                             "warning",
                             "no matching serial port is connected",
@@ -220,7 +209,7 @@ def inspect_environment(
             except (monitoring.MonitorDependencyError, OSError) as exc:
                 checks["monitor"] = {"state": "unavailable", "error": str(exc)}
                 diagnostics.append(
-                    _issue(
+                    diagnostic(
                         "ECOS_DOCTOR_SERIAL_UNAVAILABLE",
                         "warning",
                         str(exc),

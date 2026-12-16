@@ -103,7 +103,7 @@ def validate_file(kind: str, path: Path) -> dict[str, Any]:
     try:
         content = path.read_text(encoding="utf-8")
         value = json.loads(content) if kind == "sdk" else yaml.safe_load(content)
-    except (OSError, yaml.YAMLError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, json.JSONDecodeError) as exc:
         raise SchemaValidationError(kind, path, "/", str(exc)) from exc
     validate_manifest(kind, value, path)
     return {
