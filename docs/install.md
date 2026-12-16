@@ -1,6 +1,6 @@
 # ECOS SDK 3.x 安装与升级指南
 
-`3.2-dev` 的 SDK 为 `3.2.0-dev.0`，CLI 为 `3.2.0.dev0`。安装器按 `tools/sdk-manifest.json` 选择模式。开发通道直接注册源码目录，`3.1.1` 等正式包安装到独立版本目录。版本与发布规则见
+本包是 SDK `3.2.0-rc.1`，随附 CLI `3.2.0rc1`。清单为 `release` 通道，在线查找候选版需显式加 `--prerelease`。首次安装见第 2 节。版本与发布规则见
 [versioning.md](versioning.md)。
 
 ## 从 3.1.1 升级 CLI，保留原有 SDK
@@ -20,9 +20,25 @@ ecos sdk current --format json
 
 如果升级期间进程被强制终止，在同一新包中用原主机前缀重跑以上安装器预览。若 `data.host_cli.recovery_pending` 为真，正式执行会先核验并恢复原文件，再继续升级。遇到文件被手动改动、备份损坏或锁被占用时，保留 `.ecos-cli-recovery`，先处理错误提示。强制退出后可能留有未发布的临时目录，不会按名称批量清理。
 
+### 与 3.1.1 并行试用候选版
+
+```bash
+ecos sdk available --prerelease
+ecos sdk install 3.2.0-rc.1 --prerelease --no-activate --dry-run
+ecos sdk install 3.2.0-rc.1 --prerelease --no-activate
+ecos sdk list
+ecos --sdk 3.2.0-rc.1 sdk current
+```
+
+保留 3.1.1 的安装和注册项。需要切换默认版本时执行 `ecos sdk use 3.2.0-rc.1`，已有绑定的工程仍使用原版本。已下载并核对 ZIP 时，可以用下列离线命令代替在线安装，将 `HEX` 替换为可信的完整摘要。
+
+```bash
+ecos sdk install 3.2.0-rc.1 --archive /path/to/ecos-embedded-sdk-3.2.0-rc.1.zip --sha256 HEX --no-activate
+```
+
 ## 1. 开发 checkout
 
-在仓库根目录执行：
+以下步骤仅适用于 `development` 源码目录。解压候选包的用户请使用第 2 节的默认安装方式。开发者在仓库根目录执行以下命令。
 
 ```bash
 python3 tools/install.py --dry-run --format json
@@ -233,8 +249,8 @@ wlink，也不修改 Shell 配置。若有同名 SDK 注册冲突，确认目标
 ```bash
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.1.1
-ecos sdk pin 3.1.1 --project /path/to/project
+ecos sdk use 3.2.0-rc.1
+ecos sdk pin 3.2.0-rc.1 --project /path/to/project
 ecos sdk doctor
 ```
 
@@ -261,7 +277,7 @@ ecos sdk update
 ecos sdk current --project /path/to/project
 ```
 
-`sdk update` 比较全局 active 与最新的 3.x 正式包，只向前更新。没有 active 时可安装最新正式包。若 active 已是 3.2 开发版，较低的 3.1.1 不会触发更新。需要指定版本可用 `sdk install VERSION`。默认激活新注册项，可加 `--no-activate`。用 `sdk use NAME` 切回仍已注册的旧版本。更新不改工程 pin，也不安装或替换共享 CLI、Python 依赖和交叉工具链。
+`sdk update` 比较全局 active 与最新的 3.x 正式包，只向前更新。没有 active 时可安装最新正式包。若 active 已是 3.2 候选版，较低的 3.1.1 不会触发更新。需要指定版本可用 `sdk install VERSION`。默认激活新注册项，可加 `--no-activate`。用 `sdk use NAME` 切回仍已注册的旧版本。更新不改工程 pin，也不安装或替换共享 CLI、Python 依赖和交叉工具链。
 
 预览中 `active_before` 和 `active_after` 表示安装前后全局选择，`archive_size` 为可用时的 ZIP 字节数。文本模式显示进度，JSON 模式只输出结构化结果。可重试的网络中断最多尝试三次，每次重新下载。摘要失败或磁盘空间不足时停止。解决问题后重跑原命令即可复用内容一致的已安装 SDK。
 
@@ -270,8 +286,8 @@ ecos sdk current --project /path/to/project
 ### 升级一个工程或撤销迁移
 
 ```bash
-ecos project migrate 3.1.1 --project /path/to/project --dry-run
-ecos project migrate 3.1.1 --project /path/to/project
+ecos project migrate 3.2.0-rc.1 --project /path/to/project --dry-run
+ecos project migrate 3.2.0-rc.1 --project /path/to/project
 ecos validate --project /path/to/project
 ```
 

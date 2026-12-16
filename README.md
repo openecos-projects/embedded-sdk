@@ -6,9 +6,11 @@
 
 SDK 3.0 引入了Driver和BSP层，将SoC和板卡定义分离开，方便用户更加自由的进行配置。采用python构建kconfig 图形化配置与 CMake/Ninja 构建系统，致力于提供高效、安全的嵌入式开发体验。同时替换默认工具链为Xpack 多平台交叉编译工具链，使得SDK可以在多平台进行工作（目前主要支持Windows和Linux）
 
-当前 `3.2-dev` 的 SDK 为 `3.2.0-dev.0`，CLI 为 `3.2.0.dev0`。可用 `ecos sdk update --check` 查看 SDK 更新，用 `ecos self update --check` 单独检查受管 CLI。多版本共存和工程回退见[安装指南](docs/install.md)，破坏性变更提案见 [v4 开发计划](docs/v4-development-plan.md)。
+**3.2.0-rc.1 候选版** 随附 CLI `3.2.0rc1`。详见[候选版说明](docs/release-notes-3.2.0-rc.1.md)和[多版本安装指南](docs/install.md)。
 
-SDK 和 CLI 正式版均为 `3.1.1`。本版新增实验性 CH32V103 支持。RTC 备份域修复已纳入，实机复测待完成。详见[发布说明](docs/release-notes-3.1.1.md)。
+已安装 3.1.1 时，在解压后的新包根目录执行 `python3 tools/install.py --cli-only --dry-run`，核对路径后去掉 `--dry-run`。再用 `ecos sdk install 3.2.0-rc.1 --prerelease --no-activate` 并行安装。需要迁移的工程先运行 `ecos project migrate 3.2.0-rc.1 --project PATH --dry-run`。现有正式版用户可继续使用 [3.1.1](docs/release-notes-3.1.1.md)。
+
+CH32V103 仍为实验性支持，RTC 备份域修复仍待实机复测。影响兼容性的后续方案见 [v4 开发计划](docs/v4-development-plan.md)。
 版本与发布规则见 [docs/versioning.md](docs/versioning.md)。
 
 ![ECOS Embedded SDK 开发与维护甘特图，覆盖 1.0 至 3.2。3.1 预计维护至 3.2 正式发布，目标窗口为 2027 年 6 月。](docs/images/sdk-roadmap.svg)
@@ -76,8 +78,8 @@ python3 tools/install.py --dry-run
 ecos sdk register /path/to/checkout --name dev --activate
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.1.1
-ecos sdk pin 3.1.1 --project /path/to/project
+ecos sdk use 3.2.0-rc.1
+ecos sdk pin 3.2.0-rc.1 --project /path/to/project
 ecos sdk doctor
 ecos project list
 ecos project create hello --path ~/workspace

@@ -6,9 +6,11 @@ English | [中文](README.md)
 
 Built around the new **HAL V2** hardware abstraction layer, this SDK utilizes Kconfig for graphical configuration and the CMake/Ninja build system, aiming to provide an efficient and secure embedded development experience.
 
-The `3.2-dev` branch identifies the SDK as `3.2.0-dev.0` and the CLI as `3.2.0.dev0`. Check the active SDK with `ecos sdk update --check` and the managed CLI with `ecos self update --check`. See the [installation guide](docs/install.md) for side-by-side installs and project rollback, and the [v4 plan](docs/v4-development-plan.md) for proposed breaking changes.
+**Release candidate 3.2.0-rc.1** ships CLI `3.2.0rc1`. See the [release notes](docs/release-notes-3.2.0-rc.1.md) and [installation guide](docs/install.md).
 
-SDK and CLI version `3.1.1` add experimental CH32V103 support. This release includes the RTC backup-domain fix. Hardware retesting of `rtc-counter` is pending. See the [release notes](docs/release-notes-3.1.1.md).
+To upgrade from 3.1.1, run `python3 tools/install.py --cli-only --dry-run` in the extracted candidate. Check the host path, then repeat without `--dry-run`. Install the SDK alongside the current release with `ecos sdk install 3.2.0-rc.1 --prerelease --no-activate`. Preview each project change with `ecos project migrate 3.2.0-rc.1 --project PATH --dry-run`. Stable users can stay on [3.1.1](docs/release-notes-3.1.1.md).
+
+CH32V103 support remains experimental. Hardware retesting of the RTC backup-domain fix is pending. See the [v4 plan](docs/v4-development-plan.md) for proposed breaking changes.
 
 ---
 
@@ -102,8 +104,8 @@ Toolchain detection, status inspection, and installation are provided by the Pyt
 ecos sdk register /path/to/checkout --name dev --activate
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.1.1
-ecos sdk pin 3.1.1 --project /path/to/project
+ecos sdk use 3.2.0-rc.1
+ecos sdk pin 3.2.0-rc.1 --project /path/to/project
 ecos sdk doctor
 ecos project list
 ecos project create hello --path ~/workspace

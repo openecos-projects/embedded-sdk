@@ -15,6 +15,8 @@ CI 检查推送到 `main`、`3.0`、`3.1`、`3.2-dev` 的提交和以这些分�
 
 ## 2. SDK 与 CLI 版本
 
+本次候选版为 SDK `3.2.0-rc.1`、CLI `3.2.0rc1`，清单通道为 `release`。发布标签为 `v3.2.0-rc.1`。参见[候选版说明](release-notes-3.2.0-rc.1.md)。
+
 SDK 版本和通道以 `tools/sdk-manifest.json` 为准。`3.2-dev` 当前使用 `development` 通道，SDK 的 SemVer 为
 `3.2.0-dev.0`。Python CLI 使用 PEP 440，对应写法为 `3.2.0.dev0`，
 `tools/ecos_cli/pyproject.toml` 和 `tools/ecos_cli/src/ecos_cli/__init__.py` 中的版本须一致。

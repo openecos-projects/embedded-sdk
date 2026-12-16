@@ -46,7 +46,7 @@ python3 tools/ecos.py completion powershell
 可用 `--shell` 覆盖识别结果、`--shell-profile` 指定启动文件或用 `--shell none`
 禁用配置。
 
-安装器从 `tools/sdk-manifest.json` 读取版本号和模式。3.2 开发版默认注册当前 checkout，正式版默认部署到版本目录。SDK 与受管 CLI 分别使用 `ecos sdk update --check` 和 `ecos self update --check` 检查更新。跨版本工程迁移先执行 `ecos project migrate SELECTOR --dry-run`，详情见[安装指南](../../docs/install.md)。
+安装器从 `tools/sdk-manifest.json` 读取版本号和模式。候选版 `3.2.0-rc.1` 搭配 CLI `3.2.0rc1`，安装到独立的版本目录。在线查询候选版本请加 `--prerelease`。SDK 与受管 CLI 分别使用 `ecos sdk update --check` 和 `ecos self update --check` 检查更新。跨版本工程迁移先执行 `ecos project migrate SELECTOR --dry-run`，详情见[安装指南](../../docs/install.md)。
 需要保留原有 SDK 选择时，从新包执行 `python3 tools/install.py --cli-only --dry-run`，确认主机前缀后去掉 `--dry-run`。测试贡献者可在仓库根目录执行 `python3 tools/run_cli_tests.py` 使用临时用户环境。
 
 在 release 模式下，`--prefix` 是版本目录的父目录，实际安装目标自动追加清单版本号。
