@@ -25,6 +25,36 @@ from test_l4_build import host_tool_is_ready, sdk_toolchain_is_ready  # noqa: E4
     "SDK Python/CMake/Ninja dependencies or the SDK toolchain is not installed",
 )
 class PhaseBBuildTest(unittest.TestCase):
+    def test_target_reconfigures_without_project_cmakelists(self):
+        for board in ("starrysky-l4-c1", "starrysky-l3-1"):
+            with self.subTest(board=board):
+                self._check_target_reconfigure(board)
+
+    def _check_target_reconfigure(self, board):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "hello"
+            output = StringIO()
+            with redirect_stdout(output), redirect_stderr(output):
+                created = main([
+                    "--sdk", str(SDK_ROOT), "project", "create", "hello",
+                    "--path", directory, "--board", board,
+                ])
+            self.assertEqual(created, ExitCode.OK, output.getvalue())
+            (root / "CMakeLists.txt").unlink()
+            result = subprocess.run(
+                [sys.executable, str(SDK_ROOT / "tools/ecos.py"), "--sdk", str(SDK_ROOT),
+                 "build", "--project", str(root), "--format", "json"],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(result.returncode, ExitCode.OK, result.stderr)
+            cmake = json.loads(result.stdout)["data"]["host_tools"]["cmake"]
+            # Force a second configure even if the CLI would reuse the native graph.
+            result = subprocess.run(
+                [cmake, str(root / "build")], cwd=root,
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_json_build_keeps_cmake_output_off_stdout(self):
         with tempfile.TemporaryDirectory() as directory:
             output = StringIO()

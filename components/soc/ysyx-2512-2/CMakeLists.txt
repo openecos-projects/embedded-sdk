@@ -8,10 +8,11 @@ if(NOT EXISTS "${ECOS_PROJECT_CONFIG}")
 endif()
 include("${ECOS_PROJECT_CONFIG}")
 
-if(CMAKE_PROJECT_NAME)
-    enable_language(ASM)
-else()
+# CMAKE_PROJECT_NAME survives reconfiguration even before languages are loaded.
+if(NOT CMAKE_C_COMPILER_LOADED)
     project(ecos_ysyx_2512_2 LANGUAGES C ASM)
+elseif(NOT CMAKE_ASM_COMPILER_LOADED)
+    enable_language(ASM)
 endif()
 
 if(NOT DEFINED FIRMWARE_NAME OR FIRMWARE_NAME STREQUAL "")

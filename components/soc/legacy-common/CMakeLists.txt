@@ -15,10 +15,11 @@ if(CONFIG_LINK_RAM_REGION_PSRAM AND DEFINED ECOS_SOC_PSRAM_LINKER_SCRIPT)
     set(ECOS_LINKER_SCRIPT "${ECOS_SOC_PSRAM_LINKER_SCRIPT}")
 endif()
 
-if(CMAKE_PROJECT_NAME)
-    enable_language(ASM)
-else()
+# CMAKE_PROJECT_NAME survives reconfiguration even before languages are loaded.
+if(NOT CMAKE_C_COMPILER_LOADED)
     project(ecos_legacy_target LANGUAGES C ASM)
+elseif(NOT CMAKE_ASM_COMPILER_LOADED)
+    enable_language(ASM)
 endif()
 
 if(NOT DEFINED ECOS_SOC_ROOT OR ECOS_SOC_ROOT STREQUAL "")
