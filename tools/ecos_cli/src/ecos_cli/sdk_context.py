@@ -21,6 +21,9 @@ class SdkContext:
     registration_name: Optional[str] = None
     user_bsp_root: Path = field(default_factory=user_bsp.default_root)
 
+    # Local origin for coordinating project writes. Never serialized into projects.
+    registry_path: Optional[Path] = field(default=None, repr=False, compare=False)
+
     def resource(self, name: str) -> Path:
         try:
             relative = self.manifest["layout"][name]

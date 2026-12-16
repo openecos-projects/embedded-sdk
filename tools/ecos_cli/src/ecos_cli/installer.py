@@ -389,6 +389,24 @@ def install_sdk_core(
             shutil.rmtree(staging)
 
 
+@contextmanager
+def sdk_registration_transaction(
+    registry: SdkRegistry, deployment: dict[str, Any]
+) -> Iterator[None]:
+    """Keep reused SDKs and roll back only our own new files if registration fails."""
+    try:
+        yield
+    except BaseException as exc:
+        try:
+            rollback_sdk_installation(registry, deployment)
+        except (OSError, SdkRegistryError, InstallerError) as rollback_error:
+            raise InstallerError(
+                f"installation failed ({exc}), could not roll back "
+                f"{deployment['prefix']}: {rollback_error}"
+            ) from exc
+        raise
+
+
 def rollback_sdk_installation(registry: SdkRegistry, core_result: dict[str, Any]) -> None:
     """Remove a newly published SDK only if no registration or user files were added."""
     installation = core_result["sdk_installation"]
@@ -422,24 +440,28 @@ def rollback_sdk_installation(registry: SdkRegistry, core_result: dict[str, Any]
 
 
 def _release_uninstall_plan(
-    registry: SdkRegistry, state: dict[str, Any], name: str
+    registry: SdkRegistry, state: dict[str, Any], name: str, *,
+    projects: Sequence[Path] = (), allow_pinned: bool = False,
 ) -> dict[str, Any]:
+    from .project_index import project_references
+
     entry = state["sdks"].get(name)
     if entry is None:
         raise SdkRegistrationNotFound(f"SDK registration does not exist: {name}")
     if entry["kind"] != "release" or entry["channel"] != "release":
         raise InstallerError(f"SDK registration {name!r} is not a release installation")
     root = Path(entry["root"]).expanduser()
-    if root.is_symlink() or not root.is_dir() or root.name != entry["sdk_version"]:
+    if (root.is_symlink() or not root.is_dir() or root.resolve() != root
+            or root.name != entry["sdk_version"] or (root / INSTALL_MARKER).is_symlink()):
         raise InstallerError(f"SDK release path is missing or unsafe: {root}")
     for other_name, other_entry in state["sdks"].items():
-        if other_name != name and other_entry["root"] == entry["root"]:
+        if other_name != name and Path(other_entry["root"]).expanduser().resolve() == root:
             raise InstallerError(
                 f"SDK release {root} is also registered as {other_name!r}"
             )
     try:
         marker = json.loads((root / INSTALL_MARKER).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise InstallerError(f"SDK release has no valid installation marker: {root}") from exc
     try:
         files = _tree_inventory(root)
@@ -455,6 +477,20 @@ def _release_uninstall_plan(
         or (entry.get("digest") is not None and entry["digest"] != digest)
     ):
         raise InstallerError(f"SDK release content has changed; refusing to uninstall: {root}")
+    pinned, rollback, unknown = project_references(registry, name, entry, projects)
+    blockers = []
+    if state["active"] == name:
+        blockers.append("This SDK is active. Run 'ecos sdk use NAME' to switch first.")
+    if not allow_pinned:
+        for reason, paths in (
+            ("Pinned projects", pinned), ("Project rollback requires this SDK", rollback),
+            ("Cannot verify projects", unknown),
+        ):
+            if paths:
+                blockers.append(
+                    f"{reason}: {', '.join(paths)}. Review these projects before "
+                    "using --allow-pinned."
+                )
     return {
         "name": name,
         "root": str(root),
@@ -462,15 +498,23 @@ def _release_uninstall_plan(
         "digest": digest,
         "files": len(files),
         "active": state["active"] == name,
+        "blocked": bool(blockers),
+        "blockers": blockers,
+        "pinned_projects": pinned,
+        "rollback_projects": rollback,
+        "unverified_projects": unknown,
     }
 
 
 def uninstall_sdk_release(
-    registry: SdkRegistry, name: str, *, dry_run: bool = False
+    registry: SdkRegistry, name: str, *, dry_run: bool = False,
+    projects: Sequence[Path] = (), allow_pinned: bool = False,
 ) -> dict[str, Any]:
     if dry_run:
         return {
-            **_release_uninstall_plan(registry, registry.load(), name),
+            **_release_uninstall_plan(
+                registry, registry.load(), name, projects=projects, allow_pinned=allow_pinned
+            ),
             "dry_run": True,
             "changed": False,
         }
@@ -478,17 +522,19 @@ def uninstall_sdk_release(
     try:
         with registry._lock():
             state = registry.load()
-            plan = _release_uninstall_plan(registry, state, name)
+            plan = _release_uninstall_plan(
+                registry, state, name, projects=projects, allow_pinned=allow_pinned
+            )
+            if plan["blocked"]:
+                raise InstallerError(" ".join(plan["blockers"]))
             root = Path(plan["root"])
             staged = root.with_name(f".{root.name}.uninstall-{uuid.uuid4().hex}")
             try:
                 root.replace(staged)
                 del state["sdks"][name]
-                if state["active"] == name:
-                    state["active"] = None
                 registry._write(state)
-            except Exception:
-                if staged.exists():
+            except BaseException:
+                if staged.exists() and not os.path.lexists(root):
                     staged.replace(root)
                 raise
     except OSError as exc:
@@ -530,8 +576,12 @@ def plan_host_cli(
     source = sdk_root / "tools/ecos_cli/src/ecos_cli"
     incoming = host_cli.identity(source)
     host_cli.validate_paths(host, _cli_paths())
-    current = host_cli.installed_identity(host)
-    if current is None and any((host / path).exists() for path in _cli_paths()):
+    previous = host_cli.previous_files(host, _cli_paths())
+    current = host_cli.installed_identity(host, previous)
+    if current is None and any(
+        previous[path] is not None if previous else (host / path).exists()
+        for path in _cli_paths()
+    ):
         raise InstallerError(f"refusing to overwrite unmanaged CLI files at {host}")
     for label, identity in (("incoming", incoming), ("installed", current)):
         if identity is None:
@@ -556,6 +606,7 @@ def plan_host_cli(
         action = "upgrade"
     return {
         "action": action,
+        **({"recovery_pending": True} if previous else {}),
         "installed_version": current[0] if current else None,
         "incoming_version": incoming[0],
         "root": str(host),
@@ -577,16 +628,13 @@ def _publish_cli(
     progress: Optional[ProgressCallback] = None,
 ) -> Iterator[Optional[dict[str, Any]]]:
     host.mkdir(parents=True, exist_ok=True)
-    lock = host / ".ecos-cli-install.lock"
-    try:
-        lock.mkdir()
-    except FileExistsError as exc:
-        raise InstallerError(f"host CLI installation already in progress: {lock}") from exc
-    try:
+    with host_cli.installation_lock(host):
         if plan != plan_host_cli(
             sdk_root, host, no_activate=no_activate, allow_cli_downgrade=allow_cli_downgrade,
         ):
             raise InstallerError("host CLI installation plan changed; retry the installation")
+        if plan.get("recovery_pending"):
+            host_cli.recover(host, _cli_paths())
         if plan["action"] == "keep":
             yield {"state": "preserved", "root": str(host / PYTHON_DEPENDENCY_RELATIVE_ROOT)}
             return
@@ -614,8 +662,6 @@ def _publish_cli(
                     files += (PYTHON_DEPENDENCY_RELATIVE_ROOT,)
             with host_cli.publish(host, staged, files):
                 yield python_result
-    finally:
-        lock.rmdir()
 
 
 def install_host_cli(
@@ -1190,6 +1236,8 @@ def environment_commands(prefix: Path, shell: str) -> list[str]:
 
 
 def _print_cli_plan(plan: dict[str, Any], console: ConsoleProgress) -> None:
+    if plan.get("recovery_pending"):
+        console.warning("This plan includes recovery of an interrupted CLI installation.")
     console.info(
         f"Host CLI: {plan['action']} "
         f"(installed: {plan['installed_version'] or 'none'}, bundled: {plan['incoming_version']})"
@@ -1221,15 +1269,17 @@ def _configure_profile(
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--cli-only", action="store_true",
+        help="install only the managed CLI and its Python dependencies, preserving SDK selection",
+    )
+    parser.add_argument(
         "--mode",
         choices=("auto", "development", "release"),
-        default="auto",
         help="register a checkout or install a versioned release (default: SDK channel)",
     )
     parser.add_argument(
         "--prefix",
         type=Path,
-        default=default_install_base(),
         help="parent directory for versioned SDK installations",
     )
     parser.add_argument(
@@ -1238,7 +1288,7 @@ def create_parser() -> argparse.ArgumentParser:
         default=dependencies.default_host_prefix(),
         help="parent for the host-level ecos CLI, Python, and build tools",
     )
-    parser.add_argument("--cache-dir", type=Path, default=toolchain.default_cache_root())
+    parser.add_argument("--cache-dir", type=Path)
     parser.add_argument("--archive", type=Path, help="install the toolchain from an offline archive")
     parser.add_argument(
         "--wlink-archive",
@@ -1270,7 +1320,6 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--shell",
         choices=("auto", *completion.SUPPORTED_SHELLS, "none"),
-        default="auto",
         help="shell profile and completion to configure during installation",
     )
     parser.add_argument(
@@ -1379,10 +1428,17 @@ def main(
         if sdk_root is not None
         else Path(__file__).resolve().parents[4]
     )
-    install_base = args.prefix.expanduser().resolve()
-    host_prefix = args.host_prefix.expanduser().resolve()
-    shell = detect_shell(args.shell)
     try:
+        host_prefix = args.host_prefix.expanduser().resolve()
+        if args.cli_only:
+            from .cli_bootstrap import run
+
+            return run(args, source_root, host_prefix)
+
+        # Resolve SDK-specific defaults only after checking CLI-only arguments.
+        install_base = (args.prefix or default_install_base()).expanduser().resolve()
+        shell = detect_shell(args.shell or "auto")
+        args.cache_dir = args.cache_dir or toolchain.default_cache_root()
         if args.skip_toolchain and (args.archive or args.force_toolchain):
             raise InstallerError(
                 "--archive and --force-toolchain cannot be used with --skip-toolchain"
@@ -1394,7 +1450,7 @@ def main(
         if shell == "none" and args.shell_profile:
             raise InstallerError("--shell-profile cannot be used with --shell none")
         _, sdk_identity = sdk_manifest.validate_sdk_root(source_root)
-        mode = sdk_identity["channel"] if args.mode == "auto" else args.mode
+        mode = sdk_identity["channel"] if args.mode in (None, "auto") else args.mode
         if mode != sdk_identity["channel"]:
             raise InstallerError(
                 f"{mode} install mode does not match SDK channel "
@@ -1620,7 +1676,7 @@ def main(
             plan["sdk_installation"] = deployed["sdk_installation"]
         else:
             plan["sdk_installation"] = {"state": "checkout"}
-        try:
+        with sdk_registration_transaction(registry, plan):
             with _publish_cli(
                 source_root, host_prefix, cli_plan,
                 no_activate=args.no_activate, allow_cli_downgrade=args.allow_cli_downgrade,
@@ -1639,9 +1695,6 @@ def main(
                     replace=args.force or args.replace_registration,
                     expected_state=expected_state,
                 )
-        except BaseException:
-            rollback_sdk_installation(registry, plan)
-            raise
         data = {
             **plan,
             "toolchain": toolchain_result,

@@ -15,11 +15,19 @@ from .sdk_resolver import SdkResolver
 SDK_ID = "ecos-embedded-sdk"
 
 
+def _fetch(
+    release: dict[str, Any], directory: Path, progress: Optional[release_source.DownloadProgress],
+) -> Path:
+    if progress is None:
+        return release_source.unpack_release(release, directory)
+    return release_source.unpack_release(release, directory, progress=progress)
+
+
 def available(*, prerelease: bool = False) -> dict[str, Any]:
     releases = release_source.available_releases(include_prerelease=prerelease)
     return {
         "releases": [
-            {key: item[key] for key in ("version", "tag", "prerelease")}
+            {key: item.get(key) for key in ("version", "tag", "prerelease", "archive_size")}
             for item in releases
         ],
     }
@@ -87,18 +95,10 @@ def _deploy(
 
     # The installed CLI owns dependencies and launchers. Never run the downloaded installer.
     result = installer.install_sdk_core(source, target)
-    try:
+    with installer.sdk_registration_transaction(registry, result):
         registered = registry.register(
             target, kind="release", activate=activate, expected_state=state
         )
-    except Exception as exc:
-        try:
-            installer.rollback_sdk_installation(registry, result)
-        except (OSError, installer.InstallerError) as rollback_error:
-            raise installer.InstallerError(
-                f"registration failed ({exc}), could not roll back {target}: {rollback_error}"
-            ) from exc
-        raise
     installation = result["sdk_installation"]
     return {
         "state": installation["state"],
@@ -119,6 +119,7 @@ def install(
     check: bool = False,
     archive: Optional[Path] = None,
     sha256: Optional[str] = None,
+    progress: Optional[release_source.DownloadProgress] = None,
 ) -> dict[str, Any]:
     """An explicit version installs side by side. An update only moves forward."""
     state = registry.load()
@@ -146,12 +147,18 @@ def install(
 
     data: dict[str, Any] = {
         "active": current, "version": version, "changed": False, "dry_run": dry_run,
+        "active_before": current,
+        "active_after": version if activate else current,
+        "source": "archive" if archive is not None else "github",
+        "archive_size": release.get("archive_size") if release else None,
     }
     if updating:
         newer = current_version is None or (
             release_source.version_key(version) > release_source.version_key(current_version)
         )
         data.update(current_version=current_version, update_available=newer, check=check)
+        if not newer:
+            data["active_after"] = current
         if check or not newer:
             data["state"] = "available" if newer else "up-to-date"
             return data
@@ -168,12 +175,15 @@ def install(
             source = release_source.load_local_release(archive, sha256, Path(directory))
         else:
             assert release is not None
-            source = release_source.unpack_release(release, Path(directory))
+            source = _fetch(release, Path(directory), progress)
         data.update(_deploy(registry, state, source, target, version, activate, dry_run))
     return data
 
 
-def update_cli(*, check: bool, dry_run: bool, prerelease: bool) -> dict[str, Any]:
+def update_cli(
+    *, check: bool, dry_run: bool, prerelease: bool,
+    progress: Optional[release_source.DownloadProgress] = None,
+) -> dict[str, Any]:
     """Compare the bundled Python version independently of the SDK version."""
     # Only replace the managed CLI that imported this file. A source checkout,
     # pip installation or a redirected environment must never target a different CLI.
@@ -188,7 +198,7 @@ def update_cli(*, check: bool, dry_run: bool, prerelease: bool) -> dict[str, Any
         )
     release = _select(None, prerelease)
     with tempfile.TemporaryDirectory(prefix="ecos-cli-") as directory:
-        source = release_source.unpack_release(release, Path(directory))
+        source = _fetch(release, Path(directory), progress)
         _validate_release(source, release["version"])
         plan = installer.plan_host_cli(source, host)
         if not plan["installed_version"]:
@@ -199,6 +209,8 @@ def update_cli(*, check: bool, dry_run: bool, prerelease: bool) -> dict[str, Any
             installer.install_host_cli(source, host, expected_plan=plan)
         return {
             "root": str(host),
+            "source": "github",
+            "archive_size": release.get("archive_size"),
             "current_version": plan["installed_version"],
             "version": plan["incoming_version"],
             "update_available": newer,

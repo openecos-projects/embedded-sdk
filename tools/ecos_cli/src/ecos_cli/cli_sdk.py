@@ -19,7 +19,7 @@ from .cli_common import (
     usage_error,
 )
 from .diagnostics import diagnostic
-from .progress import ConsoleProgress
+from .progress import ConsoleProgress, format_bytes
 from .sdk_registry import SdkRegistry, SdkRegistryError
 from .sdk_resolver import SdkResolutionError, SdkResolver, write_project_pin
 
@@ -72,6 +72,14 @@ def create_sdk_parser() -> argparse.ArgumentParser:
     uninstall = commands.add_parser("uninstall", help="remove a verified release installation")
     uninstall.add_argument("name")
     uninstall.add_argument("--dry-run", action="store_true")
+    uninstall.add_argument(
+        "--project", action="append", type=Path, default=[], metavar="PATH",
+        help="also check this existing project for SDK references (repeatable)",
+    )
+    uninstall.add_argument(
+        "--allow-pinned", action="store_true",
+        help="acknowledge that pinned or unreadable projects may stop working",
+    )
 
     commands.add_parser("doctor", help="validate all registered SDK paths")
 
@@ -94,14 +102,17 @@ def _print_sdk_data(command: str, data: dict[str, Any], console: ConsoleProgress
         return
     if command == "list":
         console.info(f"Registry: {data['registry']}")
+        console.info(f"Active SDK: {data['active'] or 'none'}")
         if not data["entries"]:
             console.info("No SDKs registered.")
         for entry in data["entries"]:
             marker = "*" if entry["active"] else " "
             console.info(
                 f"{marker} {entry['name']}: {entry['sdk_version']} "
-                f"({entry['kind']}) {entry['root']}"
+                f"({entry['kind']}, {entry['channel']}, {entry['state']}) {entry['root']}"
             )
+            if entry["error"]:
+                console.warning(entry["error"])
         return
     if command == "current":
         console.info(f"SDK: {data['sdk_id']} {data['sdk_version']}")
@@ -114,8 +125,19 @@ def _print_sdk_data(command: str, data: dict[str, Any], console: ConsoleProgress
         return
     if command == "uninstall":
         action = "Would remove" if data["dry_run"] else "Removed"
+        if data["blocked"]:
+            action = "Cannot remove"
         console.info(f"{action} SDK release: {data['root']}")
         console.info(f"Registration: {data['name']}")
+        for message in data["blockers"]:
+            console.warning(message)
+        if not data["blocked"]:
+            for path in data["pinned_projects"]:
+                console.warning(f"Project references this SDK: {path}")
+            for path in data["rollback_projects"]:
+                console.warning(f"Project rollback requires this SDK: {path}")
+            for path in data["unverified_projects"]:
+                console.warning(f"Cannot verify project: {path}")
         return
     if command == "doctor":
         console.info(f"Registry: {data['registry']}")
@@ -123,6 +145,7 @@ def _print_sdk_data(command: str, data: dict[str, Any], console: ConsoleProgress
             console.info(f"{entry['name']}: {entry['state']} ({entry['root']})")
             if entry["error"]:
                 console.warning(entry["error"])
+                console.info(entry["suggestion"])
         console.info("Registry state: valid" if data["valid"] else "Registry state: invalid")
 
 
@@ -152,15 +175,7 @@ def run_sdk(argv: Sequence[str], *, global_sdk: Optional[str] = None) -> int:
                 replace=args.replace,
             )
         elif args.sdk_command == "list":
-            state = registry.load()
-            data = {
-                "registry": str(registry.path),
-                "active": state["active"],
-                "entries": [
-                    {"name": name, "active": state["active"] == name, **entry}
-                    for name, entry in state["sdks"].items()
-                ],
-            }
+            data = registry.doctor()
         elif args.sdk_command == "current":
             context = SdkResolver(
                 registry,
@@ -176,7 +191,8 @@ def run_sdk(argv: Sequence[str], *, global_sdk: Optional[str] = None) -> int:
             data = registry.unregister(args.name)
         elif args.sdk_command == "uninstall":
             data = installer.uninstall_sdk_release(
-                registry, args.name, dry_run=args.dry_run
+                registry, args.name, dry_run=args.dry_run, projects=args.project,
+                allow_pinned=args.allow_pinned,
             )
         else:
             data = registry.doctor()
@@ -188,7 +204,7 @@ def run_sdk(argv: Sequence[str], *, global_sdk: Optional[str] = None) -> int:
                     "ECOS_SDK_REGISTRY_INVALID",
                     "warning",
                     "one or more registered SDK paths are invalid",
-                    suggestion="Repair the path or unregister the stale entry.",
+                    suggestion="Review the suggested repair in each invalid entry.",
                 )
             )
         if args.output_format == "json":
@@ -233,10 +249,12 @@ def _run_release_command(
     from . import installer, release_source, sdk_updates
 
     fmt = args.output_format
+    console = ConsoleProgress(enabled=fmt == "text")
+    progress = console.transfer if fmt == "text" else None
     try:
         if command == "self.update":
             data = sdk_updates.update_cli(
-                check=args.check, dry_run=args.dry_run, prerelease=args.prerelease,
+                check=args.check, dry_run=args.dry_run, prerelease=args.prerelease, progress=progress,
             )
         elif command == "sdk.available":
             data = sdk_updates.available(prerelease=args.prerelease)
@@ -253,6 +271,7 @@ def _run_release_command(
                 prerelease=args.prerelease, dry_run=args.dry_run,
                 check=getattr(args, "check", False),
                 archive=getattr(args, "archive", None), sha256=getattr(args, "sha256", None),
+                progress=progress,
             )
     except release_source.ReleaseNetworkError as exc:
         return emit_error(command, fmt, "ECOS_RELEASE_NETWORK_FAILED", str(exc), ExitCode.NETWORK)
@@ -266,19 +285,28 @@ def _run_release_command(
     if fmt == "json":
         emit_json(envelope(command, "ok", data))
     else:
-        console = ConsoleProgress()
         if command == "sdk.available":
             for item in data["releases"]:
                 channel = "prerelease" if item["prerelease"] else "stable"
-                console.info(f"{item['version']}  {channel}")
+                size = item.get("archive_size")
+                suffix = f"  {format_bytes(size)}" if size else ""
+                console.info(f"{item['version']}  {channel}{suffix}")
             if not data["releases"]:
                 console.info("No compatible SDK releases found.")
         else:
             if data.get("current_version"):
-                console.info(f"Previous selection: {data['current_version']}")
-            console.info(f"{data['version']}  {data['state']}")
+                console.info(f"Installed version: {data['current_version']}")
+            console.info(f"Release: {data['version']}  {data['state']}")
+            if data.get("archive_size"):
+                console.info(f"Release ZIP: {format_bytes(data['archive_size'])}")
             if data.get("root"):
                 console.info(f"Root: {data['root']}")
             if "active" in data:
-                console.info(f"Active SDK: {data['active'] or 'none'}")
+                if (data.get("check") or data.get("dry_run")) and data["active_after"] != data["active"]:
+                    console.info(f"Active SDK would change from {data['active'] or 'none'} to {data['active_after']}")
+                else:
+                    console.info(f"Active SDK: {data['active'] or 'none'}")
+                console.info("Project pins and the shared CLI are unchanged.")
+            else:
+                console.info("SDK registrations and project pins are unchanged.")
     return int(ExitCode.OK)

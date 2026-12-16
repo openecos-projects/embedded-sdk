@@ -3,6 +3,23 @@
 `3.2-dev` 的 SDK 为 `3.2.0-dev.0`，CLI 为 `3.2.0.dev0`。安装器按 `tools/sdk-manifest.json` 选择模式。开发通道直接注册源码目录，`3.1.1` 等正式包安装到独立版本目录。版本与发布规则见
 [versioning.md](versioning.md)。
 
+## 从 3.1.1 升级 CLI，保留原有 SDK
+
+先从 [GitHub Releases](https://github.com/openecos-projects/embedded-sdk/releases) 下载目标 3.2 版本的 SDK 包和 `SHA256SUMS`。Linux 可用 `sha256sum`，macOS 可用 `shasum -a 256`，Windows 可用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 核对归档摘要。解压后进入**新包**根目录，在已有 `ecos` 的终端运行以下命令。Windows 上可用 `python` 代替 `python3`。
+
+```bash
+ecos --version
+ecos sdk current --format json
+python3 tools/install.py --cli-only --dry-run --format json
+python3 tools/install.py --cli-only
+ecos --version
+ecos sdk current --format json
+```
+
+核对预览中 `data.host_prefix` 和 `data.host_cli.launcher` 是否指向旧安装。自定义主机目录需要在两次调用中都加 `--host-prefix DIR`。该模式只处理 CLI、启动器、补全和私有 Python 依赖，可以复用验证通过的依赖。缺失或不匹配时需要 pip 包源或缓存。它不改 SDK 注册和工程绑定，也不配置 Shell、CMake、Ninja、wlink 或交叉工具链。请勿与 `--no-activate` 或 SDK 安装选项混用。新机器需要完整安装，请看第 2 节。
+
+如果升级期间进程被强制终止，在同一新包中用原主机前缀重跑以上安装器预览。若 `data.host_cli.recovery_pending` 为真，正式执行会先核验并恢复原文件，再继续升级。遇到文件被手动改动、备份损坏或锁被占用时，保留 `.ecos-cli-recovery`，先处理错误提示。强制退出后可能留有未发布的临时目录，不会按名称批量清理。
+
 ## 1. 开发 checkout
 
 在仓库根目录执行：
@@ -233,7 +250,7 @@ SDK 版本目录。旧目录不会自动删除。
 
 ### 只升级 SDK，保留旧工程
 
-以下命令需要 3.2 开发版 CLI。先用 `ecos --version` 确认版本。旧版没有这些命令，可先在开发目录执行第 1 节的安装步骤。要保留全局选择，请先记录 `ecos sdk list` 中的 active 名称，安装后再用 `ecos sdk use NAME` 切回。也可以用 `python3 tools/ecos.py` 代替 `ecos` 试用 SDK 管理和工程迁移。
+以下命令需要 3.2 CLI。旧版用户先按页首步骤升级 CLI。源码用户也可以用 `python3 tools/ecos.py` 代替 `ecos` 试用 SDK 管理和工程迁移。
 
 ```bash
 ecos sdk available
@@ -245,6 +262,8 @@ ecos sdk current --project /path/to/project
 ```
 
 `sdk update` 比较全局 active 与最新的 3.x 正式包，只向前更新。没有 active 时可安装最新正式包。若 active 已是 3.2 开发版，较低的 3.1.1 不会触发更新。需要指定版本可用 `sdk install VERSION`。默认激活新注册项，可加 `--no-activate`。用 `sdk use NAME` 切回仍已注册的旧版本。更新不改工程 pin，也不安装或替换共享 CLI、Python 依赖和交叉工具链。
+
+预览中 `active_before` 和 `active_after` 表示安装前后全局选择，`archive_size` 为可用时的 ZIP 字节数。文本模式显示进度，JSON 模式只输出结构化结果。可重试的网络中断最多尝试三次，每次重新下载。摘要失败或磁盘空间不足时停止。解决问题后重跑原命令即可复用内容一致的已安装 SDK。
 
 默认使用官方 GitHub Releases 的 ZIP 和 `SHA256SUMS`，校验内容完整性，两者来自同一发布源，尚无独立签名验证。在线预览会查询发布列表。离线时从可信渠道取得 ZIP 和对应的 64 位十六进制 SHA-256，使用 `ecos sdk install 3.1.1 --archive /path/to/package.zip --sha256 HEX`，将 `HEX` 替换为真实摘要。离线预览会在临时目录中校验包。
 
@@ -307,16 +326,16 @@ ecos toolchain status --format json
 ecos doctor --project /path/to/project --format json
 ```
 
-移除正式版本前先确认工程 pin 的使用情况，并预览准确路径。
+移除正式版本前先用 `ecos sdk list` 确认状态。若目标是 active，先用 `ecos sdk use NAME` 选择要保留的版本。运行预览并确认 `data.blocked` 为假后再卸载。
 
 ```bash
 ecos sdk uninstall 3.1.1 --dry-run --format json
 ecos sdk uninstall 3.1.1
 ```
 
-卸载命令只删除带有效安装标记、内容摘要未改变且没有其他注册项引用的 release 版本目录，
-并移除对应注册关系。若它是 active SDK，注册表的 active 项会清空。checkout、用户 BSP、
-共享工具链、下载缓存和其他版本目录不会被删除。目录已有修改时需先人工核对，再单独处理。
+从 3.2 开始，创建、绑定或迁移已注册 SDK 的工程时，CLI 会在注册表旁的 `sdks.json.projects.json` 记录本机工程路径。自定义注册表时使用注册表文件名加 `.projects.json`。卸载会重新读取索引里的路径、当前工程及其迁移回退记录。它不会扫描磁盘。旧工程或移动过的工程应在预览和卸载时都加 `--project PATH`，可多次指定。
+
+当前 active、仍有工程绑定、工程回退需要或工程状态无法确认时，默认阻止卸载。先迁移相关工程，并保留回退需要的版本。只有确认接受工程或回退暂时失效时才使用 `--allow-pinned`。该选项无法绕过 active、其他注册项、目录和内容完整性检查。卸载只移除受管 release 目录及对应注册项，保留 checkout、用户 BSP、共享工具链、下载缓存和其他版本。
 
 机器模式的成功退出码为 `0`；用法、配置、能力不匹配、外部工具及网络错误分别使用
 `2`、`3`、`4`、`5`、`6`。自动化程序应读取 `--format json` 的 `status`、`data` 和

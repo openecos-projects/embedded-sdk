@@ -1,16 +1,17 @@
-"""Read CLI identities without importing a package or requiring third-party modules."""
+"""Plan and publish the managed host CLI using only the standard library."""
 
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
-import shutil
+import stat
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, Optional, Sequence
+from typing import Iterator, Mapping, Optional, Sequence
 
 from .dependencies import PYTHON_DEPENDENCY_RELATIVE_ROOT
 
@@ -71,15 +72,20 @@ def validate_paths(host: Path, files: Sequence[Path]) -> None:
             raise InstallerError(f"unexpected host CLI path: {path}")
 
 
-def installed_identity(host: Path) -> Optional[tuple[str, str]]:
+def installed_identity(
+    host: Path, previous: Optional[Mapping[Path, Optional[Path]]] = None,
+) -> Optional[tuple[str, str]]:
     validate_paths(host, (PACKAGE, LAUNCH_DESCRIPTOR, Path("bin/ecos")))
-    package = host / PACKAGE
-    if not package.exists():
+    original = previous or {}
+    package = original.get(PACKAGE, host / PACKAGE)
+    if package is None or not package.exists():
         return None
-    if not (host / LAUNCH_DESCRIPTOR).is_file() or not (host / "bin/ecos").is_file():
+    launcher = original.get(Path("bin/ecos"), host / "bin/ecos")
+    descriptor = original.get(LAUNCH_DESCRIPTOR, host / LAUNCH_DESCRIPTOR)
+    if not launcher or not launcher.is_file() or not descriptor or not descriptor.is_file():
         raise InstallerError(f"missing ECOS host launcher or descriptor at {host}")
     try:
-        launch = json.loads((host / LAUNCH_DESCRIPTOR).read_text(encoding="utf-8"))
+        launch = json.loads(descriptor.read_text(encoding="utf-8"))
     except ValueError as exc:
         raise InstallerError(f"invalid ECOS launcher descriptor at {host}") from exc
     if (
@@ -91,32 +97,183 @@ def installed_identity(host: Path) -> Optional[tuple[str, str]]:
     return identity(package)
 
 
+_PENDING = ".ecos-cli-recovery"
+_LOCK = ".ecos-cli-install.lock"
+
+
+def _check_node(path: Path, *, directory: bool) -> None:
+    info = path.lstat()
+    regular = stat.S_ISDIR(info.st_mode) if directory else (
+        stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    )
+    if not regular or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise InstallerError(f"unsafe CLI installation path: {path}")
+
+
+@contextmanager
+def installation_lock(host: Path) -> Iterator[None]:
+    """Use one persistent inode. The OS drops its lock even on forced termination."""
+    path = host / _LOCK
+    if os.path.lexists(path):
+        _check_node(path, directory=False)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        _check_node(path, directory=False)
+        if not os.path.samestat(os.fstat(fd), path.stat()):
+            raise InstallerError(f"host CLI lock changed: {path}")
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise InstallerError(f"host CLI installation already in progress: {path}") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+def _fingerprint(path: Path) -> Optional[str]:
+    """Identify a rename even if the old and new files have identical content."""
+    if not os.path.lexists(path):
+        return None
+    digest = hashlib.sha256()
+
+    def visit(item: Path) -> None:
+        info = item.lstat()
+        directory = stat.S_ISDIR(info.st_mode)
+        _check_node(item, directory=directory)
+        # On Windows the inferred execute bit changes when ecos.cmd is renamed.
+        mode = stat.S_IFMT(info.st_mode) if os.name == "nt" else info.st_mode
+        key = (item.relative_to(path).as_posix(), info.st_ino, mode, info.st_size)
+        digest.update(json.dumps(key).encode("ascii"))
+        if directory:
+            for child in sorted(item.iterdir()):
+                visit(child)
+        else:
+            with item.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 128), b""):
+                    digest.update(block)
+
+    visit(path)
+    return digest.hexdigest()
+
+
+def _journal(host: Path, files: Sequence[Path], staged: Path) -> None:
+    # Store backups under numeric slots. Never take a destination from the journal.
+    temporary = staged / _PENDING
+    temporary.mkdir()
+    entries = {}
+    for relative in files:
+        target = host / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        incoming = _fingerprint(staged / relative)
+        if incoming is None:
+            raise InstallerError(f"missing staged CLI path: {relative}")
+        entries[relative.as_posix()] = [_fingerprint(target), incoming]
+    record = json.dumps([1, str(host), entries], sort_keys=True).encode("ascii")
+    with (temporary / "journal").open("xb") as stream:
+        stream.write(hashlib.sha256(record).hexdigest().encode("ascii") + b"\n" + record)
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(host / _PENDING)
+
+
+def previous_files(host: Path, files: Sequence[Path]) -> dict[Path, Optional[Path]]:
+    """Read the pre-install view for preview and validate all files before restoring any."""
+    pending = host / _PENDING
+    if not os.path.lexists(pending):
+        return {}
+    validate_paths(host, files)
+    _check_node(pending, directory=True)
+    journal = pending / "journal"
+    invalid = f"invalid host CLI recovery record: {journal}"
+    try:
+        _check_node(journal, directory=False)
+        if journal.stat().st_size > 65536:
+            raise InstallerError(invalid)
+        digest, record = journal.read_bytes().split(b"\n", 1)
+        if digest != hashlib.sha256(record).hexdigest().encode("ascii"):
+            raise InstallerError(invalid)
+        schema, root, entries = json.loads(record)
+    except (OSError, ValueError, RecursionError, TypeError) as exc:
+        raise InstallerError(invalid) from exc
+    if schema != 1 or root != str(host) or not isinstance(entries, dict):
+        raise InstallerError(invalid)
+    if (
+        PYTHON_DEPENDENCY_RELATIVE_ROOT.as_posix() in entries
+        and PYTHON_DEPENDENCY_RELATIVE_ROOT not in files
+    ):
+        files = (*files, PYTHON_DEPENDENCY_RELATIVE_ROOT)
+        validate_paths(host, (PYTHON_DEPENDENCY_RELATIVE_ROOT,))
+    if set(entries) != {p.as_posix() for p in files}:
+        raise InstallerError(invalid)
+    allowed = {"journal", *(str(i) for i in range(len(files)))}
+    if any(p.name not in allowed for p in pending.iterdir()):
+        raise InstallerError(invalid)
+
+    previous: dict[Path, Optional[Path]] = {}
+    for i, relative in enumerate(files):
+        pair = entries[relative.as_posix()]
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise InstallerError(invalid)
+        before, incoming = pair
+        if incoming is None or not all(
+            isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
+            for v in (before, incoming) if v is not None
+        ):
+            raise InstallerError(invalid)
+        target = host / relative
+        backup = pending / str(i)
+        saved = _fingerprint(backup)
+        current = _fingerprint(target)
+        if saved is None and current == before:
+            previous[relative] = target if before else None
+        elif saved == before and current in (None, incoming):
+            previous[relative] = backup if before else None
+        else:
+            raise InstallerError(f"CLI file or backup changed, inspect {pending} before restoring {target}")
+    return previous
+
+
+def _restore(host: Path, files: Sequence[Path], staged: Path) -> None:
+    previous = previous_files(host, files)
+    for i, (relative, original) in reversed(list(enumerate(previous.items()))):
+        target = host / relative
+        if original == target:
+            continue
+        if target.exists():
+            target.replace(staged / f"discard-{i}")
+        if original is not None:
+            original.replace(target)
+    (host / _PENDING).replace(staged / _PENDING)
+
+
+def recover(host: Path, files: Sequence[Path]) -> None:
+    """Called only under the installation lock. A second interruption is retryable."""
+    with tempfile.TemporaryDirectory(prefix=".ecos-cli-undo-", dir=host) as tmp:
+        _restore(host, files, Path(tmp))
+
+
 @contextmanager
 def publish(host: Path, staged: Path, files: Sequence[Path]) -> Iterator[None]:
-    """Replace only managed paths. Restore them if publication or final registration fails."""
+    """The staged directory is temporary. Keep pending backups outside it until commit."""
     validate_paths(host, files)
-    backup = Path(tempfile.mkdtemp(prefix=".ecos-cli-backup-", dir=host))
-    published: list[Path] = []
+    validate_paths(staged, files)
+    _journal(host, files, staged)
+    pending = host / _PENDING
     try:
-        for relative in files:
+        for i, relative in enumerate(files):
             target = host / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
             if target.exists():
-                original = backup / relative
-                original.parent.mkdir(parents=True, exist_ok=True)
-                target.replace(original)
-            published.append(relative)
+                target.replace(pending / str(i))
             (staged / relative).replace(target)
         yield
     except BaseException:
-        # Keep the backup if restoration itself fails.
-        for relative in reversed(published):
-            target = host / relative
-            original = backup / relative
-            if os.path.lexists(target):
-                target.replace(staged / relative)
-            if original.exists():
-                original.replace(target)
-        shutil.rmtree(backup, ignore_errors=True)
+        _restore(host, files, staged)
         raise
-    shutil.rmtree(backup, ignore_errors=True)
+    pending.replace(staged / _PENDING)

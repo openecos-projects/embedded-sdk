@@ -14,6 +14,7 @@ from typing import Any, Optional
 import yaml
 
 from . import project_model
+from .project_index import publish_pin
 from .project_metadata import (
     ProjectMetadataError,
     ProjectNotFound,
@@ -26,6 +27,7 @@ from .sdk_resolver import (
     SdkResolver,
     find_project_pin,
     project_pin_payload,
+    validate_project_pin,
 )
 from .selection import InvalidProjectArgument, ProjectError
 
@@ -167,6 +169,27 @@ def _sdk_identity(value: Any) -> dict[str, Any]:
     return sdk
 
 
+def rollback_reference(root: Path) -> Optional[dict[str, Any]]:
+    """Return the SDK that an unchanged migration can restore, if any."""
+    pin = root / PROJECT_PIN_RELATIVE_PATH
+    backup_path = pin.with_name(BACKUP_NAME)
+    backup = _read(backup_path)
+    if backup is None:
+        return None
+    record = _read_backup(backup)
+    if record["migrated_sha256"] != _digest([_read(pin.with_name("project.yml")), _read(pin)]):
+        return None
+    if record["pin"] is not None:
+        return validate_project_pin(backup_path, json.loads(record["pin"]))
+    try:
+        sdk = _sdk_identity(yaml.safe_load(record["project"]))
+    except yaml.YAMLError as exc:
+        raise MigrationError("invalid project metadata in migration backup") from exc
+    return {
+        "registration": sdk["registration"], "sdk_id": sdk["id"], "sdk_version": sdk["version"],
+    }
+
+
 def migrate_project(
     selector: Optional[str] = None,
     *,
@@ -191,6 +214,8 @@ def migrate_project(
     _, metadata = load_project_metadata(root)
     previous = _sdk_identity(metadata)
 
+    resolver = SdkResolver()
+    context = None
     if rollback:
         if backup is None:
             raise MigrationError(f"no SDK migration to roll back: {backup_path}")
@@ -208,7 +233,7 @@ def migrate_project(
         new_backup = None
     else:
         assert selector is not None
-        context = SdkResolver().resolve_registered(selector, source="migration")
+        context = resolver.resolve_registered(selector, source="migration")
         if context.sdk_id != previous["id"] or not context.version.startswith("3."):
             raise MigrationError("migration requires the same SDK id and a 3.x target version")
         sdk = {
@@ -231,8 +256,10 @@ def migrate_project(
 
     after = {project_path: new_project, pin_path: new_pin, backup_path: new_backup}
     changed = after != before
-    if changed and not dry_run:
-        _commit(before, after)
+    if not dry_run:
+        with publish_pin(root, context, registry_path=resolver.registry.path):
+            if changed:
+                _commit(before, after)
     return {
         "path": str(root),
         "metadata": str(project_path),

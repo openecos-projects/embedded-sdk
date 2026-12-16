@@ -2,9 +2,7 @@
 
 import hashlib
 import json
-import os
 import sys
-import tempfile
 import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
@@ -13,36 +11,23 @@ from pathlib import Path
 from unittest.mock import patch
 
 
+sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).parents[3]))
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
 from ecos_cli import dependencies, installer, release_source, sdk_updates  # noqa: E402
 from ecos_cli.cli import ExitCode, main  # noqa: E402
 from ecos_cli.sdk_registry import SdkRegistry, SdkRegistryError  # noqa: E402
 from test_sdk_installer import create_sdk_fixture  # noqa: E402
+from tools.run_cli_tests import isolate_user  # noqa: E402
 
 
 class SdkUpdateTest(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name).resolve()
+        self.root = isolate_user(self)
         self.base = self.root / "SDKs"
         self.host = self.root / "host"
         self.registry = self.root / "sdks.json"
-        env = patch.dict(os.environ, {
-            "ECOS_SDK_REGISTRY": str(self.registry),
-            "ECOS_HOST_PREFIX": str(self.host),
-            "LOCALAPPDATA": str(self.root),
-            "APPDATA": str(self.root / "roaming"),
-            "XDG_CONFIG_HOME": str(self.root / "config"),
-            "XDG_DATA_HOME": str(self.root / "data"),
-            "HOME": str(self.root),
-            "USERPROFILE": str(self.root),
-            "ECOS_USER_BSP_ROOT": str(self.root / "bsp"),
-        })
-        env.start()
-        self.addCleanup(env.stop)
-        os.environ.pop("ECOS_SDK_HOME", None)
         default_host = patch.object(dependencies, "default_host_prefix", return_value=self.host)
         default_host.start()
         self.addCleanup(default_host.stop)
@@ -133,6 +118,60 @@ class SdkUpdateTest(unittest.TestCase):
         self.assertEqual(self.registry.read_bytes(), before)
         self.download.assert_not_called()
 
+    def test_update_reports_impact_and_size_without_downloading_in_preview(self):
+        self.invoke("sdk", "install", "3.0.0", "--prefix", self.base)
+        self.download.reset_mock()
+        self.catalog.return_value[0]["archive_size"] = 2048
+        plan = self.invoke("sdk", "update", "--dry-run")
+        self.assertEqual(plan["source"], "github")
+        self.assertEqual(plan["archive_size"], 2048)
+        self.assertEqual((plan["active_before"], plan["active_after"]), ("3.0.0", "3.1.1"))
+        keep = self.invoke("sdk", "update", "--no-activate", "--dry-run")
+        self.assertEqual(keep["active_before"], keep["active_after"])
+        self.download.assert_not_called()
+
+        def download(item, directory, *, progress):
+            progress(0, 2048)
+            progress(2048, 2048)
+            return self.sources[item["version"]]
+
+        self.download.side_effect = download
+        stream = StringIO()
+        with redirect_stderr(stream):
+            self.assertEqual(main(["sdk", "update"]), ExitCode.OK)
+        self.assertIn("Downloading", stream.getvalue())
+        self.assertIn("2.0 KiB", stream.getvalue())
+        self.assertIn("3.1.1", stream.getvalue())
+        self.assertEqual(self.invoke("sdk", "update", "--check")["active_after"], "3.1.1")
+
+    def test_interrupted_registration_restores_existing_selection_and_retry_succeeds(self):
+        self.invoke("sdk", "install", "3.0.0", "--prefix", self.base)
+        before = self.registry.read_bytes()
+        with patch.object(SdkRegistry, "register", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                sdk_updates.install(SdkRegistry(self.registry))
+        self.assertEqual(self.registry.read_bytes(), before)
+        self.assertFalse((self.base / "3.1.1").exists())
+        self.assertEqual(self.invoke("sdk", "update")["active"], "3.1.1")
+
+    def test_disk_full_at_registry_commit_rolls_back_staged_release(self):
+        import errno
+
+        self.invoke("sdk", "install", "3.0.0", "--prefix", self.base)
+        before = self.registry.read_bytes()
+        replace = Path.replace
+
+        def fail_on_commit(source, target):
+            if target == self.registry:
+                raise OSError(errno.ENOSPC, "no space left on device")
+            return replace(source, target)
+
+        with patch.object(Path, "replace", fail_on_commit):
+            self.invoke("sdk", "update", status=ExitCode.CONFIG)
+        self.assertEqual(self.registry.read_bytes(), before)
+        self.assertEqual(list(self.root.glob(".sdks.json.*")), [])
+        self.assertEqual([p.name for p in self.base.iterdir()], ["3.0.0"])
+
     def test_offline_zip_requires_external_digest_and_matching_version(self):
         source = self.sources["3.1.1"]
         archive = self.root / "offline.zip"
@@ -202,3 +241,7 @@ class SdkUpdateTest(unittest.TestCase):
         self.assertFalse(self.invoke("self", "update")["changed"])
         self.assertEqual(installer.installed_cli_version(self.host), "3.1.1")
         self.assertFalse(self.registry.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

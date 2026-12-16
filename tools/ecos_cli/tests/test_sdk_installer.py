@@ -13,11 +13,13 @@ from unittest.mock import patch
 
 SOURCE_ROOT = Path(__file__).parents[1] / "src"
 SDK_ROOT = Path(__file__).parents[3]
+sys.path.insert(0, str(SDK_ROOT))
 sys.path.insert(0, str(SOURCE_ROOT))
 
 from ecos_cli import installer  # noqa: E402
 from ecos_cli.cli import main as cli_main  # noqa: E402
 from ecos_cli.sdk_registry import SdkRegistry  # noqa: E402
+from tools.run_cli_tests import isolate_user  # noqa: E402
 
 FIXTURE_SDK_DIRECTORIES = (
     "components", "drivers", "hal", "environments",
@@ -132,6 +134,9 @@ def fake_host_dependency_install(prefix: Path, **_: object) -> dict[str, object]
 
 
 class SdkInstallerTest(unittest.TestCase):
+    def setUp(self):
+        isolate_user(self)
+
     def test_dry_run_bootstraps_without_third_party_python_packages(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -889,6 +894,8 @@ class SdkInstallerTest(unittest.TestCase):
                 self.assertEqual(preview["root"], str(installed.resolve()))
                 self.assertTrue(installed.is_dir())
                 self.assertEqual(registry.active_name(), "3.0.0")
+                self.assertTrue(preview["blocked"])
+                registry.register(source, name="other", kind="checkout", activate=True)
 
                 output = StringIO()
                 with redirect_stdout(output):
@@ -897,8 +904,8 @@ class SdkInstallerTest(unittest.TestCase):
             self.assertEqual(code, 0, output.getvalue())
             self.assertFalse(installed.exists())
             self.assertTrue((other_version / "keep.txt").is_file())
-            self.assertEqual(registry.registrations(), {})
-            self.assertIsNone(registry.active_name())
+            self.assertEqual(set(registry.registrations()), {"other"})
+            self.assertEqual(registry.active_name(), "other")
 
     def test_release_uninstall_rejects_modified_content_and_checkout(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1029,9 +1036,7 @@ class SdkInstallerTest(unittest.TestCase):
 
 class HostCliInstallationTest(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name).resolve()
+        self.root = isolate_user(self)
         self.host = self.root / "host"
         self.registry = self.root / "sdks.json"
         self.base = self.root / "SDKs"

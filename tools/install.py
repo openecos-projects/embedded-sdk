@@ -5,6 +5,10 @@ import sys
 from pathlib import Path
 
 
+# Imported bytecode would change the file inventory of a managed SDK.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
 TOOLS_ROOT = Path(__file__).resolve().parent
 SDK_ROOT = TOOLS_ROOT.parent
 SOURCE_ROOT = TOOLS_ROOT / "ecos_cli" / "src"

@@ -230,16 +230,18 @@ class SdkRegistry:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         previous_mode = stat.S_IMODE(self.path.stat().st_mode) if self.path.exists() else 0o600
         content = json.dumps(validated, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
-        with tempfile.NamedTemporaryFile(
-            prefix=f".{self.path.name}.", dir=self.path.parent, delete=False
-        ) as temporary:
-            temporary_path = Path(temporary.name)
-            temporary.write(content.encode("utf-8"))
+        temporary_path = None
         try:
+            with tempfile.NamedTemporaryFile(
+                prefix=f".{self.path.name}.", dir=self.path.parent, delete=False
+            ) as temporary:
+                temporary_path = Path(temporary.name)
+                temporary.write(content.encode("utf-8"))
             temporary_path.chmod(previous_mode)
             temporary_path.replace(self.path)
         finally:
-            temporary_path.unlink(missing_ok=True)
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
 
     @staticmethod
     def _entry(root: Path, manifest: dict[str, Any], kind: str) -> dict[str, Any]:
@@ -453,6 +455,28 @@ class SdkRegistry:
             "registry": str(self.path),
         }
 
+    @staticmethod
+    def _repair_suggestion(name: str, entry: dict[str, Any]) -> str:
+        version = entry["sdk_version"]
+        kind = entry["kind"]
+        if not Path(entry["root"]).is_dir():
+            return (
+                f"Restore the missing directory for SDK {version}, or after checking the "
+                f"new path run 'ecos sdk register PATH --name {name} --kind {kind} --replace'."
+            )
+        if kind == "checkout":
+            return (
+                f"Check tools/sdk-manifest.json and restore the checkout for {version}. "
+                f"If the branch change was intentional, run 'ecos sdk register PATH "
+                f"--name {name} --kind checkout --replace' and preview 'ecos project "
+                f"migrate {name} --dry-run' for affected projects."
+            )
+        return (
+            f"Restore the original release {version} from a verified archive. "
+            f"If this installation was retired, check project pins before running "
+            f"'ecos sdk unregister {name}'."
+        )
+
     def doctor(self) -> dict[str, Any]:
         registry = self.load()
         entries = []
@@ -461,19 +485,19 @@ class SdkRegistry:
             error = None
             try:
                 root = registered_context(name, entry, source="sdk doctor").root
-            except SdkRegistryError as exc:
+            except (SdkRegistryError, OSError, ValueError, RuntimeError) as exc:
                 state = "invalid"
                 error = str(exc)
                 root = Path(entry["root"])
             entries.append(
                 {
+                    **entry,
                     "name": name,
                     "state": state,
                     "root": str(root),
-                    "sdk_id": entry["sdk_id"],
-                    "sdk_version": entry["sdk_version"],
                     "active": registry["active"] == name,
                     "error": error,
+                    "suggestion": self._repair_suggestion(name, entry) if error else None,
                 }
             )
         return {

@@ -25,7 +25,8 @@ from .project_metadata import (
     write_metadata_atomic,
 )
 from .sdk_context import SdkContext
-from .sdk_resolver import SdkResolutionError, write_project_pin
+from .project_index import publish_pin
+from .sdk_resolver import SdkResolutionError, _write_pin_file
 from .selection import HardwareCatalog, InvalidProjectArgument, validate_selection
 
 
@@ -124,7 +125,9 @@ def _remove_path(path: Path) -> None:
 
 
 @contextmanager
-def _stage_project(destination: Path, destination_exists: bool) -> Iterator[Path]:
+def _stage_project(
+    destination: Path, destination_exists: bool, context: SdkContext
+) -> Iterator[Path]:
     """Publish a validated staging directory, restoring the old project on failure."""
     project_parent = destination.parent
     project_name = destination.name
@@ -141,23 +144,24 @@ def _stage_project(destination: Path, destination_exists: bool) -> Iterator[Path
     try:
         yield temporary
 
-        if destination_exists:
-            backup = project_parent / (
-                f".{project_name}.ecos-backup-{uuid.uuid4().hex}"
-            )
-            destination.replace(backup)
-        try:
-            temporary.replace(destination)
-            installed = True
-        except OSError:
-            if (
-                backup is not None
-                and _path_exists(backup)
-                and not _path_exists(destination)
-            ):
-                backup.replace(destination)
-                backup = None
-            raise
+        with publish_pin(destination, context):
+            if destination_exists:
+                backup = project_parent / (
+                    f".{project_name}.ecos-backup-{uuid.uuid4().hex}"
+                )
+                destination.replace(backup)
+            try:
+                temporary.replace(destination)
+                installed = True
+            except OSError:
+                if (
+                    backup is not None
+                    and _path_exists(backup)
+                    and not _path_exists(destination)
+                ):
+                    backup.replace(destination)
+                    backup = None
+                raise
         if backup is not None:
             _remove_path(backup)
             backup = None
@@ -257,7 +261,7 @@ def create_from_example(
             )
         return data
 
-    with _stage_project(destination, destination_exists) as temporary:
+    with _stage_project(destination, destination_exists, context) as temporary:
         shutil.copytree(
             source, temporary, dirs_exist_ok=True, copy_function=shutil.copy2
         )
@@ -266,7 +270,8 @@ def create_from_example(
         with metadata_path.open("w", encoding="utf-8", newline="\n") as metadata_file:
             metadata_file.write(serialize_project_metadata(metadata))
         if context.registration_name:
-            write_project_pin(temporary, context)
+            # Only the final destination may appear in the local project index.
+            _write_pin_file(temporary, context)
         if validator is not None:
             validator(temporary)
         if selected_target is not None:

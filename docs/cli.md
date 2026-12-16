@@ -182,14 +182,16 @@ ecos sdk current [--project PATH] [--sdk SELECTOR] [--format text|json]
 ecos sdk use SELECTOR [--format text|json]
 ecos sdk pin SELECTOR [--project PATH] [--format text|json]
 ecos sdk unregister NAME [--format text|json]
-ecos sdk uninstall NAME [--dry-run] [--format text|json]
+ecos sdk uninstall NAME [--project PATH]... [--allow-pinned] [--dry-run] [--format text|json]
 ecos sdk doctor [--format text|json]
 ```
 
 `sdk use` 修改用户注册表中的 active 项，不修改 `PATH`。`sdk pin` 写入工程 pin，其优先级
 高于 active SDK。`sdk current` 是查询命令，不得修改注册表或工程。
-`sdk uninstall` 只接受带有效安装标记、内容摘要未改变的 release 目录；`--dry-run`
-仅预览路径和文件数量。checkout、被其他注册项引用的目录和已修改的目录不会被删除。
+
+`sdk list` 和 `sdk doctor` 只读检查本机各注册项，输出 `data.valid` 和条目状态 `state`、错误 `error`、修复建议 `suggestion`。它们不查询在线版本。
+
+`sdk uninstall` 只接受带有效安装标记、内容摘要未改变且没有其他注册项引用的 release 目录。预览成功时检查 `data.blocked` 和 `data.blockers`。工程详情见 `pinned_projects`、`rollback_projects` 和 `unverified_projects`。先切换 active，迁移仍有绑定的工程。旧工程或移动后的工程可重复指定 `--project PATH`。显式选项 `--allow-pinned` 仅忽略工程引用保护。
 
 `sdk use` 会重新检查注册路径和清单身份，失败时保留原 active。注册名优先，版本或 SDK ID 必须唯一。已有 pin 严格按注册名还原，原名称失效时显式报错。已有工程只能用 `sdk pin` 绑定相同 ID 和版本，跨版本见第 6 节。
 
@@ -206,7 +208,9 @@ ecos self update [--check] [--dry-run] [--prerelease]
 
 `sdk update` 以注册表 active 为基准，不读取工程 pin。默认沿用 active 正式安装的版本目录父路径，其他情况使用系统默认位置。无 active 时可安装最新版本。成功时默认激活目标，`--no-activate` 保留当前选择。旧版本不会自动删除。更新与检查的 JSON 分别给出 `data.changed` 和 `data.update_available`，无更新也返回成功。
 
-`--check` 只比较版本。`--dry-run` 预览操作。在线 SDK 预览只读取发布列表，实际下载时才校验包内容。离线预览校验 ZIP。受管 CLI 的检查和预览均下载并校验发布包，从中读取独立的 Python 版本。仅 `self update` 会替换当前受管 CLI，拒绝从源码或 pip 入口覆盖其他安装。网络失败返回退出码 6。详细操作见[安装指南](install.md)。
+SDK 更新的 `data.active_before` 和 `data.active_after` 表示执行前及计划执行后的全局选择。在线 ZIP 的 `archive_size` 以字节计，未知时为 `null`。下载进度只出现在文本模式。传输中断可自动重试，校验和本地写盘失败直接报错。
+
+`--check` 只比较版本。`--dry-run` 预览操作。在线 SDK 预览只读取发布列表，实际下载时才校验包内容。离线预览校验 ZIP。受管 CLI 的检查和预览均下载并校验发布包，从中读取独立的 Python 版本。在这些命令中，只有 `self update` 会替换当前受管 CLI，拒绝从源码或 pip 入口覆盖其他安装。网络失败返回退出码 6。详细操作见[安装指南](install.md)。
 
 ## 5. 工具链命令组
 

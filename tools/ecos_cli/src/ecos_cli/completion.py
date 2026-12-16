@@ -117,7 +117,7 @@ _ecos_complete() {{
             register) candidates="--name --kind --activate --replace --format --help" ;;
             current) candidates="--project --sdk --format --help" ;;
             pin) candidates="--project --format --help" ;;
-            uninstall) candidates="--dry-run --format --help" ;;
+            uninstall) candidates="--project --allow-pinned --dry-run --format --help" ;;
             *) candidates="--format --help" ;;
         esac
     elif [[ "$cmd" == "project" && "$cur" == -* ]]; then
@@ -205,7 +205,7 @@ _ecos() {{
             register) candidates=(--name --kind --activate --replace --format --help) ;;
             current) candidates=(--project --sdk --format --help) ;;
             pin) candidates=(--project --format --help) ;;
-            uninstall) candidates=(--dry-run --format --help) ;;
+            uninstall) candidates=(--project --allow-pinned --dry-run --format --help) ;;
             *) candidates=(--format --help) ;;
         esac
     elif [[ "$words[2]" == "project" && "$PREFIX" == -* ]]; then
@@ -281,6 +281,8 @@ complete -c ecos -f -n '__fish_seen_subcommand_from register' -l replace
 complete -c ecos -f -n '__fish_seen_subcommand_from current pin' -l project -r
 complete -c ecos -f -n '__fish_seen_subcommand_from current' -l sdk -r
 complete -c ecos -f -n '__fish_seen_subcommand_from uninstall' -l dry-run
+complete -c ecos -f -n '__fish_seen_subcommand_from uninstall' -l project -r
+complete -c ecos -f -n '__fish_seen_subcommand_from uninstall' -l allow-pinned
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l name -r
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l path -r
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l board -r
@@ -395,7 +397,7 @@ Register-ArgumentCompleter -Native -CommandName ecos -ScriptBlock {{
             'register' {{ '--name', '--kind', '--activate', '--replace', '--format', '--help' }}
             'current' {{ '--project', '--sdk', '--format', '--help' }}
             'pin' {{ '--project', '--format', '--help' }}
-            'uninstall' {{ '--dry-run', '--format', '--help' }}
+            'uninstall' {{ '--project', '--allow-pinned', '--dry-run', '--format', '--help' }}
             default {{ '--format', '--help' }}
         }}
     }} elseif ($command -eq 'project' -and $wordToComplete.StartsWith('-')) {{

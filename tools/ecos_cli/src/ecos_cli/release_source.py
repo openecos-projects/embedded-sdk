@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import json
 import re
 import shutil
+import socket
 import stat
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 import zlib
-from http.client import HTTPException
+from http.client import HTTPException, IncompleteRead
 from pathlib import Path
-from typing import Any, BinaryIO, Optional
+from typing import Any, BinaryIO, Callable, Optional
 from urllib.parse import quote, urlsplit
 
 from .sdk_manifest import MANIFEST_RELATIVE_PATH, SDK_VERSION_PATTERN
@@ -25,6 +29,8 @@ _RELEASES = f"https://api.github.com/repos/{_REPOSITORY}/releases"
 _DOWNLOADS = f"https://github.com/{_REPOSITORY}/releases/download"
 _ASSET_HOSTS = {"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 _SDK_ID = "ecos-embedded-sdk"
+_DOWNLOAD_ATTEMPTS = 3
+DownloadProgress = Callable[[int, Optional[int]], None]
 _ARCHIVE_LIMIT = 128 * 1024 * 1024
 _EXTRACT_LIMIT = 512 * 1024 * 1024
 _MEMBER_LIMIT = 50000
@@ -76,33 +82,93 @@ class _AssetRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _copy(source: BinaryIO, output: BinaryIO, limit: int) -> str:
+def _copy(
+    source: BinaryIO, output: BinaryIO, limit: int, *,
+    length: Optional[int] = None, progress: Optional[DownloadProgress] = None,
+) -> str:
     digest = hashlib.sha256()
-    remaining = limit
+    received = 0
+    if progress:
+        progress(0, length)
     while True:
-        chunk = source.read(min(65536, remaining + 1))
+        chunk = source.read(min(65536, limit - received + 1))
         if not chunk:
-            return digest.hexdigest()
-        remaining -= len(chunk)
-        if remaining < 0:
+            break
+        received += len(chunk)
+        if received > limit:
             raise ReleaseSourceError("SDK release data exceeds size limit")
+        if length is not None and received > length:
+            raise ReleaseSourceError("SDK download exceeds the advertised length")
         digest.update(chunk)
         try:
-            output.write(chunk)
+            if output.write(chunk) != len(chunk):
+                raise ReleaseSourceError("incomplete write while staging SDK release")
         except OSError as exc:
-            raise ReleaseSourceError(f"cannot stage SDK release: {exc}") from exc
+            raise _staging_error(exc) from exc
+        if progress:
+            progress(received, length)
+    if length is not None and received != length:
+        raise ConnectionError(f"truncated SDK download: received {received} of {length} bytes")
+    return digest.hexdigest()
 
 
-def _download(url: str, output: BinaryIO, limit: int) -> str:
+def _staging_error(exc: OSError) -> ReleaseSourceError:
+    if exc.errno == errno.ENOSPC:
+        return ReleaseSourceError("insufficient disk space to stage SDK release")
+    return ReleaseSourceError(f"cannot stage SDK release: {exc}")
+
+
+def _retryable(exc: Exception) -> bool:
+    if isinstance(exc, urllib.error.HTTPError):
+        # Respect server-requested pauses instead of retrying too early.
+        return (
+            exc.code in (408, 500, 502, 503, 504)
+            and not (exc.headers or {}).get("Retry-After")
+        )
+    if isinstance(exc, urllib.error.URLError):
+        exc = exc.reason
+    if isinstance(exc, socket.gaierror):
+        return exc.errno == socket.EAI_AGAIN
+    # Python 3.9 still has a separate socket.timeout type.
+    return isinstance(exc, (TimeoutError, socket.timeout, ConnectionError, IncompleteRead))
+
+
+def _download(
+    url: str, output: BinaryIO, limit: int, *,
+    expected_size: Optional[int] = None, progress: Optional[DownloadProgress] = None,
+) -> str:
+    if expected_size is not None and expected_size > limit:
+        raise ReleaseSourceError("SDK release data exceeds size limit")
     request = urllib.request.Request(url, headers={"User-Agent": "ecos-embedded-sdk"})
-    try:
-        with urllib.request.build_opener(_AssetRedirect()).open(request, timeout=30) as response:
-            length = response.headers.get("Content-Length")
-            if length is not None and int(length) > limit:
-                raise ReleaseSourceError("SDK release data exceeds size limit")
-            return _copy(response, output, limit)
-    except (OSError, HTTPException, ValueError) as exc:
-        raise ReleaseNetworkError(f"cannot download SDK release from {url}: {exc}") from exc
+    opener = urllib.request.build_opener(_AssetRedirect())
+    for attempt in range(1, _DOWNLOAD_ATTEMPTS + 1):
+        try:
+            with opener.open(request, timeout=30) as response:
+                header = response.headers.get("Content-Length")
+                length = expected_size
+                if header is not None:
+                    if not re.fullmatch(r"[0-9]+", header):
+                        raise ReleaseSourceError("invalid SDK download Content-Length")
+                    length = int(header)
+                    if length > limit:
+                        raise ReleaseSourceError("SDK release data exceeds size limit")
+                    if expected_size is not None and expected_size != length:
+                        raise ReleaseSourceError("SDK ZIP size differs from release metadata")
+                return _copy(response, output, limit, length=length, progress=progress)
+        except (OSError, HTTPException, ValueError) as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
+            if attempt == _DOWNLOAD_ATTEMPTS or not _retryable(exc):
+                raise ReleaseNetworkError(
+                    f"cannot download SDK release from {url} (attempt {attempt}): {exc}"
+                ) from exc
+        # Each retry starts a fresh digest and never appends to a partial response.
+        try:
+            output.seek(0)
+            output.truncate()
+        except OSError as exc:
+            raise _staging_error(exc) from exc
+        time.sleep(0.5 * 2 ** (attempt - 1))
 
 
 def _read(url: str, limit: int) -> bytes:
@@ -128,16 +194,19 @@ def _release(item: Any, include_prerelease: bool) -> Optional[dict[str, Any]]:
     assets = item.get("assets")
     if not isinstance(assets, list):
         return None
-    names = [
-        asset.get("name") for asset in assets
+    uploaded = [
+        asset for asset in assets
         if isinstance(asset, dict) and asset.get("state", "uploaded") == "uploaded"
     ]
-    if names.count(name) != 1 or names.count("SHA256SUMS") != 1:
+    archives = [asset for asset in uploaded if asset.get("name") == name]
+    if len(archives) != 1 or sum(asset.get("name") == "SHA256SUMS" for asset in uploaded) != 1:
         return None
+    size = archives[0].get("size")
     # Never follow arbitrary download URLs from the API response.
     return {
         "version": version, "tag": tag, "prerelease": prerelease,
         "archive_url": archive_url, "checksums_url": checksums_url,
+        "archive_size": size if type(size) is int and size > 0 else None,
     }
 
 
@@ -240,12 +309,13 @@ def _extract(bundle: zipfile.ZipFile, directory: Path, version: Optional[str]) -
 
 def _unpack(
     directory: Path, expected: str, *, archive: Optional[Path] = None,
-    version: Optional[str] = None,
+    version: Optional[str] = None, expected_size: Optional[int] = None,
+    progress: Optional[DownloadProgress] = None,
 ) -> Path:
     if not isinstance(expected, str) or not _DIGEST.fullmatch(expected):
         raise ReleaseSourceError("expected a 64-digit SHA-256 checksum")
     try:
-        with tempfile.TemporaryFile(dir=directory) as staged:
+        with tempfile.TemporaryFile(dir=directory, buffering=0) as staged:
             if archive is not None:
                 if not archive.is_file():
                     raise ReleaseSourceError(f"SDK ZIP file does not exist: {archive}")
@@ -253,7 +323,10 @@ def _unpack(
                     actual = _copy(source, staged, _ARCHIVE_LIMIT)
             else:
                 assert version is not None
-                actual = _download(_assets(version)[1], staged, _ARCHIVE_LIMIT)
+                actual = _download(
+                    _assets(version)[1], staged, _ARCHIVE_LIMIT,
+                    expected_size=expected_size, progress=progress,
+                )
             if actual != expected.lower():
                 raise ReleaseSourceError("SDK ZIP SHA-256 checksum mismatch")
             with zipfile.ZipFile(staged) as bundle:
@@ -263,14 +336,18 @@ def _unpack(
                 except BaseException:
                     shutil.rmtree(destination, ignore_errors=True)
                     raise
+    except OSError as exc:
+        raise _staging_error(exc) from exc
     except (
-        OSError, ValueError, EOFError, RecursionError, NotImplementedError,
+        ValueError, EOFError, RecursionError, NotImplementedError,
         zipfile.BadZipFile, zlib.error,
     ) as exc:
         raise ReleaseSourceError(f"cannot unpack SDK release: {exc}") from exc
 
 
-def unpack_release(release: dict[str, Any], directory: Path) -> Path:
+def unpack_release(
+    release: dict[str, Any], directory: Path, *, progress: Optional[DownloadProgress] = None,
+) -> Path:
     """Download and verify an official SDK ZIP within a caller-owned temporary directory."""
     version = release.get("version")
     name, url, sums = _assets(version)
@@ -279,7 +356,10 @@ def unpack_release(release: dict[str, Any], directory: Path) -> Path:
         or release.get("checksums_url") != sums
     ):
         raise ReleaseSourceError("invalid official SDK release URL or tag")
-    return _unpack(directory, _checksum(sums, name), version=version)
+    return _unpack(
+        directory, _checksum(sums, name), version=version,
+        expected_size=release.get("archive_size"), progress=progress,
+    )
 
 
 def load_local_release(archive: Path, sha256: str, directory: Path) -> Path:

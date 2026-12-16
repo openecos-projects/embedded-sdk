@@ -50,10 +50,12 @@ git switch --detach adf5293dae197fbcce6c364fe3232ebd4a710c89
 `menuconfig`。测试应使用隔离的 `ECOS_SDK_REGISTRY`，不要为了通过测试改写用户全局
 active SDK、工程 pin 或工具链配置。
 
-版本迁移至少检查：
+在源码仓库运行 `python3 tools/run_cli_tests.py`，也可追加测试模块名。该入口为测试子进程分配独立的用户目录、SDK 注册表、主机前缀和 BSP 路径。本地隔离环境缺少编译器时会跳过依赖项，CI 在同一临时环境安装并验证交叉工具链。
+
+版本迁移至少检查以下内容。
 
 - CLI 完整回归、SDK manifest / schema 校验，以及 Python 包版本一致性；
-- CH32V103 的 29 个兼容示例创建、无头构建、ELF / ISA / ABI / 容量契约；
+- CH32V103 的全部兼容示例创建、无头构建、ELF / ISA / ABI / 容量契约；
 - 发布路径完整性，确认 CH32 Target/Board、公共 Driver/HAL、示例、Skill 与其显式
   安装器进入 SDK 包，用户 BSP、测试工程和内部资料不进入制品；
 - 开发通道不能作为正式版本发布，RC / 正式标签必须与清单精确匹配；
@@ -73,7 +75,7 @@ CH32 第一阶段范围保持关闭；本次版本迁移**不增加实机验收�
 - 不宣称 CAN、DMA2、TouchKey、I2C2、ADC2、TIM3/TIM4、完整 HSE/PLL 切换、USB class
   或外设集成 DMA API 已受支持；标准 SPI 继续使用 `hal/spi`、`drivers/spi`。
 
-## 4. 后续 RC 流程（本次不执行）
+## 4. 候选版流程
 
 在 `3.2-dev` 通过回归并完成候选范围评审后，再创建候选分支：
 

@@ -35,8 +35,12 @@ def _read_project_pin(path: Path) -> dict[str, Any]:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except OSError as exc:
         raise SdkResolutionError(f"cannot read project SDK pin {path}: {exc}") from exc
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise SdkResolutionError(f"cannot parse project SDK pin {path}: {exc}") from exc
+    return validate_project_pin(path, payload)
+
+
+def validate_project_pin(path: Path, payload: Any) -> dict[str, Any]:
     if (
         not isinstance(payload, dict)
         or payload.get("schema_version") != PROJECT_PIN_SCHEMA_VERSION
@@ -84,6 +88,13 @@ def project_pin_payload(context: SdkContext) -> dict[str, Any]:
 
 
 def write_project_pin(project: Path, context: SdkContext) -> dict[str, Any]:
+    from .project_index import publish_pin
+
+    with publish_pin(project.expanduser().resolve(), context):
+        return _write_pin_file(project, context)
+
+
+def _write_pin_file(project: Path, context: SdkContext) -> dict[str, Any]:
     project_root = project.expanduser().resolve()
     if not project_root.is_dir():
         raise SdkResolutionError(f"project directory does not exist: {project_root}")
@@ -108,22 +119,29 @@ def write_project_pin(project: Path, context: SdkContext) -> dict[str, Any]:
             )
     path = project_root / PROJECT_PIN_RELATIVE_PATH
     content = json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
-    existing = path.read_text(encoding="utf-8") if path.is_file() else None
+    if path.parent.resolve() != path.parent or path.is_symlink():
+        raise SdkResolutionError(f"refusing a redirected project pin: {path}")
+    try:
+        existing = path.read_text(encoding="utf-8") if path.is_file() else None
+    except UnicodeError as exc:
+        raise SdkResolutionError(f"invalid encoding in project SDK pin {path}") from exc
     if existing == content:
         changed = False
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
         previous_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
-        with tempfile.NamedTemporaryFile(
-            prefix=f".{path.name}.", dir=path.parent, delete=False
-        ) as temporary:
-            temporary_path = Path(temporary.name)
-            temporary.write(content.encode("utf-8"))
+        temporary_path = None
         try:
+            with tempfile.NamedTemporaryFile(
+                prefix=f".{path.name}.", dir=path.parent, delete=False
+            ) as temporary:
+                temporary_path = Path(temporary.name)
+                temporary.write(content.encode("utf-8"))
             temporary_path.chmod(previous_mode)
             temporary_path.replace(path)
         finally:
-            temporary_path.unlink(missing_ok=True)
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
         changed = True
     return {
         "path": str(path),
@@ -148,7 +166,9 @@ class SdkResolver:
         self, name: str, entry: dict[str, Any], source: str
     ) -> SdkContext:
         try:
-            return registered_context(name, entry, source=source)
+            return replace(
+                registered_context(name, entry, source=source), registry_path=self.registry.path
+            )
         except SdkRegistryError as exc:
             raise SdkResolutionError(str(exc)) from exc
 
@@ -193,7 +213,10 @@ class SdkResolver:
             if Path(entry["root"]).expanduser().resolve() != context.root:
                 continue
             if matches_registration(context, entry):
-                return replace(context, kind=entry["kind"], registration_name=name)
+                return replace(
+                    context, kind=entry["kind"], registration_name=name,
+                    registry_path=self.registry.path,
+                )
             stale.append(name)
         if stale:
             raise SdkResolutionError(

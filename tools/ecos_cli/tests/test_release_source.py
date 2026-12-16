@@ -1,10 +1,13 @@
+import errno
 import hashlib
 import io
 import json
+import socket
 import stat
 import sys
 import tempfile
 import unittest
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -67,6 +70,9 @@ class ReleaseSourceTest(unittest.TestCase):
         self.opener = patch.start().return_value
         self.addCleanup(patch.stop)
         self.open = self.opener.open
+        sleep = mock.patch.object(source.time, "sleep")
+        self.sleep = sleep.start()
+        self.addCleanup(sleep.stop)
 
     def test_official_releases_filter_and_sort_across_pages(self):
         items = [
@@ -114,6 +120,123 @@ class ReleaseSourceTest(unittest.TestCase):
         ])
         for call in self.open.call_args_list:
             self.assertGreater(call.kwargs["timeout"], 0)
+
+    def test_archive_size_and_progress_restart_from_zero_after_truncation(self):
+        data = bundle()
+        metadata = release()
+        metadata["assets"][0]["size"] = len(data)
+        for invalid in (True, 0, -1, "10", None):
+            invalid_metadata = release()
+            invalid_metadata["assets"][0]["size"] = invalid
+            self.assertIsNone(source._release(invalid_metadata, False)["archive_size"])
+
+        partial = response(data[:15])
+        partial.headers = {}  # The release catalog still supplies the expected size.
+        self.open.side_effect = [
+            response(json.dumps([metadata]).encode()),
+            response(f"{digest(data)}  {PREFIX}.zip\n".encode()), partial, response(data),
+        ]
+        item = source.available_releases()[0]
+        self.assertEqual(item["archive_size"], len(data))
+        progress = mock.Mock()
+        root = source.unpack_release(item, self.directory, progress=progress)
+        self.assertTrue((root / "tools/sdk-manifest.json").is_file())
+        self.assertEqual(progress.call_args_list, [
+            mock.call(received, len(data)) for received in (0, 15, 0, len(data))
+        ])
+        self.assertTrue(partial.closed)
+        self.assertEqual(self.open.call_count, 4)
+        self.sleep.assert_called_once_with(0.5)
+
+    def test_retryable_network_errors_discard_stale_bytes_and_back_off(self):
+        truncated = response(b"partial data")
+        truncated.headers["Content-Length"] = "100"
+        self.open.side_effect = [
+            truncated, urllib.error.URLError(socket.timeout("timeout")), response(b"ok"),
+        ]
+        self.assertEqual(source._read(BASE, 100), b"ok")
+        self.assertEqual(self.open.call_count, 3)
+        self.assertEqual(self.sleep.call_args_list, [mock.call(0.5), mock.call(1.0)])
+
+    def test_truncated_zip_exhausts_retries_and_leaves_no_staging_files(self):
+        partials = [response(b"partial") for _ in range(3)]
+        for stream in partials:
+            stream.headers["Content-Length"] = "40"
+        self.open.side_effect = [
+            response(f"{'0'*64}  {PREFIX}.zip\n".encode()), *partials,
+        ]
+        with self.assertRaisesRegex(source.ReleaseNetworkError, "received 7 of 40"):
+            source.unpack_release(source._release(release(), False), self.directory)
+        self.assertEqual(self.open.call_count, 4)
+        self.assertTrue(all(stream.closed for stream in partials))
+        self.assertEqual(list(self.directory.iterdir()), [])
+
+    def test_connection_reset_mid_stream_starts_new_transfer_without_known_size(self):
+        partial = response(b"")
+        partial.read = mock.Mock(side_effect=[b"old data", ConnectionResetError()])
+        complete = response(b"new")
+        partial.headers = complete.headers = {}
+        self.open.side_effect = [partial, complete]
+        output = io.BytesIO()
+        progress = mock.Mock()
+        result = source._download(BASE, output, 100, progress=progress)
+        self.assertEqual(result, digest(b"new"))
+        self.assertEqual(output.getvalue(), b"new")
+        self.assertEqual(progress.call_args_list, [
+            mock.call(received, None) for received in (0, 8, 0, 3)
+        ])
+        self.sleep.assert_called_once_with(0.5)
+
+    def test_http_retries_only_transient_errors_without_server_wait(self):
+        self.open.side_effect = [
+            urllib.error.HTTPError(BASE, 503, "unavailable", {}, None), response(b"ok"),
+        ]
+        self.assertEqual(source._read(BASE, 100), b"ok")
+        self.sleep.assert_called_once_with(0.5)
+        for status, headers in ((404, {}), (403, {}), (503, {"Retry-After": "180"})):
+            with self.subTest(status=status):
+                self.open.reset_mock()
+                self.open.side_effect = urllib.error.HTTPError(BASE, status, "error", headers, None)
+                with self.assertRaises(source.ReleaseNetworkError):
+                    source._read(BASE, 100)
+                self.assertEqual(self.open.call_count, 1)
+
+    def test_integrity_and_content_length_errors_do_not_retry(self):
+        for header in ("-1", "invalid", "1", "3"):
+            self.open.reset_mock()
+            stream = response(b"xyz")
+            stream.headers["Content-Length"] = header
+            self.open.side_effect = [response(f"{'0'*64}  {PREFIX}.zip\n".encode()), stream]
+            item = source._release(release(), False)
+            with self.subTest(header=header), self.assertRaises(source.ReleaseSourceError) as error:
+                source.unpack_release(item, self.directory)
+            self.assertNotIsInstance(error.exception, source.ReleaseNetworkError)
+            self.assertEqual(self.open.call_count, 2)
+            self.assertEqual(list(self.directory.iterdir()), [])
+        self.sleep.assert_not_called()
+
+    def test_disk_full_does_not_retry_or_retain_staging_files(self):
+        data = bundle()
+        item = source._release(release(), False)
+        for failure in ("stage", "extract"):
+            with self.subTest(failure=failure):
+                self.open.reset_mock()
+                self.open.side_effect = [
+                    response(f"{digest(data)}  {PREFIX}.zip\n".encode()), response(data),
+                ]
+                no_space = OSError(errno.ENOSPC, "disk full")
+                if failure == "stage":
+                    staged = io.BytesIO()
+                    staged.write = mock.Mock(side_effect=no_space)
+                    fail = mock.patch.object(source.tempfile, "TemporaryFile", return_value=staged)
+                else:
+                    fail = mock.patch.object(source.shutil, "copyfileobj", side_effect=no_space)
+                with fail, self.assertRaisesRegex(source.ReleaseSourceError, "disk space") as error:
+                    source.unpack_release(item, self.directory)
+                self.assertNotIsInstance(error.exception, source.ReleaseNetworkError)
+                self.assertEqual(self.open.call_count, 2)
+                self.assertEqual(list(self.directory.iterdir()), [])
+        self.sleep.assert_not_called()
 
     def test_missing_duplicate_or_invalid_checksum_is_rejected_before_zip(self):
         self.open.return_value = response(json.dumps([release()]).encode())

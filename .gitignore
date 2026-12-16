@@ -65,6 +65,7 @@ examples/ai/llm-chat/*.bin
 !tools/install_skill.py
 !tools/release.py
 !tools/ci_host_smoke.py
+!tools/run_cli_tests.py
 !tools/ci_firmware.py
 !tools/sdk-manifest.json
 !tools/toolchains/
