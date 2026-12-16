@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any, Optional, Sequence
 
 from . import __schema_version__, __version__
-from . import artifacts
 from . import build
 from . import completion
 from . import configuration
@@ -1357,62 +1356,6 @@ def create_project_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _project_info(sdk_context: SdkContext, root: Path) -> dict[str, Any]:
-    root = root.expanduser().resolve()
-    resolved = project_model.resolve_project(sdk_context, project_root=root)
-    source_fingerprint = resolved["source_fingerprint"]
-
-    def read_json(path: Path) -> Optional[dict[str, Any]]:
-        if not path.is_file():
-            return None
-        try:
-            value = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise project.ProjectMetadataError(f"cannot read {path}: {exc}") from exc
-        if not isinstance(value, dict):
-            raise project.ProjectMetadataError(f"expected JSON object in {path}")
-        return value
-
-    generated_root = root / ".ecos" / "generated"
-    generated = read_json(generated_root / "resolved-project.json")
-    configured = (
-        generated is not None
-        and generated.get("source_fingerprint") == source_fingerprint
-    )
-    artifact_data = read_json(root / "build" / "artifacts.json")
-    fingerprint_path = generated_root / "configuration.fingerprint"
-    configuration_fingerprint = (
-        fingerprint_path.read_text(encoding="utf-8").strip()
-        if fingerprint_path.is_file() else None
-    )
-    built = bool(
-        configured
-        and artifact_data is not None
-        and artifact_data.get("source_fingerprint") == source_fingerprint
-        and artifact_data.get("configuration_fingerprint") == configuration_fingerprint
-    )
-    outputs: dict[str, str] = {}
-    if built:
-        try:
-            verified = artifacts.load_manifest(root)
-            outputs["elf"] = str((root / verified["files"]["elf"]["path"]).resolve())
-        except artifacts.ArtifactError:
-            built = False
-    selected = resolved["project"]
-    return {
-        "path": str(root),
-        "name": selected["name"],
-        "example": selected["example"],
-        "sdk": {key: resolved["sdk"][key] for key in ("id", "version", "kind")},
-        "board": selected["board"],
-        "target": selected["target"],
-        "profile": selected["profile"],
-        "configured": configured,
-        "built": built,
-        "outputs": outputs,
-    }
-
-
 def _print_project_data(data: dict[str, Any], console: ConsoleProgress) -> None:
     if data["dry_run"]:
         console.info("Dry run; no files were written.")
@@ -1488,7 +1431,7 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
         if args.project_command == "list":
             data = project_model.list_examples(sdk_context, example_name=args.example)
         elif args.project_command == "info":
-            data = _project_info(sdk_context, args.project)
+            data = project.project_info(sdk_context, args.project)
         elif args.project_command == "create":
             data = project.create_project(
                 sdk_context,

@@ -11,9 +11,10 @@ from typing import Any, Optional, Union
 from . import artifacts
 from . import configuration
 from . import dependencies
-from . import project
 from . import project_model
 from . import toolchain
+from .build_contract import BuildLayout
+from .project_metadata import load_project_metadata
 from .sdk_context import SdkContext
 
 
@@ -43,17 +44,18 @@ class BuildOutputError(BuildError):
 
 def _matches_target_build(
     context: Optional[SdkContext],
-    root: Path,
+    layout: BuildLayout,
     metadata: dict[str, Any],
     cache: dict[str, Path],
 ) -> bool:
     """Recognize the SDK source directory used by projects without a CMake entry."""
+    root = layout.root
     target = cache.get("ECOS_TARGET_DIR")
     if (
         context is None
         or target is None
         or not target.name
-        or cache.get("CMAKE_CACHEFILE_DIR") != root / "build"
+        or cache.get("CMAKE_CACHEFILE_DIR") != layout.build_dir
         or metadata["sdk"]["id"] != context.sdk_id
         or metadata["sdk"]["version"] != context.version
         or target != context.resource("components") / "soc" / target.name
@@ -90,11 +92,12 @@ def _matches_target_build(
 
 
 def _recognized_build(
-    context: Optional[SdkContext], root: Path, metadata: dict[str, Any]
+    context: Optional[SdkContext], layout: BuildLayout, metadata: dict[str, Any]
 ) -> bool:
-    build_dir = root / "build"
-    cache_file = build_dir / "CMakeCache.txt"
-    config = root / configuration.GENERATED_DIRECTORY / configuration.RESOLVED_CMAKE_FILE
+    root = layout.root
+    build_dir = layout.build_dir
+    cache_file = layout.cmake_cache
+    config = layout.resolved_cmake
     if (
         not build_dir.is_dir()
         or build_dir.resolve() != build_dir
@@ -133,7 +136,7 @@ def _recognized_build(
     if paths.get("CMAKE_HOME_DIRECTORY") == root:
         # Older project-root builds only recorded the source and config paths.
         return paths.get("CMAKE_CACHEFILE_DIR", build_dir) == build_dir
-    return config.is_file() and _matches_target_build(context, root, metadata, paths)
+    return config.is_file() and _matches_target_build(context, layout, metadata, paths)
 
 
 def clean_project(
@@ -143,12 +146,13 @@ def clean_project(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     root = (project_root or Path.cwd()).expanduser().resolve()
-    _, metadata = project.load_project_metadata(root)
-    build_dir = root / "build"
+    _, metadata = load_project_metadata(root)
+    layout = BuildLayout(root)
+    build_dir = layout.build_dir
     exists = os.path.lexists(build_dir)
     if exists:
         try:
-            recognized = _recognized_build(context, root, metadata)
+            recognized = _recognized_build(context, layout, metadata)
         except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
             raise BuildConfigurationError(
                 f"cannot verify that {build_dir} belongs to this ECOS project: {exc}"
@@ -207,7 +211,8 @@ def build_project(
     root = (project_root or Path.cwd()).expanduser().resolve()
     if clean:
         return clean_project(context=context, project_root=root)
-    build_dir = root / "build"
+    layout = BuildLayout(root)
+    build_dir = layout.build_dir
 
     try:
         configured = configuration.configure_project(context, project_root=root)
@@ -291,11 +296,7 @@ def build_project(
             f"active SDK toolchain compiler does not exist: {compiler}"
         )
 
-    project_config = (
-        root
-        / configuration.GENERATED_DIRECTORY
-        / configuration.RESOLVED_CMAKE_FILE
-    )
+    project_config = layout.resolved_cmake
     configure_command = [
         cmake,
         "-S",

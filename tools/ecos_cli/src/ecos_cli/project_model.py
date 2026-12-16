@@ -10,8 +10,18 @@ from functools import cache
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
-from . import project
+from . import project_metadata
+from . import selection
 from . import toolchain as toolchain_support
+from .build_contract import (
+    BUILD_DIRECTORY,
+    DEFAULT_BUILD_OUTPUTS,
+    GENERATED_DIRECTORY,
+    MODEL_SCHEMA_VERSION,
+    REQUIRED_BUILD_OUTPUTS,
+    SUPPORTED_BUILD_OUTPUTS,
+    BuildLayout,
+)
 from .component_graph import (
     Candidates as _ComponentCandidates,
     Component,
@@ -31,17 +41,6 @@ from .sdk_context import SdkContext
 from .selection import HardwareCatalog
 
 
-MODEL_SCHEMA_VERSION = 1
-SUPPORTED_BUILD_OUTPUTS = {
-    "elf",
-    "bin",
-    "hex",
-    "txt",
-    "map",
-    "size",
-    "compile_commands",
-}
-REQUIRED_BUILD_OUTPUTS = {"elf", "bin", "hex", "map", "size", "compile_commands"}
 HEADER_SUFFIXES = {".h", ".hh", ".hpp", ".hxx", ".inc"}
 COMPONENT_RESOURCE_NAMES = ("components", "hal", "drivers", "devices", "boards")
 GPIO_CONTROLLER_MAX = 3
@@ -550,7 +549,7 @@ class _Inputs:
             parts = directory.relative_to(self.project_root).parts
         except ValueError:
             parts = ()
-        if parts[:1] in {("build",), (".git",)} or parts[:2] == (".ecos", "generated"):
+        if parts[:1] in {BUILD_DIRECTORY.parts, (".git",)} or parts[:2] == GENERATED_DIRECTORY.parts:
             return
 
         # Discover headers afresh, but never descend into project-generated trees.
@@ -558,9 +557,9 @@ class _Inputs:
         for root, dirs, files in os.walk(directory, onerror=_handle_include_scan_error):
             parent = Path(root)
             if parent == self.project_root:
-                dirs[:] = [name for name in dirs if name not in {"build", ".git"}]
-            elif parent.name == ".ecos" and parent.parent == self.project_root:
-                dirs[:] = [name for name in dirs if name != "generated"]
+                dirs[:] = [name for name in dirs if name not in {BUILD_DIRECTORY.name, ".git"}]
+            elif parent == self.project_root / GENERATED_DIRECTORY.parent:
+                dirs[:] = [name for name in dirs if name != GENERATED_DIRECTORY.name]
             headers.extend(
                 parent / name for name in files if Path(name).suffix.lower() in HEADER_SUFFIXES
             )
@@ -613,10 +612,10 @@ def _resolve_board(
         raise ManifestValidationError(f"unsupported Board schema in {path}")
     board_id = _string(value.get("id"), "Board.id", path)
     assert board_id is not None
-    project.validate_selection("board ID", board_id)
+    selection.validate_selection("board ID", board_id)
     aliases = _string_list(value.get("aliases"), "Board.aliases", path)
     for alias in aliases:
-        project.validate_selection("board alias", alias)
+        selection.validate_selection("board alias", alias)
     if requested not in {board_id, *aliases}:
         raise ManifestValidationError(
             f"Board manifest {path} does not identify requested Board {requested!r}"
@@ -631,7 +630,7 @@ def _resolve_board(
     declared_resources = _mapping(value.get("resources"), "Board.resources", path)
     resources: dict[str, dict[str, Any]] = {}
     for resource_id, resource in declared_resources.items():
-        project.validate_selection("Board resource", resource_id)
+        selection.validate_selection("Board resource", resource_id)
         if not isinstance(resource, dict):
             raise ManifestValidationError(
                 f"Board resource {resource_id!r} must be a mapping in {path}"
@@ -668,11 +667,11 @@ def _resolve_board(
     )
     components = _string_list(build.get("components"), "Board.build.components", path)
     for component_id in components:
-        project.validate_selection("Board build component", component_id)
+        selection.validate_selection("Board build component", component_id)
     default_profile = build.get("default_profile")
     if default_profile is not None:
         default_profile = _string(default_profile, "Board.build.default_profile", path)
-        project.validate_selection("profile", default_profile)
+        selection.validate_selection("profile", default_profile)
     profiles = build.get("profiles")
     if profiles is not None and not isinstance(profiles, (dict, list)):
         raise ManifestValidationError(
@@ -684,7 +683,7 @@ def _resolve_board(
         profile_names = _string_list(profiles, "Board.build.profiles", path)
     elif isinstance(profiles, dict):
         for profile_name, profile_value in profiles.items():
-            project.validate_selection("profile", profile_name)
+            selection.validate_selection("profile", profile_name)
             if not isinstance(profile_value, dict):
                 raise ManifestValidationError(
                     f"Board.build.profiles.{profile_name} must be a mapping in {path}"
@@ -763,7 +762,7 @@ def _resolve_board(
         flash_artifact = _string(
             flash.get("artifact", "bin"), "Board.flash.artifact", path
         )
-        project.validate_selection("Board flash artifact", flash_artifact)
+        selection.validate_selection("Board flash artifact", flash_artifact)
         if "volume_label" in flash:
             _string(flash["volume_label"], "Board.flash.volume_label", path)
         chip = flash.get("chip")
@@ -889,7 +888,7 @@ def _resolve_target(
     )
     debug = _debug_configuration(value.get("debug"), "Target.debug", path)
     for capability in capabilities:
-        project.validate_selection("Target capability", capability)
+        selection.validate_selection("Target capability", capability)
     build = _mapping(value.get("build"), "Target.build", path)
     _check_keys(
         build,
@@ -1013,7 +1012,7 @@ def _resolve_target(
         )
     outputs = _string_list(build.get("outputs"), "Target.build.outputs", path)
     if not outputs:
-        outputs = ["elf", "bin", "txt", "hex", "map", "size", "compile_commands"]
+        outputs = list(DEFAULT_BUILD_OUTPUTS)
     unsupported_outputs = sorted(set(outputs).difference(SUPPORTED_BUILD_OUTPUTS))
     if unsupported_outputs:
         raise ManifestValidationError(
@@ -1122,9 +1121,9 @@ def _resolve_example(root: Path, expected_name: str, inputs: _Inputs) -> dict[st
         value.get("unsupported_boards"), "Example.unsupported_boards", path
     )
     for item in [*requires, *components]:
-        project.validate_selection("Example dependency", item)
+        selection.validate_selection("Example dependency", item)
     for item in unsupported_boards:
-        project.validate_selection("Example unsupported Board", item)
+        selection.validate_selection("Example unsupported Board", item)
     inputs.add(path)
     for item in sources:
         inputs.add(item)
@@ -1336,7 +1335,7 @@ def list_examples(
     """Return the Board catalog and compatibility for all Examples or one name."""
 
     if example_name is not None:
-        example_name = project.normalize_example_name(example_name)
+        example_name = project_metadata.normalize_example_name(example_name)
 
     examples_root = context.resource("examples").resolve()
     discovered: dict[str, Path] = {}
@@ -1345,8 +1344,8 @@ def list_examples(
         name = _string(value.get("name"), "Example.name", manifest_path)
         assert name is not None
         try:
-            project.normalize_example_name(name)
-        except project.InvalidProjectArgument as exc:
+            project_metadata.normalize_example_name(name)
+        except selection.InvalidProjectArgument as exc:
             raise ManifestValidationError(
                 f"Example.name is invalid in {manifest_path}: {exc}"
             ) from exc
@@ -1355,7 +1354,7 @@ def list_examples(
             locations = ", ".join(
                 str(path) for path in sorted((previous, manifest_path))
             )
-            raise project.ExampleAmbiguous(
+            raise project_metadata.ExampleAmbiguous(
                 f"SDK Example name is ambiguous: {name} ({locations})"
             )
         discovered[name] = manifest_path.parent.resolve()
@@ -1363,7 +1362,7 @@ def list_examples(
     # Keep global name validation, but only resolve the requested component graphs.
     if example_name is not None:
         if example_name not in discovered:
-            raise project.ExampleNotFound(f"SDK Example does not exist: {example_name}")
+            raise project_metadata.ExampleNotFound(f"SDK Example does not exist: {example_name}")
         discovered = {example_name: discovered[example_name]}
 
     catalog_inputs = _Inputs(examples_root, context.root, context.user_bsp_root)
@@ -1385,7 +1384,7 @@ def list_examples(
         board_id = _string(value.get("id"), "Board.id", manifest_path)
         assert board_id is not None
         if board_id in board_ids:
-            raise project.BoardManifestError(
+            raise selection.BoardManifestError(
                 f"Board ID is ambiguous in the SDK: {board_id}"
             )
         board_ids.add(board_id)
@@ -1679,12 +1678,12 @@ def resolve_project(
         metadata_path = root / "ecos-example.yml"
         metadata = dict(metadata_override)
     else:
-        metadata_path, current_metadata = project.load_project_metadata(root)
+        metadata_path, current_metadata = project_metadata.load_project_metadata(root)
         metadata = dict(metadata_override) if metadata_override is not None else current_metadata
     project_name = metadata.get("name")
     if not isinstance(project_name, str):
         raise ManifestValidationError("project name must be a string")
-    project.validate_project_name(project_name)
+    project_metadata.validate_project_name(project_name)
     inputs = _Inputs(root, context.root, context.user_bsp_root)
     inputs.add(metadata_path)
     sdk_manifest_path = context.root / "tools" / "sdk-manifest.json"
@@ -1792,7 +1791,7 @@ def resolve_project(
     if profile is not None:
         if not isinstance(profile, str):
             raise ManifestValidationError("project profile must be a string or null")
-        project.validate_selection("profile", profile)
+        selection.validate_selection("profile", profile)
     elif board is not None:
         profile = board["default_profile"]
     if board is not None and profile is not None:
@@ -1826,7 +1825,7 @@ def resolve_project(
         kconfig_paths.append(str((context.root / common_kconfig).resolve()))
     for path_value in kconfig_paths:
         inputs.add(Path(path_value))
-    user_config = root / ".ecos" / "project.config"
+    user_config = BuildLayout(root).user_config
     if user_config.is_file():
         inputs.add(user_config)
 

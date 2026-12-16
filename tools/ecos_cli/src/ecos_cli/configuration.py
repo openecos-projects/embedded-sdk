@@ -15,20 +15,22 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import artifacts
+from .build_contract import (
+    BOARD_RESOURCES_HEADER_FILE,
+    CONFIGURATION_FINGERPRINT_FILE,
+    GENERATED_DIRECTORY as GENERATED_DIRECTORY,
+    KCONFIG_CMAKE_FILE,
+    KCONFIG_CONFIG_FILE,
+    KCONFIG_HEADER_FILE,
+    KCONFIG_ROOT_FILE,
+    MODEL_SCHEMA_VERSION,
+    PROJECT_CONFIG_FILE,
+    RESOLVED_CMAKE_FILE,
+    RESOLVED_PROJECT_FILE,
+    BuildLayout,
+)
 from .project_model import ProjectModelError, resolve_project
 from .sdk_context import SdkContext
-
-
-GENERATED_DIRECTORY = Path(".ecos") / "generated"
-RESOLVED_PROJECT_FILE = "resolved-project.json"
-RESOLVED_CMAKE_FILE = "resolved-project.cmake"
-CONFIGURATION_FINGERPRINT_FILE = "configuration.fingerprint"
-KCONFIG_ROOT_FILE = "Kconfig"
-KCONFIG_CONFIG_FILE = ".config"
-KCONFIG_HEADER_FILE = "sdkconfig.h"
-KCONFIG_CMAKE_FILE = "sdkconfig.cmake"
-BOARD_RESOURCES_HEADER_FILE = "include/ecos/board_resources.h"
-PROJECT_CONFIG_FILE = Path(".ecos") / "project.config"
 
 
 class ConfigurationError(RuntimeError):
@@ -658,7 +660,8 @@ def configure_project(
 
     resolved = resolve_project(context, project_root=project_root)
     root = Path(resolved["project"]["root"])
-    generated_dir = root / GENERATED_DIRECTORY
+    layout = BuildLayout(root)
+    generated_dir = layout.generated_dir
     kconfig_sources = resolved["kconfig"]["sources"]
     kconfig_root = _kconfig_root(kconfig_sources)
     with tempfile.TemporaryDirectory(prefix="ecos-configure-") as temporary_name:
@@ -685,17 +688,7 @@ def configure_project(
     resolved["configuration"] = {
         "fingerprint": configuration_fingerprint,
         "values": values,
-        "generated": {
-            "directory": str(generated_dir),
-            "kconfig": str(generated_dir / KCONFIG_ROOT_FILE),
-            "config": str(generated_dir / KCONFIG_CONFIG_FILE),
-            "header": str(generated_dir / KCONFIG_HEADER_FILE),
-            "cmake": str(generated_dir / KCONFIG_CMAKE_FILE),
-            "board_resources": str(generated_dir / BOARD_RESOURCES_HEADER_FILE),
-            "resolved_cmake": str(generated_dir / RESOLVED_CMAKE_FILE),
-            "resolved_project": str(generated_dir / RESOLVED_PROJECT_FILE),
-            "fingerprint": str(generated_dir / CONFIGURATION_FINGERPRINT_FILE),
-        },
+        "generated": layout.generated_paths(),
     }
     files = {
         KCONFIG_ROOT_FILE: kconfig_root,
@@ -743,14 +736,14 @@ def menuconfig_project(
     _require_interactive_terminal()
     _launch_menuconfig(
         _kconfig_root(kconfig_sources),
-        root / PROJECT_CONFIG_FILE,
+        BuildLayout(root).user_config,
     )
     return configure_project(context, project_root=root)
 
 
 def load_resolved_project(project_root: Path) -> dict[str, Any]:
-    generated = project_root.resolve() / GENERATED_DIRECTORY
-    path = generated / RESOLVED_PROJECT_FILE
+    layout = BuildLayout(project_root.resolve())
+    path = layout.resolved_project
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except OSError as exc:
@@ -759,13 +752,21 @@ def load_resolved_project(project_root: Path) -> dict[str, Any]:
         ) from exc
     except json.JSONDecodeError as exc:
         raise ConfigurationError(f"generated project configuration is invalid: {path}") from exc
-    if not isinstance(value, dict) or value.get("schema_version") != 1:
+    return validate_generated_configuration(layout, value)
+
+
+def validate_generated_configuration(layout: BuildLayout, value: Any) -> dict[str, Any]:
+    """Check the parsed model against the fingerprint recorded on disk."""
+    path = layout.resolved_project
+    if not isinstance(value, dict) or value.get("schema_version") != MODEL_SCHEMA_VERSION:
         raise ConfigurationError(f"generated project configuration schema is invalid: {path}")
     configuration = value.get("configuration")
     expected = configuration.get("fingerprint") if isinstance(configuration, dict) else None
-    fingerprint_path = generated / CONFIGURATION_FINGERPRINT_FILE
+    fingerprint_path = layout.fingerprint_file
     try:
         recorded = fingerprint_path.read_text(encoding="ascii").strip()
+    except UnicodeDecodeError:
+        recorded = None
     except OSError as exc:
         raise ConfigurationError(
             f"generated configuration fingerprint does not exist: {fingerprint_path}; "
