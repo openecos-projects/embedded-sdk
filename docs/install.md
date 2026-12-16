@@ -72,7 +72,7 @@ ecos project migrate dev --project /path/to/project
 `release.exclude` 列出的用户 BSP、测试和开发目录；未声明的工作树文件不会进入制品。
 
 发布脚本同时生成归档对应的 SPDX 2.3 文件清单和锁定主机依赖清单
-`ecos-embedded-sdk-<version>.spdx.json`；`SHA256SUMS` 包含 tar.gz、zip 和 SBOM 的摘要。
+`ecos-embedded-sdk-<version>.spdx.json`。新版打包工具另生成 `ecos-embedded-sdk-<version>.cli.json`，其中记录 CLI 版本、schema、SDK 版本与 ZIP 摘要。`SHA256SUMS` 覆盖两种归档和随附的 JSON 文件。
 SBOM 中未完成审查的许可证标为 `NOASSERTION`，正式发布前仍需核对第三方许可证。
 
 解压发布制品后，在其根目录执行：
@@ -265,7 +265,7 @@ ecos sdk current --project /path/to/project
 
 预览中 `active_before` 和 `active_after` 表示安装前后全局选择，`archive_size` 为可用时的 ZIP 字节数。文本模式显示进度，JSON 模式只输出结构化结果。可重试的网络中断最多尝试三次，每次重新下载。摘要失败或磁盘空间不足时停止。解决问题后重跑原命令即可复用内容一致的已安装 SDK。
 
-默认使用官方 GitHub Releases 的 ZIP 和 `SHA256SUMS`，校验内容完整性，两者来自同一发布源，尚无独立签名验证。在线预览会查询发布列表。离线时从可信渠道取得 ZIP 和对应的 64 位十六进制 SHA-256，使用 `ecos sdk install 3.1.1 --archive /path/to/package.zip --sha256 HEX`，将 `HEX` 替换为真实摘要。离线预览会在临时目录中校验包。
+默认使用官方 GitHub Releases 的 ZIP 和 `SHA256SUMS`，校验内容完整性，两者来自同一发布源，尚无独立签名验证。在线预览会查询发布列表。离线时从可信渠道取得 ZIP 和对应的 64 位十六进制 SHA-256，使用 `ecos sdk install 3.1.1 --archive /path/to/package.zip --sha256 HEX`，将 `HEX` 替换为真实摘要。已有同版本安装时，在线预览会校验现有目录与安装清单是否一致。离线预览会在临时目录中校验包，并根据正式安装的文件选择规则比对已有目录。
 
 ### 升级一个工程或撤销迁移
 
@@ -285,7 +285,7 @@ ecos self update --dry-run
 ecos self update
 ```
 
-检查会下载并校验最新兼容 SDK 发布包，以读取其中独立的 CLI 版本。只升级当前运行的受管 CLI，保留 SDK 注册和工程选择。源码入口和 pip 安装不支持原地自更新。兼容边界与后续格式变更见 [v4 开发计划](v4-development-plan.md)。
+检查与预览优先下载 `SHA256SUMS` 和 `.cli.json`，核对元数据及对应 ZIP 的摘要记录。旧版发布缺少 `.cli.json` 时下载完整归档。已有元数据校验失败时停止。实际升级始终下载并校验完整 ZIP，重新检查 CLI 版本和兼容性。只升级当前运行的受管 CLI，保留 SDK 注册和工程选择。源码入口和 pip 安装不支持原地自更新。兼容边界与后续格式变更见 [v4 开发计划](v4-development-plan.md)。
 
 ## 6. Shell 与补全
 

@@ -12,6 +12,15 @@ from typing import Any, Mapping, Optional
 
 from . import sdk_manifest
 from .sdk_context import SdkContext
+from .sdk_pin import (
+    PROJECT_PIN_RELATIVE_PATH,
+    PROJECT_PIN_SCHEMA_VERSION as PROJECT_PIN_SCHEMA_VERSION,
+    SdkResolutionError,
+    check_migration,
+    find_project_pin,
+    project_pin_payload,
+    validate_project_pin as validate_project_pin,
+)
 from .sdk_registry import (
     SdkRegistrationNotFound,
     SdkRegistry,
@@ -20,71 +29,6 @@ from .sdk_registry import (
     matches_registration,
     registered_context,
 )
-
-
-PROJECT_PIN_RELATIVE_PATH = Path(".ecos") / "sdk.json"
-PROJECT_PIN_SCHEMA_VERSION = 1
-
-
-class SdkResolutionError(RuntimeError):
-    """No valid SDK can be selected from the configured sources."""
-
-
-def _read_project_pin(path: Path) -> dict[str, Any]:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise SdkResolutionError(f"cannot read project SDK pin {path}: {exc}") from exc
-    except (ValueError, RecursionError) as exc:
-        raise SdkResolutionError(f"cannot parse project SDK pin {path}: {exc}") from exc
-    return validate_project_pin(path, payload)
-
-
-def validate_project_pin(path: Path, payload: Any) -> dict[str, Any]:
-    if (
-        not isinstance(payload, dict)
-        or payload.get("schema_version") != PROJECT_PIN_SCHEMA_VERSION
-    ):
-        raise SdkResolutionError(f"unsupported project SDK pin schema: {path}")
-    required = {"registration", "sdk_id", "sdk_version"}
-    missing = sorted(required - payload.keys())
-    if missing:
-        raise SdkResolutionError(
-            f"project SDK pin {path} is missing: {', '.join(missing)}"
-        )
-    invalid = [
-        field
-        for field in sorted(required)
-        if not isinstance(payload[field], str) or not payload[field]
-    ]
-    if invalid:
-        raise SdkResolutionError(
-            f"project SDK pin {path} fields must be non-empty strings: "
-            f"{', '.join(invalid)}"
-        )
-    return payload
-
-
-def find_project_pin(start: Path) -> Optional[tuple[Path, dict[str, Any]]]:
-    current = start.expanduser().resolve()
-    if current.is_file():
-        current = current.parent
-    for directory in (current, *current.parents):
-        candidate = directory / PROJECT_PIN_RELATIVE_PATH
-        if candidate.is_file():
-            return candidate, _read_project_pin(candidate)
-    return None
-
-
-def project_pin_payload(context: SdkContext) -> dict[str, Any]:
-    if not context.registration_name:
-        raise SdkResolutionError("project pin requires a registered SDK")
-    return {
-        "schema_version": PROJECT_PIN_SCHEMA_VERSION,
-        "registration": context.registration_name,
-        "sdk_id": context.sdk_id,
-        "sdk_version": context.version,
-    }
 
 
 def write_project_pin(project: Path, context: SdkContext) -> dict[str, Any]:
@@ -98,6 +42,7 @@ def _write_pin_file(project: Path, context: SdkContext) -> dict[str, Any]:
     project_root = project.expanduser().resolve()
     if not project_root.is_dir():
         raise SdkResolutionError(f"project directory does not exist: {project_root}")
+    check_migration(project_root / PROJECT_PIN_RELATIVE_PATH)
     payload = project_pin_payload(context)
     if os.path.lexists(project_root / ".ecos" / "project.yml"):
         from .project_metadata import (

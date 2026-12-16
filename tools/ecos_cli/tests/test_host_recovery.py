@@ -118,6 +118,23 @@ class HostRecoveryTest(unittest.TestCase):
         self.assertEqual(dep.read_bytes(), b"old")
         self.assertFalse(self.pending.exists())
 
+    def test_normal_launch_between_publication_and_recovery(self):
+        installer.install_host_cli(self.old, self.host)
+        self.interrupt("published")
+        self.assertTrue(installer.plan_host_cli(self.new, self.host)["recovery_pending"])
+        # -I ignores the test runner's PYTHONDONTWRITEBYTECODE. A normal
+        # invocation must not change anything covered by the recovery digest.
+        before = self.snapshot()
+        result = subprocess.run(
+            [sys.executable, "-I", str(self.host / "bin/ecos"), "--version"],
+            cwd=self.root, timeout=30, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any((self.host / host_cli.PACKAGE).rglob("*.pyc")))
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(installer.install_host_cli(self.new, self.host)["action"], "upgrade")
+        self.assertFalse(self.pending.exists())
+
     def test_disrupted_first_install_can_be_retried(self):
         self.interrupt("published")
         plan = installer.install_host_cli(self.new, self.host)

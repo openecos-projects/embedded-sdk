@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ from ecos_cli import project, project_model  # noqa: E402
 from ecos_cli.cli import ExitCode, main  # noqa: E402
 from ecos_cli.project_migration import BACKUP_NAME  # noqa: E402
 from ecos_cli.sdk_registry import SdkRegistry  # noqa: E402
-from ecos_cli.sdk_resolver import SdkResolver  # noqa: E402
+from ecos_cli.sdk_resolver import SdkResolutionError, SdkResolver, write_project_pin  # noqa: E402
 from test_project import create_sdk  # noqa: E402
 
 
@@ -110,6 +111,97 @@ class ProjectMigrationTest(unittest.TestCase):
         self.assertTrue(self.pin.is_file())
         self.migrate("--rollback")
         self.assertEqual(before, self.snapshot())
+
+    def interrupt(self, step, *, rollback=False):
+        script = """
+import os, sys
+from pathlib import Path
+from ecos_cli import project_migration as migration
+root, step, rollback = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+assert root.parent == Path(os.environ["ECOS_SDK_REGISTRY"]).parent == Path.cwd()
+install = migration._install
+def interrupted(path, temporary):
+    global step
+    install(path, temporary)
+    step -= 1
+    if step == 0:
+        os._exit(72)
+migration._install = interrupted
+if step == 0:
+    migration._apply = lambda *args: os._exit(72)
+migration.migrate_project(None if rollback else 'new', project_root=root, rollback=bool(rollback))
+"""
+        env = os.environ.copy()
+        env["PYTHONPATH"] = os.pathsep.join([str(SOURCE_ROOT.resolve()), env.get("PYTHONPATH", "")])
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", script, str(self.root), str(step), str(int(rollback))],
+            env=env, cwd=self.root.parent, timeout=30, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 72, result.stderr)
+
+    def test_process_exit_at_each_replacement_allows_retry_and_rollback(self):
+        before = self.snapshot()
+        for step in (0, 1, 2, 3):
+            with self.subTest(step=step):
+                self.interrupt(step)
+                partial = self.snapshot()
+                self.assertTrue(self.migrate("new", "--dry-run")["changed"])
+                self.assertEqual(self.snapshot(), partial)
+                result = self.migrate("new")
+                self.assertEqual(result["previous"]["registration"], "old")
+                self.assertEqual(SdkResolver().resolve(project=self.root).registration_name, "new")
+                self.interrupt(step, rollback=True)
+                self.migrate("--rollback")
+                self.assertEqual(self.snapshot(), before)
+
+    def test_pending_migration_blocks_pin_and_uninstall_until_recovery(self):
+        from ecos_cli.project_index import project_references
+
+        self.interrupt(2)
+        partial = self.snapshot()
+        for name in ("old", "new"):
+            resolver = SdkResolver()
+            with self.assertRaisesRegex(SdkResolutionError, "unfinished SDK migration"):
+                resolver.resolve(project=self.root)
+            with self.assertRaisesRegex(SdkResolutionError, "unfinished SDK migration"):
+                write_project_pin(self.root, resolver.resolve_registered(name))
+            entry = self.registry.load()["sdks"][name]
+            self.assertIn(str(self.root), project_references(self.registry, name, entry, [])[2])
+        self.assertEqual(self.snapshot(), partial)
+        self.migrate("--rollback")
+
+    def test_journal_write_failure_preserves_original_files(self):
+        before = self.snapshot()
+        with mock.patch.object(os, "fsync", side_effect=OSError("disk full")):
+            self.migrate("new", expected=ExitCode.CONFIG)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_aborting_an_interruption_keeps_the_older_rollback(self):
+        self.migrate("new")
+        self.migrate("old")
+        before = self.snapshot()
+        self.interrupt(1)
+        partial = self.snapshot()
+        self.assertEqual(self.migrate("--rollback", "--dry-run")["sdk"]["registration"], "old")
+        self.assertEqual(self.snapshot(), partial)
+        self.migrate("--rollback")
+        self.assertEqual(self.snapshot(), before)
+        self.migrate("--rollback")
+        self.assertEqual(SdkResolver().resolve(project=self.root).registration_name, "new")
+
+    def test_recovery_rejects_foreign_edits_and_bad_journal_before_writing(self):
+        self.interrupt(1)
+        for path in (self.pin, self.metadata, self.metadata.parent / ".migration-pending.json"):
+            with self.subTest(path=path):
+                data = path.read_bytes()
+                path.write_bytes(data + b"\n")
+                partial = self.snapshot()
+                self.migrate("new", expected=ExitCode.CONFIG)
+                self.migrate("--rollback", expected=ExitCode.CONFIG)
+                self.assertEqual(self.snapshot(), partial)
+                path.write_bytes(data)
+        self.migrate("new")
+        self.migrate("--rollback")
 
     def test_failed_validation_never_publishes_a_partial_migration(self):
         board = self.sdk / "boards/StarrySkyL4/ecos-board.yml"

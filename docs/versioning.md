@@ -133,8 +133,8 @@ git push origin v3.2.0
 1. 标签去掉 `v` 后与 `sdk_version` 完全一致，且 `channel` 为 `release`。
 2. `--ref` 必须解析为标签指向的提交。
 3. `.github/workflows/release.yml` 的宿主 / SDK 矩阵、测试、归档安装与代表固件构建通过。
-4. 制品包括 `.tar.gz`、`.zip`、SPDX 2.3 `.spdx.json`、`SHA256SUMS`，并关联 Artifact
-   Attestation。已有同版本制品摘要不同时拒绝替换。
+4. 制品包括 `.tar.gz`、`.zip`、SPDX 2.3 `.spdx.json`、绑定 ZIP 摘要的 `.cli.json` 和 `SHA256SUMS`，并关联 Artifact
+   Attestation。已有同版本制品摘要不同时拒绝替换。ZIP 使用 Git 归档的 UTC 时间和 Unix 属性，文本制品使用 LF。以原有标签重打包时仅做离线对照，不能据此覆盖历史制品。
 
 正式发布后才建立维护分支，并补充其 CI 分支触发配置：
 

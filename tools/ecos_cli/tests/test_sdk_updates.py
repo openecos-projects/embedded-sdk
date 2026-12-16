@@ -224,6 +224,53 @@ class SdkUpdateTest(unittest.TestCase):
         self.assertFalse(self.registry.exists())
         self.assertFalse(self.base.exists())
 
+    def test_previews_verify_reused_release_and_incoming_offline_contents(self):
+        self.invoke("sdk", "install", "3.1.1", "--prefix", self.base)
+        self.download.reset_mock()
+        before = self.registry.read_bytes()
+        source = self.sources["3.1.1"]
+        archive = self.root / "offline.zip"
+
+        def preview(status):
+            with zipfile.ZipFile(archive, "w") as bundle:
+                for path in source.rglob("*"):
+                    bundle.write(path, path.relative_to(self.root).as_posix())
+            return self.invoke(
+                "sdk", "install", "3.1.1", "--prefix", self.base, "--dry-run",
+                "--archive", archive, "--sha256", hashlib.sha256(archive.read_bytes()).hexdigest(),
+                status=status,
+            )
+
+        self.assertEqual(preview(ExitCode.OK)["state"], "planned")
+        extra = self.base / "3.1.1/local.txt"
+        extra.write_text("local")
+        self.assertIn("different content", preview(ExitCode.CONFIG)["message"])
+        self.invoke("sdk", "install", "3.1.1", "--prefix", self.base, "--dry-run",
+                    status=ExitCode.CONFIG)
+        self.assertEqual(extra.read_text(), "local")
+        extra.unlink()
+        (source / "tools/ecos_cli/src/ecos_cli/cli.py").write_text("# changed")
+        self.assertIn("different content", preview(ExitCode.CONFIG)["message"])
+        self.assertEqual(self.registry.read_bytes(), before)
+        self.download.assert_not_called()
+
+    def test_metadata_previews_use_the_same_plan_but_install_still_checks_archive(self):
+        installer.install_host_cli(self.sources["3.0.0"], self.host)
+        managed = self.host / "lib/ecos/cli/ecos_cli/sdk_updates.py"
+        with patch.object(sdk_updates, "__file__", str(managed)), patch.object(
+            release_source, "cli_metadata", return_value=("3.1.1", "1.0")
+        ) as quick:
+            self.assertTrue(self.invoke("self", "update", "--check")["update_available"])
+            self.assertFalse(self.invoke("self", "update", "--dry-run")["changed"])
+            quick.return_value = ("3.0.0", "1.0")
+            self.assertFalse(self.invoke("self", "update", "--check")["update_available"])
+            self.download.assert_not_called()
+            self.assertTrue(self.invoke("self", "update")["changed"])
+            self.download.assert_called_once()
+            self.assertEqual(quick.call_count, 3)
+            self.assertFalse(self.invoke("self", "update", "--check")["update_available"])
+        self.assertEqual(installer.installed_cli_version(self.host), "3.1.1")
+
     def test_self_update_is_independent_and_never_downgrades(self):
         installer.install_host_cli(self.sources["3.0.0"], self.host)
         with patch.object(sdk_updates, "__file__", str(self.root / "source/src/sdk_updates.py")):

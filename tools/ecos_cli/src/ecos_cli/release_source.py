@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Callable, Optional
 from urllib.parse import quote, urlsplit
 
+from . import __schema_version__, __version__
 from .sdk_manifest import MANIFEST_RELATIVE_PATH, SDK_VERSION_PATTERN
 
 
@@ -203,11 +204,16 @@ def _release(item: Any, include_prerelease: bool) -> Optional[dict[str, Any]]:
     if len(archives) != 1 or sum(asset.get("name") == "SHA256SUMS" for asset in uploaded) != 1:
         return None
     size = archives[0].get("size")
+    metadata_name = name.removesuffix(".zip") + ".cli.json"
+    metadata_count = sum(asset.get("name") == metadata_name for asset in uploaded)
+    if metadata_count > 1:
+        raise ReleaseSourceError(f"duplicate CLI metadata for {version}")
     # Never follow arbitrary download URLs from the API response.
     return {
         "version": version, "tag": tag, "prerelease": prerelease,
         "archive_url": archive_url, "checksums_url": checksums_url,
         "archive_size": size if type(size) is int and size > 0 else None,
+        "has_cli_metadata": metadata_count == 1,
     }
 
 
@@ -233,9 +239,9 @@ def available_releases(*, include_prerelease: bool = False) -> list[dict[str, An
     return [releases[key] for key in sorted(releases, key=version_key, reverse=True)]
 
 
-def _checksum(url: str, name: str) -> str:
+def _checksum_record(data: bytes, name: str) -> str:
     try:
-        lines = _read(url, 65536).decode("ascii").splitlines()
+        lines = data.decode("ascii").splitlines()
     except UnicodeDecodeError as exc:
         raise ReleaseSourceError("invalid SDK SHA256SUMS encoding") from exc
     records = (line.partition("  ") for line in lines)
@@ -243,6 +249,37 @@ def _checksum(url: str, name: str) -> str:
     if len(values) != 1 or not _DIGEST.fullmatch(values[0]):
         raise ReleaseSourceError(f"expected one SHA256SUMS entry for {name}")
     return values[0]
+
+
+def _checksum(url: str, name: str) -> str:
+    return _checksum_record(_read(url, 65536), name)
+
+
+def cli_metadata(release: dict[str, Any]) -> Optional[tuple[str, str]]:
+    """Check a small release asset. Older releases require inspecting the ZIP."""
+    if not release.get("has_cli_metadata"):
+        return None
+    version = release["version"]
+    archive, url, sums = _assets(version)
+    name = archive.removesuffix(".zip") + ".cli.json"
+    records = _read(sums, 65536)
+    expected = _checksum_record(records, name)
+    archive_sha = _checksum_record(records, archive)
+    raw = _read(url.removesuffix(".zip") + ".cli.json", 16384)
+    if hashlib.sha256(raw).hexdigest() != expected.lower():
+        raise ReleaseSourceError("CLI metadata checksum mismatch")
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        raise ReleaseSourceError("invalid CLI release metadata") from exc
+    if (not isinstance(data, dict) or type(data.get("format")) is not int
+            or data["format"] != 1 or data.get("sdk_id") != _SDK_ID
+            or data.get("sdk_version") != version or data.get("zip_sha256") != archive_sha.lower()
+            or data.get("cli_schema") != __schema_version__
+            or not isinstance(data.get("cli_version"), str)
+            or not data["cli_version"].startswith(__version__.split(".")[0] + ".")):
+        raise ReleaseSourceError("incompatible CLI metadata or mismatched release")
+    return data["cli_version"], data["cli_schema"]
 
 
 def _member_path(member: zipfile.ZipInfo, prefix: str) -> tuple[str, ...]:

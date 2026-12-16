@@ -100,6 +100,35 @@ class ReleaseSourceTest(unittest.TestCase):
         )
         self.assertEqual(source.version_key("3.2.1+build"), source.version_key("3.2.1"))
 
+    def test_metadata_is_bound_to_zip_and_selected_release(self):
+        index = release()
+        name = f"{PREFIX}.cli.json"
+        index["assets"].append({"name": name, "browser_download_url": "https://invalid/"})
+        record = source._release(index, False)
+        data = {
+            "format": 1, "sdk_id": "ecos-embedded-sdk", "sdk_version": "3.2.1",
+            "cli_version": "3.1.3", "cli_schema": "1.0", "zip_sha256": "a" * 64,
+        }
+
+        def serve(payload, corrupt=False):
+            body = json.dumps(payload).encode()
+            sums = f"{'a' * 64}  {PREFIX}.zip\n{digest(body)}  {name}\n".encode()
+            self.open.side_effect = [response(sums), response(body + b" " if corrupt else body)]
+
+        self.assertIsNone(source.cli_metadata(source._release(release(), False)))
+        self.open.assert_not_called()
+        serve(data)
+        self.assertEqual(source.cli_metadata(record), ("3.1.3", "1.0"))
+        self.assertEqual(self.open.call_args.args[0].full_url, f"{BASE}/{name}")
+        for key, value in (("zip_sha256", "0" * 64), ("sdk_version", "3.2.2"),
+                           ("cli_schema", "1.1"), ("cli_version", "4.0.1"), ("format", True)):
+            serve({**data, key: value})
+            with self.subTest(key=key), self.assertRaises(source.ReleaseSourceError):
+                source.cli_metadata(record)
+        serve(data, corrupt=True)
+        with self.assertRaisesRegex(source.ReleaseSourceError, "checksum"):
+            source.cli_metadata(record)
+
     def test_official_download_uses_fixed_urls_and_verifies_hash(self):
         data = bundle(PREFIX + "/examples/hello/main.c")
         sums = f"{'0' * 64}  {PREFIX}.tar.gz\n{digest(data)}  {PREFIX}.zip\n".encode()

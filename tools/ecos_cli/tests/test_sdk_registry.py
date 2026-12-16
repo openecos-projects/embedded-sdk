@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -76,6 +77,66 @@ class SdkSelectionTest(unittest.TestCase):
         self.resolver = SdkResolver(self.registry, environ={})
         self.project = self.root / "project"
         self.project.mkdir()
+
+    def run_writer(self, operation):
+        script = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from ecos_cli.sdk_registry import SdkRegistry, SdkRegistryError
+registry = SdkRegistry(Path(sys.argv[2]))
+assert registry.path.parent == Path.cwd()
+if sys.argv[3] == 'crash':
+    with registry._lock():
+        os._exit(73)
+if sys.argv[3] == 'contend':
+    try:
+        with registry._lock(timeout=0.1):
+            sys.exit('unexpected lock acquisition')
+    except SdkRegistryError as exc:
+        assert 'timed out' in str(exc)
+else:
+    registry.register(Path.cwd() / 'sdk', name=sys.argv[3])
+"""
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", script, str(SOURCE_ROOT.resolve()),
+             str(self.registry.path), operation],
+            cwd=self.root, timeout=20, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 73 if operation == "crash" else 0, result.stderr)
+
+    def test_old_lock_is_held_until_owner_exits(self):
+        self.registry.register(self.sdk, name="alpha")
+        with self.registry._lock():
+            path = self.registry.lock_path
+            stale = path.stat().st_mtime - 61
+            os.utime(path, (stale, stale))
+            self.run_writer("contend")
+        self.run_writer("beta")
+        self.assertEqual(set(self.registry.load()["sdks"]), {"alpha", "beta"})
+
+    def test_concurrent_processes_do_not_lose_registrations(self):
+        names = {f"worker{i}" for i in range(4)}
+        with ThreadPoolExecutor(max_workers=len(names)) as workers:
+            list(workers.map(self.run_writer, names))
+        self.assertEqual(set(self.registry.load()["sdks"]), names)
+        self.assertFalse(self.registry.lock_path.exists())
+
+    def test_preserves_legacy_pid_lock_even_past_old_expiration(self):
+        path = self.registry.lock_path
+        marker = f"{os.getpid()}\n".encode("ascii")
+        path.write_bytes(marker)
+        stale = path.stat().st_mtime - 61
+        os.utime(path, (stale, stale))
+        with self.assertRaisesRegex(SdkRegistryError, "timed out"):
+            with self.registry._lock(timeout=0):
+                self.fail("overrode a legacy lock")
+        self.assertEqual(path.read_bytes(), marker)
+
+    def test_process_exit_releases_registry_lock_immediately(self):
+        self.run_writer("crash")
+        with self.registry._lock(timeout=0):
+            self.assertEqual(self.registry.load()["sdks"], {})
 
     def test_changed_manifest_rejected_before_activation_and_pin(self):
         self.registry.register(self.sdk, name="dev")

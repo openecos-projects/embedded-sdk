@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import tempfile
 from contextlib import contextmanager
@@ -11,7 +12,13 @@ from typing import Any, Iterator, Optional, Sequence
 
 from .sdk_context import SdkContext
 from .sdk_registry import SdkRegistry, SdkRegistryError, matches_registration
-from .sdk_resolver import PROJECT_PIN_RELATIVE_PATH, SdkResolutionError, _read_project_pin
+from .sdk_pin import (
+    PENDING_MIGRATION,
+    PROJECT_PIN_RELATIVE_PATH,
+    SdkResolutionError,
+    check_migration,
+    read_project_pin,
+)
 
 
 def _index_path(registry: SdkRegistry) -> Path:
@@ -89,6 +96,9 @@ def publish_pin(
             try:
                 yield
             except BaseException:
+                # Keep an interrupted first migration discoverable for uninstall.
+                if os.path.lexists(root / ".ecos" / PENDING_MIGRATION):
+                    raise
                 if had_index:
                     _save(index, paths)
                 else:
@@ -100,8 +110,9 @@ def publish_pin(
 
 def _selection(root: Path) -> Optional[dict[str, Any]]:
     pin = root / PROJECT_PIN_RELATIVE_PATH
+    check_migration(pin)
     if _regular_file(pin):
-        return _read_project_pin(pin)
+        return read_project_pin(pin)
     if _regular_file(pin.with_name("project.yml")):
         from .project_metadata import ProjectError, load_project_metadata
 
@@ -151,7 +162,7 @@ def project_references(
             if matches(pin):
                 pinned.add(str(root))
             if _regular_file(root / ".ecos/migration-backup.json"):
-                from .project_migration import ProjectError, rollback_reference
+                from .migration_state import ProjectError, rollback_reference
 
                 try:
                     if matches(rollback_reference(root)):

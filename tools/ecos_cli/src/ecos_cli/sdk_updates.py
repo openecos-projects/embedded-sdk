@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import tempfile
 from pathlib import Path
 from typing import Any, Optional
 
-from . import installer, release_source, sdk_manifest
+from . import installer, release_source, sdk_manifest, sdk_payload
 from .sdk_registry import SdkRegistry
 from .sdk_resolver import SdkResolver
 
@@ -59,25 +58,14 @@ def _validate_release(source: Path, version: str) -> dict[str, Any]:
 
 
 def _preview_destination(
-    registry: SdkRegistry, target: Path, version: str, activate: bool,
+    registry: SdkRegistry, target: Path, version: str, activate: bool, *, verify_files: bool,
 ) -> None:
     """Catch local conflicts before fetching a ZIP, including during online preview."""
     if target.is_symlink() or target.resolve() != target:
         raise installer.InstallerError(f"SDK destination is redirected: {target}")
     identity = {"sdk_id": SDK_ID, "sdk_version": version, "channel": "release"}
     if target.exists():
-        marker = target / installer.INSTALL_MARKER
-        if marker.is_symlink() or not marker.is_file():
-            raise installer.InstallerError(f"missing or unsafe SDK installation marker: {marker}")
-        try:
-            record = json.loads(marker.read_text(encoding="utf-8"))
-        except (ValueError, RecursionError) as exc:
-            raise installer.InstallerError(f"invalid SDK installation marker: {marker}") from exc
-        if (
-            not isinstance(record, dict) or record.get("sdk_id") != SDK_ID
-            or record.get("sdk_version") != version
-        ):
-            raise installer.InstallerError(f"SDK installation marker does not match {version}: {marker}")
+        sdk_payload.verify_existing(target, SDK_ID, version, check_files=verify_files)
     registry.preview_registration(target, identity, kind="release", activate=activate)
 
 
@@ -91,6 +79,7 @@ def _deploy(
         raise installer.InstallerError(f"SDK destination is redirected: {target}")
     registry.preview_registration(target, identity, kind="release", activate=activate)
     if dry_run:
+        sdk_payload.preview_reuse(source, target, identity)
         return {"state": "planned", "changed": False}
 
     # The installed CLI owns dependencies and launchers. Never run the downloaded installer.
@@ -166,7 +155,7 @@ def install(
     base = prefix or installer.default_install_base()
     target = installer.versioned_install_path(base, version)
     data.update(root=str(target), activate=activate)
-    _preview_destination(registry, target, version, activate)
+    _preview_destination(registry, target, version, activate, verify_files=dry_run and archive is None)
     if dry_run and archive is None:
         data["state"] = "planned"
         return data
@@ -197,25 +186,33 @@ def update_cli(
             "no managed host CLI found, use the SDK installer to bootstrap the CLI"
         )
     release = _select(None, prerelease)
-    with tempfile.TemporaryDirectory(prefix="ecos-cli-") as directory:
-        source = _fetch(release, Path(directory), progress)
-        _validate_release(source, release["version"])
-        plan = installer.plan_host_cli(source, host)
-        if not plan["installed_version"]:
-            raise installer.InstallerError("managed CLI package is missing, rerun the SDK installer")
-        newer = plan["action"] == "upgrade"
-        changed = newer and not (check or dry_run)
-        if changed:
-            installer.install_host_cli(source, host, expected_plan=plan)
-        return {
-            "root": str(host),
-            "source": "github",
-            "archive_size": release.get("archive_size"),
-            "current_version": plan["installed_version"],
-            "version": plan["incoming_version"],
-            "update_available": newer,
-            "check": check,
-            "dry_run": dry_run,
-            "changed": changed,
-            "state": "updated" if changed else ("available" if newer else "up-to-date"),
-        }
+    # Only previews may use metadata. Actual upgrades always verify the complete
+    # archive and recompute the plan under the publication lock.
+    preview = check or dry_run
+    identity = release_source.cli_metadata(release) if preview else None
+    if identity is not None:
+        required = {"major": int(identity[0].split(".")[0]), "schema_version": identity[1]}
+        plan = installer.plan_cli_identity(host, identity, required)
+    else:
+        with tempfile.TemporaryDirectory(prefix="ecos-cli-") as directory:
+            source = _fetch(release, Path(directory), progress)
+            _validate_release(source, release["version"])
+            plan = installer.plan_host_cli(source, host)
+            if not preview and plan["action"] == "upgrade":
+                installer.install_host_cli(source, host, expected_plan=plan)
+    if not plan["installed_version"]:
+        raise installer.InstallerError("managed CLI package is missing, rerun the SDK installer")
+    newer = plan["action"] == "upgrade"
+    changed = newer and not preview
+    return {
+        "root": str(host),
+        "source": "github",
+        "archive_size": release.get("archive_size"),
+        "current_version": plan["installed_version"],
+        "version": plan["incoming_version"],
+        "update_available": newer,
+        "check": check,
+        "dry_run": dry_run,
+        "changed": changed,
+        "state": "updated" if changed else ("available" if newer else "up-to-date"),
+    }

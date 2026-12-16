@@ -9,12 +9,12 @@ import stat
 import subprocess
 import sys
 import tempfile
-import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Optional
 
 from . import sdk_manifest
+from .file_lock import InvalidLock, LockBusy, exclusive_lock
 from .sdk_context import SdkContext
 
 
@@ -190,40 +190,15 @@ class SdkRegistry:
     @contextmanager
     def _lock(self, timeout: float = 5.0) -> Iterator[None]:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        deadline = time.monotonic() + timeout
-        descriptor: Optional[int] = None
-        while descriptor is None:
-            try:
-                descriptor = os.open(
-                    self.lock_path,
-                    os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-                    0o600,
-                )
-            except FileExistsError:
-                try:
-                    stale = time.time() - self.lock_path.stat().st_mtime > 60
-                except FileNotFoundError:
-                    continue
-                if stale:
-                    try:
-                        self.lock_path.unlink()
-                    except FileNotFoundError:
-                        pass
-                    continue
-                if time.monotonic() >= deadline:
-                    raise SdkRegistryError(
-                        f"timed out waiting for SDK registry lock: {self.lock_path}"
-                    )
-                time.sleep(0.05)
         try:
-            os.write(descriptor, f"{os.getpid()}\n".encode("ascii"))
-            yield
-        finally:
-            os.close(descriptor)
-            try:
-                self.lock_path.unlink()
-            except FileNotFoundError:
-                pass
+            with exclusive_lock(self.lock_path, timeout=timeout, transient=True):
+                yield
+        except LockBusy as exc:
+            raise SdkRegistryError(
+                f"timed out waiting for SDK registry lock: {self.lock_path}"
+            ) from exc
+        except InvalidLock as exc:
+            raise SdkRegistryError(str(exc)) from exc
 
     def _write(self, payload: dict[str, Any]) -> None:
         validated = validate_registry(payload, self.path)

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Iterator, Mapping, Optional, Sequence
 
 from .dependencies import PYTHON_DEPENDENCY_RELATIVE_ROOT
+from .file_lock import InvalidLock, LockBusy, exclusive_lock
 
 
 class InstallerError(RuntimeError):
@@ -114,27 +115,13 @@ def _check_node(path: Path, *, directory: bool) -> None:
 def installation_lock(host: Path) -> Iterator[None]:
     """Use one persistent inode. The OS drops its lock even on forced termination."""
     path = host / _LOCK
-    if os.path.lexists(path):
-        _check_node(path, directory=False)
-    fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
-        _check_node(path, directory=False)
-        if not os.path.samestat(os.fstat(fd), path.stat()):
-            raise InstallerError(f"host CLI lock changed: {path}")
-        try:
-            if os.name == "nt":
-                import msvcrt
-
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            raise InstallerError(f"host CLI installation already in progress: {path}") from exc
-        yield
-    finally:
-        os.close(fd)
+        with exclusive_lock(path):
+            yield
+    except LockBusy as exc:
+        raise InstallerError(f"host CLI installation already in progress: {path}") from exc
+    except InvalidLock as exc:
+        raise InstallerError(str(exc)) from exc
 
 
 def _fingerprint(path: Path) -> Optional[str]:

@@ -125,11 +125,18 @@ def load_project_metadata(project_root: Path) -> tuple[Path, dict[str, Any]]:
             f"ECOS project metadata does not exist: {metadata_path}"
         )
     try:
-        metadata = yaml.safe_load(metadata_path.read_text(encoding="utf-8"))
+        text = metadata_path.read_text(encoding="utf-8")
     except OSError as exc:
         raise ProjectMetadataError(
             f"cannot read project metadata {metadata_path}: {exc}"
         ) from exc
+    return metadata_path, parse_project_metadata(metadata_path, text)
+
+
+def parse_project_metadata(metadata_path: Path, text: str) -> dict[str, Any]:
+    """Apply the same checks to disk metadata and a pending migration snapshot."""
+    try:
+        metadata = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise ProjectMetadataError(
             f"invalid project metadata YAML {metadata_path}: {exc}"
@@ -163,7 +170,7 @@ def load_project_metadata(project_root: Path) -> tuple[Path, dict[str, Any]]:
         raise ProjectMetadataError(
             f"project metadata contains unsupported fields: {', '.join(unknown)}"
         )
-    return metadata_path, metadata
+    return metadata
 
 
 def write_metadata_atomic(path: Path, metadata: dict[str, Any]) -> None:
