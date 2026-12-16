@@ -156,7 +156,8 @@ def _download(
                         raise ReleaseSourceError("SDK ZIP size differs from release metadata")
                 return _copy(response, output, limit, length=length, progress=progress)
         except (OSError, HTTPException, ValueError) as exc:
-            if isinstance(exc, urllib.error.HTTPError):
+            # Python 3.9 leaves HTTPError's file wrapper uninitialized for fp=None.
+            if isinstance(exc, urllib.error.HTTPError) and exc.fp is not None:
                 exc.close()
             if attempt == _DOWNLOAD_ATTEMPTS or not _retryable(exc):
                 raise ReleaseNetworkError(

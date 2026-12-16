@@ -201,6 +201,18 @@ class ReleaseSourceTest(unittest.TestCase):
                     source._read(BASE, 100)
                 self.assertEqual(self.open.call_count, 1)
 
+    def test_http_error_closes_only_an_attached_stream(self):
+        missing = urllib.error.HTTPError(BASE, 503, "no response body", {}, None)
+        # Newer interpreters replace None with an empty BytesIO, unlike Python 3.9.
+        missing.fp = None
+        missing.close = mock.Mock(side_effect=AssertionError("no response stream"))
+        stream = io.BytesIO(b"unavailable")
+        actual = urllib.error.HTTPError(BASE, 503, "unavailable", {}, stream)
+        self.open.side_effect = [missing, actual, response(b"ok")]
+        self.assertEqual(source._read(BASE, 100), b"ok")
+        self.assertTrue(stream.closed)
+        missing.close.assert_not_called()
+
     def test_integrity_and_content_length_errors_do_not_retry(self):
         for header in ("-1", "invalid", "1", "3"):
             self.open.reset_mock()
