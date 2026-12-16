@@ -1,17 +1,27 @@
-#include "ecos/device/st7789.h"
 #include "ecos/driver/timer.h"
 
 #include <assert.h>
 #include <stddef.h>
 
+#ifdef TEST_ST7735
+#include "ecos/device/st7735.h"
+static ecos_st7735_t display = { ECOS_ST7735_CONFIG_DEFAULT, 1u };
+#define panel_fill ecos_st7735_fill
+#else
+#include "ecos/device/st7789.h"
+static ecos_st7789_t display = { ECOS_ST7789_CONFIG_DEFAULT, 1u };
+#define panel_fill ecos_st7789_fill
+#endif
+
 #define PACKED_COLOR 0x1234ABCDu
 
-static ecos_st7789_t display = { ECOS_ST7789_CONFIG_DEFAULT, 1u };
 static ecos_gpio_level_t dc;
 static int writing_pixels;
 static unsigned width;
 static unsigned pixel_count;
 static unsigned pixel_calls;
+static unsigned gpio_calls;
+static unsigned qspi_calls;
 static unsigned fail_call;
 static ecos_err_t data_mode_result;
 
@@ -60,6 +70,7 @@ ecos_err_t ecos_gpio_set_level(ecos_gpio_port_t port, uint8_t pin,
                                ecos_gpio_level_t level)
 {
     assert(port == display.config.dc_port && pin == display.config.dc_pin);
+    ++gpio_calls;
     dc = level;
     return writing_pixels ? data_mode_result : ECOS_OK;
 }
@@ -67,6 +78,7 @@ ecos_err_t ecos_gpio_set_level(ecos_gpio_port_t port, uint8_t pin,
 ecos_err_t ecos_qspi_write_8_cs(ecos_qspi_id_t qspi, uint8_t command,
                                 ecos_qspi_cs_t cs)
 {
+    ++qspi_calls;
     assert(qspi == display.config.qspi && cs == display.config.chip_select);
     assert(dc == ECOS_GPIO_LEVEL_LOW && !writing_pixels);
     if (command == 0x2Cu)
@@ -84,6 +96,7 @@ static void check_pixel(uint16_t pixel)
 ecos_err_t ecos_qspi_write_16_cs(ecos_qspi_id_t qspi, uint16_t data,
                                  ecos_qspi_cs_t cs)
 {
+    ++qspi_calls;
     assert(qspi == display.config.qspi && cs == display.config.chip_select);
     assert(dc == ECOS_GPIO_LEVEL_HIGH);
     if (writing_pixels) {
@@ -97,6 +110,7 @@ ecos_err_t ecos_qspi_write_16_cs(ecos_qspi_id_t qspi, uint16_t data,
 static ecos_err_t check_words(ecos_qspi_id_t qspi, ecos_qspi_cs_t cs,
                                const uint32_t *words, size_t count)
 {
+    ++qspi_calls;
     assert(qspi == display.config.qspi && cs == display.config.chip_select);
     assert(dc == ECOS_GPIO_LEVEL_HIGH && writing_pixels);
     if (++pixel_calls == fail_call)
@@ -144,33 +158,45 @@ ecos_err_t ecos_qspi_write_32x32_cs(
 static void check_fill(uint16_t columns, uint16_t rows, ecos_qspi_cs_t cs)
 {
     prepare(columns, cs);
-    assert(ecos_st7789_fill(&display, 0u, 0u, columns, rows, PACKED_COLOR) == ECOS_OK);
+    assert(panel_fill(&display, 0u, 0u, columns, rows, PACKED_COLOR) == ECOS_OK);
     assert(pixel_count == (unsigned)columns * rows);
 }
 
 int main(void)
 {
+    /* One window and one 64-pixel burst per tile in the donut example. */
+    for (unsigned tile = 0u; tile < 256u; ++tile) {
+        check_fill(8u, 8u, ECOS_QSPI_CS_0);
+        assert(pixel_calls == 1u);
+    }
+    assert(gpio_calls == 2048u && qspi_calls == 2048u);
+
+    gpio_calls = 0u;
+    check_fill(128u, 128u, ECOS_QSPI_CS_0);
+    assert(pixel_calls == 256u && gpio_calls == 8u);
+#ifndef TEST_ST7735
     check_fill(240u, 240u, ECOS_QSPI_CS_0);
     assert(pixel_calls == 900u);
+#endif
     check_fill(120u, 120u, ECOS_QSPI_CS_1);
     assert(pixel_calls == 225u);
-    for (uint16_t columns = 1u; columns <= 240u; ++columns)
+    for (uint16_t columns = 1u; columns <= display.config.width; ++columns)
         check_fill(columns, 3u, ECOS_QSPI_CS_1);
 
     /* 83 pixels exercise a 64-pixel burst and 16-, 2- and 1-pixel tails. */
     for (unsigned call = 1u; call <= 4u; ++call) {
         prepare(83u, ECOS_QSPI_CS_1);
         fail_call = call;
-        assert(ecos_st7789_fill(&display, 1u, 1u, 83u, 2u, PACKED_COLOR)
+        assert(panel_fill(&display, 1u, 1u, 83u, 2u, PACKED_COLOR)
                == ECOS_ERR_UNSUPPORTED);
         assert(pixel_calls == call);
     }
     prepare(1u, ECOS_QSPI_CS_0);
-    assert(ecos_st7789_fill(&display, 0u, 0u, 0u, 1u, PACKED_COLOR)
+    assert(panel_fill(&display, 0u, 0u, 0u, 1u, PACKED_COLOR)
            == ECOS_ERR_INVALID_ARGUMENT);
     assert(!writing_pixels && pixel_calls == 0u);
     data_mode_result = ECOS_ERR_IO;
-    assert(ecos_st7789_fill(&display, 0u, 0u, 1u, 1u, PACKED_COLOR) == ECOS_ERR_IO);
+    assert(panel_fill(&display, 0u, 0u, 1u, 1u, PACKED_COLOR) == ECOS_ERR_IO);
     assert(pixel_calls == 0u);
     return 0;
 }

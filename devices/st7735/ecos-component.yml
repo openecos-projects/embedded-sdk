@@ -6,6 +6,7 @@ sources:
   - src/ecos_st7735.c
 include_dirs:
   - include
+  - ../common/include
 dependencies:
   - core-runtime
   - driver-gpio

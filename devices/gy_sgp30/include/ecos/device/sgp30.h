@@ -38,7 +38,8 @@ typedef struct {
 
 /* The I2C controller must be initialized by the caller. init probes the
  * device and starts the IAQ measurement (SGP30 returns default values for
- * the first 15 s of operation). */
+ * the first 15 s of operation). A failed probe or start command leaves
+ * the sensor uninitialized, including when reinitializing a ready sensor. */
 ecos_err_t ecos_sgp30_init(ecos_sgp30_t *sensor,
                            const ecos_sgp30_config_t *config);
 ecos_err_t ecos_sgp30_deinit(ecos_sgp30_t *sensor);

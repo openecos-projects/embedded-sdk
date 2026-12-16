@@ -16,8 +16,8 @@
 
 static ecos_err_t at24c64_check_range(uint16_t memory_address, size_t size)
 {
-    if ((uint32_t)memory_address + (uint32_t)size >
-        ECOS_AT24C64_CAPACITY_BYTES)
+    if (memory_address >= ECOS_AT24C64_CAPACITY_BYTES ||
+        size > ECOS_AT24C64_CAPACITY_BYTES - memory_address)
         return ECOS_ERR_INVALID_ARGUMENT;
     return ECOS_OK;
 }

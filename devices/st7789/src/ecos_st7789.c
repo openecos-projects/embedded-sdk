@@ -1,5 +1,6 @@
 #include "ecos/device/st7789.h"
 
+#include "ecos/device/internal/st77xx.h"
 #include "ecos/driver/timer.h"
 
 #include <stddef.h>
@@ -213,51 +214,12 @@ ecos_err_t ecos_st7789_fill(ecos_st7789_t *display,
                             uint32_t color)
 {
     const ecos_st7789_config_t *config;
-    uint32_t pending = 0u;
 
     ST7789_TRY(ecos_st7789_set_window(display, x, y, width, height));
     config = &display->config;
     ST7789_TRY(ecos_gpio_set_level(
         config->dc_port, config->dc_pin, ECOS_GPIO_LEVEL_HIGH
     ));
-
-    /* Accumulate a row at a time to avoid __mulsi3 on freestanding rv32e.
-     * Even-width rows can share a burst. Odd widths restart with the high half. */
-    for (uint32_t row = 0u; row < height; ++row) {
-        pending += width;
-        while (pending >= 64u) {
-            ST7789_TRY(ecos_qspi_write_32x32_cs(
-                config->qspi,
-                color, color, color, color, color, color, color, color,
-                color, color, color, color, color, color, color, color,
-                color, color, color, color, color, color, color, color,
-                color, color, color, color, color, color, color, color,
-                config->chip_select
-            ));
-            pending -= 64u;
-        }
-        if ((width & 1u) == 0u && row + 1u < height)
-            continue;
-
-        while (pending >= 16u) {
-            ST7789_TRY(ecos_qspi_write_32x8_cs(
-                config->qspi, color, color, color, color,
-                color, color, color, color, config->chip_select
-            ));
-            pending -= 16u;
-        }
-        while (pending >= 2u) {
-            ST7789_TRY(ecos_qspi_write_32_cs(
-                config->qspi, color, config->chip_select
-            ));
-            pending -= 2u;
-        }
-        if (pending != 0u) {
-            ST7789_TRY(ecos_qspi_write_16_cs(
-                config->qspi, (uint16_t)(color >> 16), config->chip_select
-            ));
-            pending = 0u;
-        }
-    }
-    return ECOS_OK;
+    return st77xx_fill_rgb565(config->qspi, config->chip_select,
+                              width, height, color);
 }
