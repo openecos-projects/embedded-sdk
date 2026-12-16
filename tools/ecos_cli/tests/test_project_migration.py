@@ -103,6 +103,52 @@ class ProjectMigrationTest(unittest.TestCase):
         self.migrate("--rollback", expected=ExitCode.CONFIG)
         self.assertEqual(self.registry.path.read_bytes(), registry)
 
+    def write_cmake_cache(self, *, project_entry=False):
+        context = SdkResolver().resolve(project=self.root)
+        target = context.resource("components") / "soc/ysyx-2512"
+        source = self.root if project_entry else target
+        config = self.root / ".ecos/generated/resolved-project.cmake"
+        cache = self.root / "build/CMakeCache.txt"
+        cache.parent.mkdir(exist_ok=True)
+        cache.write_text(
+            f"ECOS_TARGET_DIR:UNINITIALIZED={target.as_posix()}\n"
+            f"ECOS_PROJECT_CONFIG:UNINITIALIZED={config.as_posix()}\n"
+            f"CMAKE_CACHEFILE_DIR:INTERNAL={cache.parent.as_posix()}\n"
+            f"CMAKE_HOME_DIRECTORY:INTERNAL={source.as_posix()}\n",
+            encoding="utf-8",
+        )
+        return cache
+
+    def test_target_build_requires_clean_before_migration_and_rollback(self):
+        for current, action in (("old", "new"), ("new", "--rollback")):
+            cache = self.write_cmake_cache()
+            before = self.snapshot()
+            self.assertFalse(self.migrate(current)["changed"])
+            for options in (("--dry-run",), ()):
+                with self.subTest(action=action, options=options):
+                    failure = self.migrate(action, *options, expected=ExitCode.CONFIG)
+                    self.assertIn("ecos clean", failure["message"])
+                    self.assertEqual(self.snapshot(), before)
+            cache.unlink()
+            cache.parent.rmdir()
+            self.assertTrue(self.migrate(action)["changed"])
+
+    def test_unrelated_build_cache_does_not_block_metadata_recovery(self):
+        cache = self.write_cmake_cache()
+        cache.write_bytes(b"foreign cache\xff")
+        before = self.snapshot()
+        self.migrate("new")
+        self.migrate("--rollback")
+        self.assertEqual(self.snapshot(), before)
+
+    def test_project_root_build_allows_migration_and_rollback(self):
+        (self.root / "CMakeLists.txt").write_text("project(test C)\n", encoding="utf-8")
+        self.write_cmake_cache(project_entry=True)
+        before = self.snapshot()
+        self.assertTrue(self.migrate("new")["changed"])
+        self.assertTrue(self.migrate("--rollback")["changed"])
+        self.assertEqual(self.snapshot(), before)
+
     def test_rollback_removes_pin_absent_before_migration(self):
         self.pin.unlink()
         self.metadata.write_bytes(self.metadata.read_bytes().replace(b'"old"', b"null"))

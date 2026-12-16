@@ -244,6 +244,8 @@ ecos project migrate --rollback [--project PATH] [--dry-run] [--format text|json
 
 迁移前按目标注册项重新解析工程，包括 Board、Target、组件和清单依赖。仅支持相同 SDK ID 的 3.x 工程和目标。预览不写文件，`data.previous` 和 `data.sdk` 给出变更前后的选择。`data.changed` 表示文件内容是否需要变化。
 
+若构建时使用了 SDK 内的 Target CMake 入口，旧的 `build/` 会绑定该 SDK 路径。迁移或回退的预演和执行都会在改写元数据前提示先清理。保留当前 SDK，先用 `ecos clean --project PATH --dry-run` 核对路径，确认后去掉 `--dry-run`，再重试。需要保留产物或无法确认目录归属时，可先把 `build/` 移到其他位置。使用工程根目录 CMake 入口的工程通常无需此步骤。
+
 应用时更新 `.ecos/project.yml` 和 `.ecos/sdk.json`，保存最近一次有变化的原始内容到 `.ecos/migration-backup.json`。不修改源文件、构建产物或全局 active。YAML 重新序列化可能改变注释和排版。替换首个文件前会写入 `.ecos/.migration-pending.json`。若进程中断，先用原命令加 `--dry-run` 检查计划，再重跑原迁移或用 `ecos project migrate --rollback` 撤销未提交的迁移。回退本身中断时，重跑回退即可。只有文件仍符合记录的前态或后态才允许恢复。出现意外修改时先备份并核对，不要删除日志。恢复前自动选择或覆盖 pin 及相关 SDK 卸载会受到限制。旧版在日志生成前就中断的迁移无法自动还原。
 
 `--rollback` 恢复上一步元数据并消耗备份，迁移后文件被编辑则拒绝覆盖。回退不会自动安装或重新注册旧 SDK。请保留旧版本，操作后执行 `ecos validate` 并重新配置、构建。

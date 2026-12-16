@@ -20,6 +20,39 @@ class BuildPlan:
     clean_first: bool
 
 
+def cmake_paths(layout: BuildLayout) -> dict[str, Path]:
+    """Read project and Target locations, rejecting ambiguous cache entries."""
+    root = layout.root
+    build_dir = layout.build_dir
+    config = layout.resolved_cmake
+    cache_file = layout.cmake_cache
+    project_paths = {
+        "CMAKE_HOME_DIRECTORY": Path(),
+        "CMAKE_CACHEFILE_DIR": build_dir.relative_to(root),
+        "ECOS_PROJECT_CONFIG": config.relative_to(root),
+    }
+    paths: dict[str, Path] = {}
+    for line in cache_file.read_text(encoding="utf-8").splitlines():
+        key, _, entry = line.partition(":")
+        if key not in project_paths and key != "ECOS_TARGET_DIR":
+            continue
+        _, _, value = entry.partition("=")
+        path = Path(value)
+        if key in paths or not path.is_absolute() or ".." in path.parts:
+            return {}
+        # CMake may record the project through an alias such as macOS /var.
+        # Resolve only that prefix. Paths below it must still match exactly.
+        if key in project_paths:
+            suffix = project_paths[key]
+            prefix = path
+            for _ in suffix.parts:
+                prefix = prefix.parent
+            if prefix / suffix == path and prefix.resolve() == root:
+                path = root / suffix
+        paths[key] = path
+    return paths
+
+
 def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 

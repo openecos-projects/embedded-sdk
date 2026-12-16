@@ -275,6 +275,8 @@ ecos project migrate 3.1.1 --project /path/to/project
 ecos validate --project /path/to/project
 ```
 
+如果工程使用 SDK 内的 CMake 入口，切换和回退前可能需要清理旧构建目录。遇到提示时，先在当前 SDK 下运行 `ecos clean --project /path/to/project --dry-run` 核对路径，再去掉 `--dry-run` 执行，或另存整个 `build/` 目录后重试。
+
 迁移只更新工程 SDK 元数据和 pin。保留旧版 SDK 和注册项以便恢复。需要撤销时执行 `ecos project migrate --rollback --project /path/to/project`。迁移或回退后重新配置及构建。备份与保护条件见[命令参考](cli.md#6-工程命令组设计)。
 
 ### 单独更新受管 CLI

@@ -11,7 +11,8 @@ from typing import Any, Optional
 
 import yaml
 
-from . import project_model
+from . import build_state, project_model
+from .build_contract import BuildLayout
 from .file_lock import InvalidLock, LockBusy, exclusive_lock
 from .migration_state import (
     BACKUP_NAME,
@@ -158,6 +159,33 @@ def _commit(before: _Snapshot, after: _Snapshot, pending: Optional[str]) -> None
         raise MigrationError(f"cannot lock project for SDK migration: {exc}") from exc
 
 
+def _check_build_source(root: Path, destination: Optional[Path]) -> None:
+    """CMake cannot reuse a build tree across different SDK source directories."""
+    layout = BuildLayout(root)
+    cache = layout.cmake_cache
+    try:
+        if not cache.is_file() or cache.resolve() != cache:
+            return
+        paths = build_state.cmake_paths(layout)
+    except (OSError, ValueError, RuntimeError):
+        # Unrelated output must not prevent restoring metadata. Migration never
+        # deletes build files; clean performs its own strict ownership checks.
+        return
+    source = paths.get("CMAKE_HOME_DIRECTORY")
+    target = paths.get("ECOS_TARGET_DIR")
+    if (
+        source is not None and source != root and source != destination
+        and target is not None and source.is_relative_to(target)
+        and paths.get("ECOS_PROJECT_CONFIG") == layout.resolved_cmake
+        and paths.get("CMAKE_CACHEFILE_DIR") == layout.build_dir
+    ):
+        raise MigrationError(
+            f"build directory uses an SDK CMake source: {source}. "
+            f'Run \'ecos clean --project "{root}" --dry-run\' with the current SDK, '
+            "then clean without --dry-run or move the build directory aside before retrying."
+        )
+
+
 def migrate_project(
     selector: Optional[str] = None,
     *,
@@ -186,6 +214,7 @@ def migrate_project(
 
     resolver = SdkResolver()
     context = None
+    destination = None
     if rollback and interrupted is not None and interrupted[backup_path] is not None:
         # Cancel only the interrupted forward move. The user's previous
         # committed rollback must remain available, even after several retries.
@@ -220,7 +249,10 @@ def migrate_project(
             "registration": context.registration_name,
         }
         candidate = {**metadata, "sdk": sdk}
-        project_model.resolve_project(context, project_root=root, metadata_override=candidate)
+        resolved = project_model.resolve_project(
+            context, project_root=root, metadata_override=candidate
+        )
+        destination = Path(resolved["build"]["cmake"]).parent
         new_project = project if previous == sdk else serialize_project_metadata(candidate)
         payload = project_pin_payload(context)
         # Validate a local pin's format without requiring its old registration.
@@ -234,6 +266,9 @@ def migrate_project(
 
     after = {project_path: new_project, pin_path: new_pin, backup_path: new_backup}
     changed = pending is not None or after != before
+    # Recovery must remain possible even if the old SDK is no longer installed.
+    if pending is None and changed and previous != sdk:
+        _check_build_source(root, destination)
     if not dry_run:
         with publish_pin(root, context, registry_path=resolver.registry.path):
             if changed:
