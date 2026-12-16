@@ -16,19 +16,26 @@ import yaml
 from .sdk_context import SdkContext
 from .sdk_resolver import SdkResolutionError, write_project_pin
 
+# Keep the existing Python selection API and exception classes available here.
+from .selection import (
+    SELECTION_PATTERN as SELECTION_PATTERN,
+    BoardIndex as BoardIndex,
+    BoardManifestError as BoardManifestError,
+    BoardNotFound as BoardNotFound,
+    HardwareCatalog,
+    InvalidProjectArgument,
+    ProjectError,
+    TargetNotFound as TargetNotFound,
+    board_index as board_index,
+    resolve_board as resolve_board,
+    resolve_target as resolve_target,
+    validate_selection,
+)
+
 
 PROJECT_SCHEMA_VERSION = 2
 EXAMPLE_SEGMENT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 PROJECT_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-SELECTION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-
-
-class ProjectError(RuntimeError):
-    """Base error for project creation."""
-
-
-class InvalidProjectArgument(ProjectError):
-    """A project creation argument is invalid."""
 
 
 class ExampleNotFound(ProjectError):
@@ -55,18 +62,6 @@ class ProjectMetadataError(ProjectError):
     """The project metadata cannot be read or updated."""
 
 
-class BoardNotFound(ProjectError):
-    """The requested Board is not available in the SDK."""
-
-
-class BoardManifestError(ProjectError):
-    """A Board manifest cannot provide a valid Target."""
-
-
-class TargetNotFound(ProjectError):
-    """The requested Target/SoC is not available in the SDK."""
-
-
 def normalize_example_name(value: str) -> str:
     if not value or "/" in value or "\\" in value:
         raise InvalidProjectArgument(
@@ -86,109 +81,6 @@ def validate_project_name(value: str) -> str:
             "letters, digits, '.', '_', or '-'"
         )
     return value
-
-
-def validate_selection(name: str, value: Optional[str]) -> Optional[str]:
-    if value is None:
-        return None
-    if not SELECTION_PATTERN.fullmatch(value) or value in {".", ".."}:
-        raise InvalidProjectArgument(
-            f"{name} must contain only ASCII letters, digits, '.', '_', or '-'"
-        )
-    return value
-
-
-def resolve_target(context: SdkContext, target: str) -> str:
-    target_id = validate_selection("target ID", target)
-    assert target_id is not None
-    target_path = context.resource("components") / "soc" / target_id
-    if not target_path.is_dir():
-        raise TargetNotFound(
-            f"SDK Target does not exist: {target_id} "
-            f"(expected {target_path})"
-        )
-    manifest_path = target_path / "ecos-soc.yml"
-    try:
-        manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise TargetNotFound(
-            f"SDK Target manifest does not exist or cannot be read: {manifest_path}"
-        ) from exc
-    except yaml.YAMLError as exc:
-        raise TargetNotFound(
-            f"SDK Target manifest is invalid YAML: {manifest_path}: {exc}"
-        ) from exc
-    if (
-        not isinstance(manifest, dict)
-        or manifest.get("schema") != 1
-        or manifest.get("id") != target_id
-    ):
-        raise TargetNotFound(
-            f"SDK Target manifest schema or ID is invalid: {manifest_path}"
-        )
-    return target_id
-
-
-def _read_board_identity(path: Path) -> tuple[str, tuple[str, ...], str]:
-    try:
-        manifest = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise BoardManifestError(f"cannot read Board manifest {path}: {exc}") from exc
-    except yaml.YAMLError as exc:
-        raise BoardManifestError(f"invalid Board manifest YAML {path}: {exc}") from exc
-    if not isinstance(manifest, dict):
-        raise BoardManifestError(f"Board manifest must be a mapping: {path}")
-    board_id = manifest.get("id")
-    target = manifest.get("target")
-    aliases = manifest.get("aliases", [])
-    if not isinstance(board_id, str) or not board_id:
-        raise BoardManifestError(f"Board manifest has no top-level id: {path}")
-    if target is not None and not isinstance(target, str):
-        raise BoardManifestError(f"Board target must be a string: {path}")
-    if not isinstance(aliases, list) or not all(
-        isinstance(alias, str) for alias in aliases
-    ):
-        raise BoardManifestError(f"Board aliases must be a string list: {path}")
-    validate_selection("board ID", board_id)
-    if target:
-        validate_selection("target ID", target)
-    for alias in aliases:
-        validate_selection("board alias", alias)
-    return board_id, tuple(aliases), target or ""
-
-
-BoardIndex = dict[str, list[tuple[str, str]]]
-
-
-def board_index(paths: tuple[Path, ...]) -> BoardIndex:
-    index: BoardIndex = {}
-    for path in paths:
-        board_id, aliases, target = _read_board_identity(path)
-        for key in dict.fromkeys((board_id, *aliases)):
-            index.setdefault(key, []).append((board_id, target))
-    return index
-
-
-def resolve_board(
-    context: SdkContext, board: str, *, index: Optional[BoardIndex] = None
-) -> tuple[str, str]:
-    requested = validate_selection("board ID", board)
-    assert requested is not None
-    if index is None:
-        index = board_index(context.board_manifests())
-    matches = index.get(requested, [])
-    if not matches:
-        raise BoardNotFound(f"SDK Board does not exist: {requested}")
-    if len(matches) > 1:
-        raise BoardManifestError(
-            f"Board ID or alias is ambiguous in the SDK: {requested}"
-        )
-    board_id, target = matches[0]
-    if not target:
-        raise BoardManifestError(
-            f"Board {board_id!r} has no top-level target mapping"
-        )
-    return board_id, resolve_target(context, target)
 
 
 def resolve_example(context: SdkContext, example_name: str) -> Path:
@@ -361,13 +253,15 @@ def _validate_update(
     project_root: Optional[Path],
     metadata: dict[str, Any],
     validator: Optional[Callable[[dict[str, Any]], None]],
+    catalog: Optional[HardwareCatalog] = None,
 ) -> None:
     from . import project_model
 
     if validator is not None:
         validator(metadata)
+        catalog = None  # The callback can change the selected hardware manifests.
     project_model.resolve_project(
-        context, project_root=project_root, metadata_override=metadata
+        context, project_root=project_root, metadata_override=metadata, catalog=catalog
     )
 
 
@@ -379,14 +273,15 @@ def set_board(
     validator: Optional[Callable[[dict[str, Any]], None]] = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    board_id, target = resolve_board(context, board)
+    catalog = HardwareCatalog(context)
+    board_id, target = catalog.resolve_board(board)
     metadata_path, metadata = load_project_metadata(project_root or Path.cwd())
     previous = {"board": metadata["board"], "target": metadata["target"]}
     old_schema = metadata["schema"]
     metadata["schema"] = PROJECT_SCHEMA_VERSION
     metadata["board"] = board_id
     metadata["target"] = target
-    _validate_update(context, project_root, metadata, validator)
+    _validate_update(context, project_root, metadata, validator, catalog)
     changed = previous != {"board": board_id, "target": target}
     if (changed or old_schema != PROJECT_SCHEMA_VERSION) and not dry_run:
         _write_metadata_atomic(metadata_path, metadata)
@@ -409,14 +304,15 @@ def set_target(
     validator: Optional[Callable[[dict[str, Any]], None]] = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    target_id = resolve_target(context, target)
+    catalog = HardwareCatalog(context)
+    target_id = catalog.resolve_target(target)
     metadata_path, metadata = load_project_metadata(project_root or Path.cwd())
     previous = {"board": metadata["board"], "target": metadata["target"]}
     old_schema = metadata["schema"]
     metadata["schema"] = PROJECT_SCHEMA_VERSION
     metadata["board"] = None
     metadata["target"] = target_id
-    _validate_update(context, project_root, metadata, validator)
+    _validate_update(context, project_root, metadata, validator, catalog)
     changed = previous != {"board": None, "target": target_id}
     if (changed or old_schema != PROJECT_SCHEMA_VERSION) and not dry_run:
         _write_metadata_atomic(metadata_path, metadata)
@@ -505,12 +401,13 @@ def create_project(
     )
     if board is not None and target is not None:
         raise InvalidProjectArgument("--board and --target are mutually exclusive")
+    catalog = HardwareCatalog(context)
     selected_board: Optional[str] = None
     selected_target: Optional[str] = None
     if board is not None:
-        selected_board, selected_target = resolve_board(context, board)
+        selected_board, selected_target = catalog.resolve_board(board)
     elif target is not None:
-        selected_target = resolve_target(context, target)
+        selected_target = catalog.resolve_target(target)
     selected_profile = validate_selection("profile", profile)
     project_parent = (parent or Path.cwd()).expanduser().resolve()
     if not project_parent.is_dir():
@@ -556,6 +453,7 @@ def create_project(
             project_model.resolve_project(
                 context, example_source=source, metadata_override=metadata,
                 get_candidates=get_candidates,
+                catalog=catalog if plan_validator is None else None,
             )
         return data
 
@@ -582,8 +480,11 @@ def create_project(
         if validator is not None:
             validator(temporary)
         if selected_target is not None:
+            # A staged project can add a board under a discovery root.
+            reuse_catalog = validator is None and not (temporary / "ecos-board.yml").exists()
             project_model.resolve_project(
-                context, project_root=temporary, get_candidates=get_candidates
+                context, project_root=temporary, get_candidates=get_candidates,
+                catalog=catalog if reuse_catalog else None,
             )
 
         if destination_exists:

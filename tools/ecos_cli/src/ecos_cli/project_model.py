@@ -6,16 +6,29 @@ import hashlib
 import json
 import os
 import re
-from functools import cache, cached_property
+from functools import cache
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
-import yaml
-
 from . import project
-from . import schema_contract
 from . import toolchain as toolchain_support
+from .component_graph import (
+    Candidates as _ComponentCandidates,
+    Component,
+    ComponentResolutionError,
+    iter_components,
+)
+from .manifests import (
+    ManifestValidationError,
+    ProjectModelError,
+    check_keys as _check_keys,
+    read_manifest as _read_manifest,
+    string as _string,
+    string_list as _string_list,
+    validate_schema_for as _validate_schema,
+)
 from .sdk_context import SdkContext
+from .selection import HardwareCatalog
 
 
 MODEL_SCHEMA_VERSION = 1
@@ -31,85 +44,16 @@ SUPPORTED_BUILD_OUTPUTS = {
 REQUIRED_BUILD_OUTPUTS = {"elf", "bin", "hex", "map", "size", "compile_commands"}
 HEADER_SUFFIXES = {".h", ".hh", ".hpp", ".hxx", ".inc"}
 COMPONENT_RESOURCE_NAMES = ("components", "hal", "drivers", "devices", "boards")
-CMAKE_TARGET_PATTERN = re.compile(r"^ecos(?:::[a-z][a-z0-9_]*){2,}$")
 GPIO_CONTROLLER_MAX = 3
 GPIO_PIN_MAX = 255
-
-
-class ProjectModelError(RuntimeError):
-    """Base error for project model resolution."""
-
-
-class ManifestValidationError(ProjectModelError):
-    """A project resource manifest is malformed or unsafe."""
 
 
 class CapabilityMismatchError(ProjectModelError):
     """The selected hardware cannot satisfy an application requirement."""
 
 
-class ComponentResolutionError(ProjectModelError):
-    """A component dependency cannot be resolved."""
-
-
 class ToolchainResolutionError(ProjectModelError):
     """The Target toolchain declaration conflicts with the selected SDK."""
-
-
-def _read_manifest(
-    path: Path, kind: str, *, validate_schema: bool = True
-) -> dict[str, Any]:
-    try:
-        value = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise ManifestValidationError(f"cannot read {kind} manifest {path}: {exc}") from exc
-    except yaml.YAMLError as exc:
-        raise ManifestValidationError(f"invalid {kind} manifest YAML {path}: {exc}") from exc
-    if not isinstance(value, dict):
-        raise ManifestValidationError(f"{kind} manifest must be a mapping: {path}")
-    if validate_schema:
-        _validate_schema(path, kind, value)
-    return value
-
-
-def _validate_schema(path: Path, kind: str, value: dict[str, Any]) -> None:
-    try:
-        schema_contract.validate_manifest(kind.lower(), value, path)
-    except schema_contract.SchemaValidationError as exc:
-        raise ManifestValidationError(str(exc)) from exc
-
-
-def _check_keys(
-    value: dict[str, Any], allowed: set[str], *, kind: str, path: Path
-) -> None:
-    unknown = sorted(set(value).difference(allowed))
-    if unknown:
-        raise ManifestValidationError(
-            f"{kind} manifest contains unsupported fields at {path}: "
-            + ", ".join(unknown)
-        )
-
-
-def _string(value: Any, field: str, path: Path, *, optional: bool = False) -> Optional[str]:
-    if value is None and optional:
-        return None
-    if not isinstance(value, str) or not value:
-        raise ManifestValidationError(
-            f"{field} must be a non-empty string in {path}"
-        )
-    return value
-
-
-def _string_list(value: Any, field: str, path: Path) -> list[str]:
-    if value is None:
-        return []
-    if not isinstance(value, list) or not all(
-        isinstance(item, str) and item for item in value
-    ):
-        raise ManifestValidationError(f"{field} must be a string list in {path}")
-    if len(value) != len(set(value)):
-        raise ManifestValidationError(f"{field} contains duplicate values in {path}")
-    return list(value)
 
 
 def _mapping(value: Any, field: str, path: Path) -> dict[str, Any]:
@@ -638,55 +582,11 @@ class _Inputs:
         return hashlib.sha256(encoded).hexdigest()
 
 
-class _BoardCatalog:
-    """Read each board once per command for model validation and alias lookup."""
-
-    def __init__(self, context: SdkContext) -> None:
-        self.paths = context.board_manifests()
-        self._values: dict[Path, dict[str, Any]] = {}
-
-    def read(self, path: Path) -> dict[str, Any]:
-        if path not in self._values:
-            value = _read_manifest(path, "Board", validate_schema=False)
-            if value.get("schema") == 2:
-                _validate_schema(path, "Board", value)
-            self._values[path] = value
-        return self._values[path]
-
-    @cached_property
-    def identities(self) -> project.BoardIndex:
-        # Identity checks also cover legacy boards and precede full model validation.
-        return project.board_index(self.paths)
-
-    @cached_property
-    def _by_name(self) -> dict[str, list[Path]]:
-        index: dict[str, list[Path]] = {}
-        for path in self.paths:
-            value = self.read(path)
-            aliases = value.get("aliases", [])
-            names = [value.get("id")]
-            if isinstance(aliases, list):
-                names.extend(aliases)
-            for name in {item for item in names if isinstance(item, str)}:
-                index.setdefault(name, []).append(path)
-        return index
-
-    def find(self, board_id: str) -> Path:
-        matches = self._by_name.get(board_id, [])
-        if not matches:
-            raise project.BoardNotFound(f"SDK Board does not exist: {board_id}")
-        if len(matches) > 1:
-            raise project.BoardManifestError(
-                f"Board ID or alias is ambiguous in the SDK: {board_id}"
-            )
-        return matches[0].resolve()
-
-
 def _resolve_board(
-    catalog: _BoardCatalog, requested: str, expected_target: str, inputs: _Inputs
+    catalog: HardwareCatalog, requested: str, expected_target: str, inputs: _Inputs
 ) -> dict[str, Any]:
     path = catalog.find(requested)
-    value = catalog.read(path)
+    value = catalog.read_board(path)
     if value.get("schema") != 2:
         _validate_schema(path, "Board", value)
     _check_keys(
@@ -945,12 +845,10 @@ def _resolve_board(
 
 
 def _resolve_target(
-    context: SdkContext, target_id: str, inputs: _Inputs
+    catalog: HardwareCatalog, target_id: str, inputs: _Inputs
 ) -> dict[str, Any]:
-    project.resolve_target(context, target_id)
-    root = (context.resource("components") / "soc" / target_id).resolve()
-    path = root / "ecos-soc.yml"
-    value = _read_manifest(path, "Target")
+    path, value = catalog.read_target(target_id)
+    root = path.parent
     _check_keys(
         value,
         {
@@ -1309,9 +1207,6 @@ def _resolve_toolchain_requirement(
     }
 
 
-_ComponentCandidates = dict[str, list[tuple[Path, dict[str, Any]]]]
-
-
 def _component_roots(context: SdkContext) -> Iterable[Path]:
     for name in COMPONENT_RESOURCE_NAMES:
         if name not in context.manifest["layout"]:
@@ -1343,6 +1238,51 @@ def component_discovery(context: SdkContext) -> Callable[[], _ComponentCandidate
     return get_candidates
 
 
+def _resolve_component_inputs(
+    context: SdkContext, component: Component, inputs: _Inputs
+) -> dict[str, Any]:
+    """Validate and fingerprint this component's files for the current graph."""
+    path, value = component.path, component.manifest
+    root = path.parent
+    resolved_boundary = (
+        inputs.user_bsp_root
+        if path.is_relative_to(context.user_bsp_root)
+        else inputs.sdk_root
+    )
+    sources = _path_list(
+        root,
+        value.get("sources"),
+        "Component.sources",
+        path,
+        resolved_boundary=resolved_boundary,
+    )
+    include_dirs = _path_list(
+        root,
+        value.get("include_dirs"),
+        "Component.include_dirs",
+        path,
+        resolved_boundary=resolved_boundary,
+        directories=True,
+    )
+    inputs.add(path)
+    for source in sources:
+        inputs.add(source)
+    for include_dir in include_dirs:
+        inputs.add_include_directory(include_dir)
+    return {
+        "id": component.id,
+        "name": component.name,
+        "cmake_target": component.cmake_target,
+        "manifest": str(path),
+        "sources": [str(item) for item in sources],
+        "include_dirs": [str(item) for item in include_dirs],
+        "defines": _string_list(value.get("defines"), "Component.defines", path),
+        "dependencies": component.dependencies,
+        "private_dependencies": component.private_dependencies,
+        "requires": component.requires,
+    }
+
+
 def _resolve_components(
     context: SdkContext,
     requested: Iterable[str],
@@ -1354,122 +1294,10 @@ def _resolve_components(
     if not requested_list:
         return []
     candidates = get_candidates() if get_candidates is not None else _component_candidates(context)
-    resolved: dict[str, dict[str, Any]] = {}
-    cmake_targets: dict[str, str] = {}
-    visiting: list[str] = []
-    sdk_root = inputs.sdk_root
-
-    def visit(component_id: str) -> None:
-        if component_id in resolved:
-            return
-        if component_id in visiting:
-            cycle = " -> ".join([*visiting, component_id])
-            raise ComponentResolutionError(f"Component dependency cycle: {cycle}")
-        matches = candidates.get(component_id, [])
-        if not matches:
-            raise ComponentResolutionError(f"SDK Component does not exist: {component_id}")
-        if len(matches) > 1:
-            locations = ", ".join(str(path) for path, _ in matches)
-            raise ComponentResolutionError(
-                f"SDK Component ID is ambiguous: {component_id} ({locations})"
-            )
-        path, value = matches[0]
-        _check_keys(
-            value,
-            {
-                "schema",
-                "id",
-                "name",
-                "sources",
-                "include_dirs",
-                "defines",
-                "cmake_target",
-                "dependencies",
-                "private_dependencies",
-                "requires",
-            },
-            kind="Component",
-            path=path,
-        )
-        if value.get("schema") != 1 or value.get("id") != component_id:
-            raise ManifestValidationError(f"Component schema or ID is invalid: {path}")
-        name = _string(value.get("name", component_id), "Component.name", path)
-        cmake_target = _string(
-            value.get("cmake_target"), "Component.cmake_target", path, optional=True
-        )
-        if cmake_target is not None:
-            if not CMAKE_TARGET_PATTERN.fullmatch(cmake_target):
-                raise ManifestValidationError(
-                    f"Component.cmake_target is invalid in {path}: {cmake_target!r}"
-                )
-            existing_component = cmake_targets.get(cmake_target)
-            if existing_component is not None and existing_component != component_id:
-                raise ComponentResolutionError(
-                    f"Component CMake target is ambiguous: {cmake_target} "
-                    f"({existing_component}, {component_id})"
-                )
-            cmake_targets[cmake_target] = component_id
-        dependencies = _string_list(
-            value.get("dependencies"), "Component.dependencies", path
-        )
-        private_dependencies = _string_list(
-            value.get("private_dependencies"), "Component.private_dependencies", path
-        )
-        requirements = _string_list(value.get("requires"), "Component.requires", path)
-        overlapping_dependencies = sorted(set(dependencies).intersection(private_dependencies))
-        if overlapping_dependencies:
-            raise ManifestValidationError(
-                f"Component dependencies cannot be both public and private in {path}: "
-                + ", ".join(overlapping_dependencies)
-            )
-        for item in [*dependencies, *private_dependencies, *requirements]:
-            project.validate_selection("Component dependency", item)
-        visiting.append(component_id)
-        for dependency in [*dependencies, *private_dependencies]:
-            visit(dependency)
-        visiting.pop()
-        root = path.parent
-        resolved_boundary = (
-            inputs.user_bsp_root
-            if path.is_relative_to(context.user_bsp_root)
-            else sdk_root
-        )
-        sources = _path_list(
-            root,
-            value.get("sources"),
-            "Component.sources",
-            path,
-            resolved_boundary=resolved_boundary,
-        )
-        include_dirs = _path_list(
-            root,
-            value.get("include_dirs"),
-            "Component.include_dirs",
-            path,
-            resolved_boundary=resolved_boundary,
-            directories=True,
-        )
-        inputs.add(path)
-        for source in sources:
-            inputs.add(source)
-        for include_dir in include_dirs:
-            inputs.add_include_directory(include_dir)
-        resolved[component_id] = {
-            "id": component_id,
-            "name": name,
-            "cmake_target": cmake_target,
-            "manifest": str(path),
-            "sources": [str(item) for item in sources],
-            "include_dirs": [str(item) for item in include_dirs],
-            "defines": _string_list(value.get("defines"), "Component.defines", path),
-            "dependencies": dependencies,
-            "private_dependencies": private_dependencies,
-            "requires": requirements,
-        }
-
-    for component_id in requested_list:
-        visit(component_id)
-    return list(resolved.values())
+    return [
+        _resolve_component_inputs(context, component, inputs)
+        for component in iter_components(candidates, requested_list)
+    ]
 
 
 def validate_example_source(
@@ -1542,9 +1370,9 @@ def list_examples(
     targets: dict[str, dict[str, Any]] = {}
     boards: list[dict[str, Any]] = []
     board_ids: set[str] = set()
-    catalog = _BoardCatalog(context)
+    catalog = HardwareCatalog(context)
     for manifest_path in catalog.paths:
-        value = catalog.read(manifest_path)
+        value = catalog.read_board(manifest_path)
         if value.get("schema") != 2:
             continue
         target_id = _string(value.get("target"), "Board.target", manifest_path)
@@ -1563,7 +1391,7 @@ def list_examples(
         board_ids.add(board_id)
         target = targets.get(target_id)
         if target is None:
-            target = _resolve_target(context, target_id, catalog_inputs)
+            target = _resolve_target(catalog, target_id, catalog_inputs)
             targets[target_id] = target
         board = _resolve_board(catalog, board_id, target_id, catalog_inputs)
         if board["arch"] is not None and board["arch"] != target["arch"]:
@@ -1661,15 +1489,16 @@ def list_examples(
 
 
 def describe_board(context: SdkContext, requested: str) -> dict[str, Any]:
-    board_id, target_id = project.resolve_board(context, requested)
-    return _describe_board(context, board_id, target_id, _BoardCatalog(context))
+    catalog = HardwareCatalog(context)
+    board_id, target_id = catalog.resolve_board(requested)
+    return _describe_board(context, board_id, target_id, catalog)
 
 
 def _describe_board(
-    context: SdkContext, board_id: str, target_id: str, catalog: _BoardCatalog
+    context: SdkContext, board_id: str, target_id: str, catalog: HardwareCatalog
 ) -> dict[str, Any]:
     inputs = _Inputs(context.root, context.root, context.user_bsp_root)
-    target = _resolve_target(context, target_id, inputs)
+    target = _resolve_target(catalog, target_id, inputs)
     board = _resolve_board(catalog, board_id, target_id, inputs)
     if board["arch"] is not None and board["arch"] != target["arch"]:
         raise CapabilityMismatchError(
@@ -1677,7 +1506,7 @@ def _describe_board(
             f"but Target {target_id!r} uses {target['arch']!r}"
         )
     aliases = _string_list(
-        catalog.read(Path(board["manifest"])).get("aliases"),
+        catalog.read_board(Path(board["manifest"])).get("aliases"),
         "Board.aliases",
         Path(board["manifest"]),
     )
@@ -1701,14 +1530,14 @@ def _describe_board(
 
 def list_boards(context: SdkContext) -> dict[str, Any]:
     boards = []
-    catalog = _BoardCatalog(context)
+    catalog = HardwareCatalog(context)
     for path in catalog.paths:
-        value = catalog.read(path)
+        value = catalog.read_board(path)
         if value.get("schema") != 2:
             continue
         board_id = _string(value.get("id"), "Board.id", path)
         assert board_id is not None
-        board_id, target_id = project.resolve_board(context, board_id, index=catalog.identities)
+        board_id, target_id = catalog.resolve_board(board_id)
         board = _describe_board(context, board_id, target_id, catalog)
         boards.append(
             {key: board[key] for key in (
@@ -1724,7 +1553,8 @@ def list_boards(context: SdkContext) -> dict[str, Any]:
 
 def describe_target(context: SdkContext, target_id: str) -> dict[str, Any]:
     target = _resolve_target(
-        context, target_id, _Inputs(context.root, context.root, context.user_bsp_root)
+        HardwareCatalog(context), target_id,
+        _Inputs(context.root, context.root, context.user_bsp_root),
     )
     return {
         key: target[key] for key in (
@@ -1838,6 +1668,7 @@ def resolve_project(
     metadata_override: Optional[dict[str, Any]] = None,
     example_source: Optional[Path] = None,
     get_candidates: Optional[Callable[[], _ComponentCandidates]] = None,
+    catalog: Optional[HardwareCatalog] = None,
 ) -> dict[str, Any]:
     """Resolve all project inputs without writing or invoking external tools."""
 
@@ -1882,7 +1713,11 @@ def resolve_project(
             "project has no Target; run 'ecos project set-board BOARD' or "
             "'ecos project set-target TARGET'"
         )
-    target = _resolve_target(context, target_id, inputs)
+    if catalog is None:
+        catalog = HardwareCatalog(context)
+    elif catalog.context is not context:
+        raise ValueError("hardware catalog belongs to a different SDK context")
+    target = _resolve_target(catalog, target_id, inputs)
     toolchain_requirement = _resolve_toolchain_requirement(context, target)
 
     board_value = metadata.get("board")
@@ -1890,7 +1725,7 @@ def resolve_project(
     if board_value is not None:
         if not isinstance(board_value, str) or not board_value:
             raise ManifestValidationError("project Board must be a non-empty string or null")
-        board = _resolve_board(_BoardCatalog(context), board_value, target_id, inputs)
+        board = _resolve_board(catalog, board_value, target_id, inputs)
         board_arch = board.get("arch")
         if board_arch is not None and board_arch != target["arch"]:
             raise CapabilityMismatchError(

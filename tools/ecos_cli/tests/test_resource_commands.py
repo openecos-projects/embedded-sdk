@@ -76,7 +76,14 @@ class ResourceCommandTest(unittest.TestCase):
             if call.args[0].name == "ecos-board.yml"
         )
         self.assertEqual(set(reads), {extra, *(sdk / "boards").glob("*/ecos-board.yml")})
-        self.assertLessEqual(max(reads.values()), 2, reads)
+        self.assertEqual(set(reads.values()), {1}, reads)
+        targets = Counter(
+            call.args[0] for call in read_text.call_args_list
+            if call.args[0].name == "ecos-soc.yml"
+        )
+        self.assertEqual(
+            targets, Counter((sdk / "components/soc").glob("*/ecos-soc.yml"))
+        )
 
         extra.write_text(manifest + "aliases: [starrysky-l4]\n", encoding="utf-8")
         result, payload = self.run_json("board", "list", sdk=sdk)
