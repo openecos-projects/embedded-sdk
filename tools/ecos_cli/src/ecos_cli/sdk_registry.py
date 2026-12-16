@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping, Optional
 
 from . import sdk_manifest
+from .sdk_context import SdkContext
 
 
 REGISTRY_SCHEMA_VERSION = 1
@@ -116,6 +117,58 @@ def validate_registry(payload: Any, source: Path) -> dict[str, Any]:
             f"active SDK registration does not exist in {source}: {active!r}"
         )
     return payload
+
+
+def find_registration(
+    registrations: dict[str, dict[str, Any]], selector: str, *, exact: bool = False
+) -> tuple[str, dict[str, Any]]:
+    if selector in registrations:
+        return selector, registrations[selector]
+    if exact:
+        raise SdkRegistrationNotFound(f"SDK registration does not exist: {selector}")
+    matches = [
+        (name, entry)
+        for name, entry in registrations.items()
+        if selector in {entry["sdk_version"], entry["sdk_id"]}
+    ]
+    if not matches:
+        raise SdkRegistrationNotFound(f"SDK is not registered: {selector}")
+    if len(matches) > 1:
+        names = ", ".join(name for name, _ in matches)
+        raise SdkRegistryError(
+            f"SDK selector {selector!r} is ambiguous; choose a registration name: {names}"
+        )
+    return matches[0]
+
+
+def matches_registration(context: SdkContext, entry: dict[str, Any]) -> bool:
+    # A checkout can advance to a new revision without changing its SDK identity.
+    return all(
+        context.manifest[field] == entry[field]
+        for field in ("sdk_id", "sdk_version", "channel")
+    )
+
+
+def registered_context(
+    name: str, entry: dict[str, Any], *, source: str
+) -> SdkContext:
+    """Validate the installed manifest against the selected registry snapshot."""
+    try:
+        context = sdk_manifest.context_from_root(
+            Path(entry["root"]),
+            kind=entry["kind"],
+            source=source,
+            registration_name=name,
+        )
+    except (sdk_manifest.SdkManifestError, UnicodeError) as exc:
+        raise SdkRegistryError(
+            f"SDK selected by {source} is invalid ({name}): {exc}"
+        ) from exc
+    if not matches_registration(context, entry):
+        raise SdkRegistryError(
+            f"SDK selected by {source} no longer matches registration {name}"
+        )
+    return context
 
 
 class SdkRegistry:
@@ -317,6 +370,7 @@ class SdkRegistry:
         kind: str = "checkout",
         activate: bool = False,
         replace: bool = False,
+        expected_state: Optional[dict[str, Any]] = None,
     ) -> dict[str, Any]:
         sdk_root, manifest = sdk_manifest.validate_sdk_root(root)
         registration_name = name or manifest["sdk_version"]
@@ -329,6 +383,10 @@ class SdkRegistry:
         entry = self._entry(sdk_root, manifest, kind)
         with self._lock():
             registry = self.load()
+            if expected_state is not None and registry != expected_state:
+                raise SdkRegistryError(
+                    "SDK registry changed since preview. Review the current state and retry."
+                )
             self._check_release_digest_conflict(registry["sdks"], entry)
             previous_active = registry["active"]
             existing = registry["sdks"].get(registration_name)
@@ -356,42 +414,14 @@ class SdkRegistry:
     def active_name(self) -> Optional[str]:
         return self.load()["active"]
 
-    def find(self, selector: str) -> tuple[str, dict[str, Any]]:
-        registry = self.load()
-        if selector in registry["sdks"]:
-            return selector, registry["sdks"][selector]
-        matches = [
-            (name, entry)
-            for name, entry in registry["sdks"].items()
-            if selector in {entry["sdk_version"], entry["sdk_id"]}
-        ]
-        if not matches:
-            raise SdkRegistrationNotFound(f"SDK is not registered: {selector}")
-        if len(matches) > 1:
-            names = ", ".join(name for name, _ in matches)
-            raise SdkRegistryError(
-                f"SDK selector {selector!r} is ambiguous; choose a registration name: {names}"
-            )
-        return matches[0]
+    def find(self, selector: str, *, exact: bool = False) -> tuple[str, dict[str, Any]]:
+        return find_registration(self.registrations(), selector, exact=exact)
 
     def use(self, selector: str) -> dict[str, Any]:
         with self._lock():
             registry = self.load()
-            if selector in registry["sdks"]:
-                name = selector
-            else:
-                matches = [
-                    candidate
-                    for candidate, entry in registry["sdks"].items()
-                    if selector in {entry["sdk_version"], entry["sdk_id"]}
-                ]
-                if not matches:
-                    raise SdkRegistrationNotFound(f"SDK is not registered: {selector}")
-                if len(matches) > 1:
-                    raise SdkRegistryError(
-                        f"SDK selector {selector!r} is ambiguous: {', '.join(matches)}"
-                    )
-                name = matches[0]
+            name, entry = find_registration(registry["sdks"], selector)
+            registered_context(name, entry, source="sdk use")
             changed = registry["active"] != name
             registry["active"] = name
             self._write(registry)
@@ -430,13 +460,8 @@ class SdkRegistry:
             state = "valid"
             error = None
             try:
-                root, manifest = sdk_manifest.validate_sdk_root(Path(entry["root"]))
-                if (
-                    manifest["sdk_id"] != entry["sdk_id"]
-                    or manifest["sdk_version"] != entry["sdk_version"]
-                ):
-                    raise SdkRegistryError("registered identity no longer matches manifest")
-            except (sdk_manifest.SdkManifestError, SdkRegistryError) as exc:
+                root = registered_context(name, entry, source="sdk doctor").root
+            except SdkRegistryError as exc:
                 state = "invalid"
                 error = str(exc)
                 root = Path(entry["root"])

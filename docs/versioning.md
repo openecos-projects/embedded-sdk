@@ -15,10 +15,14 @@ CI 检查推送到 `main`、`3.0`、`3.1`、`3.2-dev` 的提交和以这些分�
 
 ## 2. SDK 与 CLI 版本
 
-SDK 版本和通道以 `tools/sdk-manifest.json` 为准。开发版使用 SemVer，例如
+SDK 版本和通道以 `tools/sdk-manifest.json` 为准。`3.2-dev` 当前使用 `development` 通道，SDK 的 SemVer 为
 `3.2.0-dev.0`。Python CLI 使用 PEP 440，对应写法为 `3.2.0.dev0`，
 `tools/ecos_cli/pyproject.toml` 和 `tools/ecos_cli/src/ecos_cli/__init__.py` 中的版本须一致。
 新增向后兼容的 Target、Board 或公共 API 时递增次版本，兼容修复递增补丁版本。
+
+3.x 更新只比较同一主版本内的发布包。SDK 使用 SemVer 排序，受管 CLI 单独读取包版本和输出 schema。正式版和 RC 仍使用 `release` 通道，RC 通过预发布标记区分。3.1.1 的发布包及标签保持不变。
+
+改变工程锁定格式、版本选择优先级或发布信任要求的提案见 [v4 开发计划](v4-development-plan.md)。
 
 ### 原 `3.0.1` 基线与历史复现
 

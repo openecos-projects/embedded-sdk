@@ -13,16 +13,19 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional, Sequence
+from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
 from . import __version__
 from . import completion
 from . import dependencies
+from . import host_cli
 from . import managed_tools
 from . import sdk_manifest
 from . import toolchain
 from . import user_bsp
+from .host_cli import InstallerError
 from .progress import ConsoleProgress
 from .sdk_registry import (
     SdkRegistrationConflict,
@@ -37,7 +40,7 @@ ProgressCallback = Callable[[str], None]
 SHELL_CONFIG_BEGIN = "# >>> ECOS SDK >>>"
 SHELL_CONFIG_END = "# <<< ECOS SDK <<<"
 COMPLETION_RELATIVE_ROOT = Path("share") / "ecos" / "completions"
-HOST_LAUNCH_RELATIVE_PATH = Path("share") / "ecos" / "cli-launch.json"
+HOST_LAUNCH_RELATIVE_PATH = host_cli.LAUNCH_DESCRIPTOR
 PYTHON_DEPENDENCY_RELATIVE_ROOT = dependencies.PYTHON_DEPENDENCY_RELATIVE_ROOT
 PYTHON_DEPENDENCY_MARKER = dependencies.PYTHON_DEPENDENCY_MARKER
 PYTHON_DEPENDENCIES = dependencies.PYTHON_DEPENDENCIES
@@ -73,10 +76,6 @@ from ecos_cli.cli import main
 if __name__ == "__main__":
     raise SystemExit(main())
 '''
-
-
-class InstallerError(RuntimeError):
-    """The SDK installation could not be completed."""
 
 
 class PythonDependencyError(InstallerError):
@@ -366,7 +365,8 @@ def install_sdk_core(
                     "uninstall it explicitly before installing this version"
                 ) from exc
             if (
-                installed.get("sdk_id") != marker["sdk_id"]
+                not isinstance(installed, dict)
+                or installed.get("sdk_id") != marker["sdk_id"]
                 or installed.get("sdk_version") != marker["sdk_version"]
                 or installed.get("digest") != digest
                 or installed.get("files") != files
@@ -387,6 +387,38 @@ def install_sdk_core(
     finally:
         if staging.exists():
             shutil.rmtree(staging)
+
+
+def rollback_sdk_installation(registry: SdkRegistry, core_result: dict[str, Any]) -> None:
+    """Remove a newly published SDK only if no registration or user files were added."""
+    installation = core_result["sdk_installation"]
+    if installation["state"] != "installed":
+        return
+    root = Path(core_result["prefix"])
+    with registry._lock():
+        state = registry.load()
+        if any(Path(entry["root"]).resolve() == root for entry in state["sdks"].values()):
+            raise InstallerError(f"keeping SDK now referenced by a registration: {root}")
+        if root.is_symlink() or root.resolve() != root or not root.is_dir():
+            raise InstallerError(f"cannot roll back changed SDK path: {root}")
+        marker_path = root / INSTALL_MARKER
+        try:
+            marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise InstallerError(f"cannot verify SDK during rollback: {root}") from exc
+        files = _tree_inventory(root)
+        if (
+            marker_path.is_symlink()
+            or not isinstance(marker, dict)
+            or marker.get("sdk_version") != root.name
+            or marker.get("digest") != installation["digest"]
+            or marker.get("files") != files
+            or _inventory_digest(files) != installation["digest"]
+        ):
+            raise InstallerError(f"keeping modified SDK after failed installation: {root}")
+        staged = root.with_name(f".{root.name}.rollback-{uuid.uuid4().hex}")
+        root.replace(staged)
+    shutil.rmtree(staged)
 
 
 def _release_uninstall_plan(
@@ -470,26 +502,132 @@ def uninstall_sdk_release(
     return {**plan, "dry_run": False, "changed": True}
 
 
-def install_host_cli(sdk_root: Path, host_prefix: Path) -> dict[str, Any]:
-    host_root = host_prefix.expanduser().resolve()
-    source = sdk_root / "tools" / "ecos_cli" / "src"
-    if not (source / "ecos_cli" / "__init__.py").is_file():
-        raise InstallerError(f"SDK Python CLI package is missing: {source}")
-    replace_tree(
-        source,
-        host_root / "lib" / "ecos" / "cli",
-        ignore=PYTHON_PACKAGE_IGNORE,
+def _cli_paths() -> tuple[Path, ...]:
+    return (
+        host_cli.PACKAGE,
+        *(COMPLETION_RELATIVE_ROOT / name for name in completion.COMPLETION_FILENAMES.values()),
+        Path("bin/ecos"), Path("bin/ecos.cmd"), HOST_LAUNCH_RELATIVE_PATH,
     )
-    install_completion_files(host_root)
-    install_launchers(host_root)
+
+
+def installed_cli_version(host_prefix: Path) -> Optional[str]:
+    current = host_cli.installed_identity(host_prefix.expanduser().resolve())
+    return current[0] if current is not None else None
+
+
+def plan_host_cli(
+    sdk_root: Path,
+    host_prefix: Path,
+    *,
+    no_activate: bool = False,
+    allow_cli_downgrade: bool = False,
+) -> dict[str, Any]:
+    """Plan the shared CLI independently of the SDK registration and version number."""
+    if no_activate and allow_cli_downgrade:
+        raise InstallerError("--allow-cli-downgrade cannot be used with --no-activate")
+    host = host_prefix.expanduser().resolve()
+    required = sdk_manifest.load_manifest(sdk_root)["cli_compatibility"]
+    source = sdk_root / "tools/ecos_cli/src/ecos_cli"
+    incoming = host_cli.identity(source)
+    host_cli.validate_paths(host, _cli_paths())
+    current = host_cli.installed_identity(host)
+    if current is None and any((host / path).exists() for path in _cli_paths()):
+        raise InstallerError(f"refusing to overwrite unmanaged CLI files at {host}")
+    for label, identity in (("incoming", incoming), ("installed", current)):
+        if identity is None:
+            continue
+        if (
+            host_cli.version_key(identity[0])[0] != required["major"]
+            or identity[1] != required["schema_version"]
+        ):
+            raise InstallerError(
+                f"{label} CLI {identity[0]} (schema {identity[1]}) is incompatible with "
+                f"the SDK's CLI requirement {required}; use another --host-prefix"
+            )
+    if current is None:
+        action = "install"
+    elif no_activate:
+        action = "keep"
+    elif host_cli.version_key(incoming[0]) < host_cli.version_key(current[0]):
+        action = "downgrade" if allow_cli_downgrade else "keep"
+    elif incoming == current:
+        action = "refresh"
+    else:
+        action = "upgrade"
     return {
-        "root": str(host_root),
-        "package": str(host_root / "lib" / "ecos" / "cli" / "ecos_cli"),
-        "launcher": str(host_root / "bin" / "ecos"),
+        "action": action,
+        "installed_version": current[0] if current else None,
+        "incoming_version": incoming[0],
+        "root": str(host),
+        "package": str(host / host_cli.PACKAGE),
+        "launcher": str(host / "bin/ecos"),
     }
 
 
-def install_launchers(prefix: Path) -> None:
+@contextmanager
+def _publish_cli(
+    sdk_root: Path,
+    host: Path,
+    plan: dict[str, Any],
+    *,
+    no_activate: bool = False,
+    allow_cli_downgrade: bool = False,
+    install_python: bool = False,
+    force: bool = False,
+    progress: Optional[ProgressCallback] = None,
+) -> Iterator[Optional[dict[str, Any]]]:
+    host.mkdir(parents=True, exist_ok=True)
+    lock = host / ".ecos-cli-install.lock"
+    try:
+        lock.mkdir()
+    except FileExistsError as exc:
+        raise InstallerError(f"host CLI installation already in progress: {lock}") from exc
+    try:
+        if plan != plan_host_cli(
+            sdk_root, host, no_activate=no_activate, allow_cli_downgrade=allow_cli_downgrade,
+        ):
+            raise InstallerError("host CLI installation plan changed; retry the installation")
+        if plan["action"] == "keep":
+            yield {"state": "preserved", "root": str(host / PYTHON_DEPENDENCY_RELATIVE_ROOT)}
+            return
+        with tempfile.TemporaryDirectory(prefix=".ecos-cli-stage-", dir=host) as directory:
+            staged = Path(directory)
+            source = sdk_root / "tools/ecos_cli/src/ecos_cli"
+            shutil.copytree(source, staged / host_cli.PACKAGE, ignore=PYTHON_PACKAGE_IGNORE)
+            install_completion_files(staged)
+            install_launchers(staged, host_root=host)
+            files = _cli_paths()
+            python_result = None
+            if install_python:
+                destination = host / PYTHON_DEPENDENCY_RELATIVE_ROOT
+                host_cli.validate_paths(host, (PYTHON_DEPENDENCY_RELATIVE_ROOT,))
+                if not force and _validate_python_dependencies(destination):
+                    python_result = {
+                        "state": "reused", "root": str(destination),
+                        "packages": list(PYTHON_DEPENDENCIES),
+                    }
+                else:
+                    python_result = install_python_dependencies(
+                        staged, force=True, progress=progress,
+                    )
+                    python_result["root"] = str(destination)
+                    files += (PYTHON_DEPENDENCY_RELATIVE_ROOT,)
+            with host_cli.publish(host, staged, files):
+                yield python_result
+    finally:
+        lock.rmdir()
+
+
+def install_host_cli(
+    sdk_root: Path, host_prefix: Path, *, expected_plan: Optional[dict[str, Any]] = None
+) -> dict[str, Any]:
+    """Publish the host CLI only, without installing or activating an SDK."""
+    plan = expected_plan if expected_plan is not None else plan_host_cli(sdk_root, host_prefix)
+    with _publish_cli(sdk_root, host_prefix.expanduser().resolve(), plan):
+        return plan
+
+
+def install_launchers(prefix: Path, *, host_root: Optional[Path] = None) -> None:
     bin_dir = prefix / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     launcher = bin_dir / "ecos"
@@ -509,7 +647,7 @@ def install_launchers(prefix: Path) -> None:
             {
                 "schema_version": 1,
                 "python_executable": python_executable,
-                "script": str(launcher.resolve()),
+                "script": str(((host_root or prefix) / "bin/ecos").resolve()),
             },
             indent=2,
         ) + "\n",
@@ -1051,6 +1189,35 @@ def environment_commands(prefix: Path, shell: str) -> list[str]:
     raise InstallerError(f"unsupported shell format: {shell}")
 
 
+def _print_cli_plan(plan: dict[str, Any], console: ConsoleProgress) -> None:
+    console.info(
+        f"Host CLI: {plan['action']} "
+        f"(installed: {plan['installed_version'] or 'none'}, bundled: {plan['incoming_version']})"
+    )
+
+
+@contextmanager
+def _configure_profile(
+    host: Path, shell: str, profile: Optional[Path], plan: dict[str, Any],
+) -> Iterator[dict[str, Any]]:
+    path = Path(plan["config_file"]) if plan["config_file"] else None
+    before = path.read_bytes() if path and path.is_file() else None
+    result = configure_shell(host, shell, profile=profile)
+    if path is None or not result["changed"]:
+        yield result
+        return
+    applied = path.read_bytes()
+    try:
+        yield result
+    except BaseException:
+        if path.is_file() and path.read_bytes() == applied:
+            if before is None:
+                path.unlink()
+            else:
+                _write_config_atomic(path, before.decode("utf-8"))
+        raise
+
+
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1126,6 +1293,10 @@ def create_parser() -> argparse.ArgumentParser:
         help="register the installed SDK without making it globally active",
     )
     parser.add_argument(
+        "--allow-cli-downgrade", action="store_true",
+        help="explicitly allow an older compatible host CLI to replace the current one",
+    )
+    parser.add_argument(
         "--replace-registration",
         action="store_true",
         help="replace a conflicting registration with the same name",
@@ -1160,6 +1331,7 @@ def _print_text(data: dict[str, Any], console: ConsoleProgress) -> None:
         console.info(f"SDK installed at: {data['prefix']}")
     else:
         console.info(f"SDK checkout registered: {data['prefix']}")
+    _print_cli_plan(data["host_cli"], console)
     registration = data["registration"]
     console.info(f"SDK version: {registration['entry']['sdk_version']}")
     console.info(f"SDK registration: {registration['name']}")
@@ -1244,6 +1416,7 @@ def main(
                 f"host CLI prefix must not be inside SDK version directory: {host_prefix}"
             )
         registry = SdkRegistry(args.registry)
+        expected_state = registry.load()
         plan_diagnostics: list[dict[str, Any]] = []
         try:
             registration_plan = registry.preview_registration(
@@ -1308,7 +1481,12 @@ def main(
             profile=args.shell_profile,
             dry_run=True,
         )
+        cli_plan = plan_host_cli(
+            source_root, host_prefix, no_activate=args.no_activate,
+            allow_cli_downgrade=args.allow_cli_downgrade,
+        )
         plan = installation_plan(source_root, prefix, host_prefix, mode=mode)
+        plan["host_cli"] = cli_plan
         plan.update(
             {
                 "mode": mode,
@@ -1354,6 +1532,7 @@ def main(
             else:
                 console.info("Dry run; no files were written and no network request was made.")
                 console.info(f"SDK source: {plan['sdk_root']}")
+                _print_cli_plan(cli_plan, console)
                 if mode == "release":
                     console.info(f"Install base: {plan['install_base']}")
                     console.info(f"Versioned install path: {plan['prefix']}")
@@ -1400,33 +1579,12 @@ def main(
                     console.info(f"Suggestion: {item['suggestion']}")
             return 0
 
-        if mode == "release":
-            core_result = install_sdk_core(
-                source_root,
-                prefix,
-                progress=console.message,
-                host_prefix=host_prefix,
-            )
-        else:
-            core_result = installation_plan(
-                source_root, prefix, host_prefix, mode="development"
-            )
-            core_result["sdk_installation"] = {"state": "checkout"}
-        python_dependency_result = install_python_dependencies(
-            host_prefix,
-            force=args.force,
-            progress=console.message,
-        )
-        core_result["python_dependencies"]["installation"] = (
-            python_dependency_result
-        )
         host_dependency_result = install_host_dependencies(
             host_prefix,
             force=args.force,
             progress=console.message,
         )
-        core_result["host_dependencies"]["installation"] = host_dependency_result
-        core_result["host_cli"] = install_host_cli(source_root, host_prefix)
+        plan["host_dependencies"]["installation"] = host_dependency_result
         toolchain_result = None
         if not args.skip_toolchain:
             assert manifest is not None and host is not None and selection is not None
@@ -1454,31 +1612,42 @@ def main(
                 progress=console.message,
                 download_progress=console.download,
             )
-        registration = registry.register(
-            prefix,
-            name=args.registration_name,
-            kind="release" if mode == "release" else "checkout",
-            activate=not args.no_activate,
-            replace=args.force or args.replace_registration,
-        )
-        shell_configuration = configure_shell(
-            host_prefix,
-            shell,
-            profile=args.shell_profile,
-        )
+
+        if mode == "release":
+            deployed = install_sdk_core(
+                source_root, prefix, progress=console.message, host_prefix=host_prefix,
+            )
+            plan["sdk_installation"] = deployed["sdk_installation"]
+        else:
+            plan["sdk_installation"] = {"state": "checkout"}
+        try:
+            with _publish_cli(
+                source_root, host_prefix, cli_plan,
+                no_activate=args.no_activate, allow_cli_downgrade=args.allow_cli_downgrade,
+                install_python=True, force=args.force, progress=console.message,
+            ) as python_result, _configure_profile(
+                host_prefix, shell, args.shell_profile, configuration_plan
+            ) as config:
+                plan["python_dependencies"]["installation"] = python_result
+                # Registration is the final atomic write. A failed registration leaves
+                # the active SDK unchanged and unwinds the shell and CLI publication.
+                registration = registry.register(
+                    prefix,
+                    name=args.registration_name,
+                    kind="release" if mode == "release" else "checkout",
+                    activate=not args.no_activate,
+                    replace=args.force or args.replace_registration,
+                    expected_state=expected_state,
+                )
+        except BaseException:
+            rollback_sdk_installation(registry, plan)
+            raise
         data = {
-            **core_result,
-            "mode": mode,
-            "install_base": str(install_base) if mode == "release" else None,
-            "force": args.force,
+            **plan,
             "toolchain": toolchain_result,
             "wlink": wlink_result,
             "registration": registration,
-            "environment": {
-                "shell": shell,
-                "commands": environment_commands(host_prefix, shell),
-                "configuration": shell_configuration,
-            },
+            "environment": {**plan["environment"], "configuration": config},
         }
         if args.output_format == "json":
             print(json.dumps(result_envelope("ok", data), indent=2, ensure_ascii=False))

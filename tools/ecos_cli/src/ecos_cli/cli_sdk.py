@@ -32,6 +32,20 @@ def create_sdk_parser() -> argparse.ArgumentParser:
     parser.add_argument("--registry", type=Path, help=argparse.SUPPRESS)
     commands = parser.add_subparsers(dest="sdk_command", required=True)
 
+    available = commands.add_parser("available", help="list official 3.x SDK releases")
+    install = commands.add_parser("install", help="install a release from GitHub or a local ZIP")
+    install.add_argument("version", metavar="VERSION")
+    install.add_argument("--archive", type=Path, metavar="ZIP", help="use a local release ZIP")
+    install.add_argument("--sha256", help="expected SHA-256 of the local archive")
+    update = commands.add_parser("update", help="update the global SDK to a newer release")
+    update.add_argument("--check", action="store_true", help="check without installing")
+    for command in (available, install, update):
+        command.add_argument("--prerelease", action="store_true", help="include prereleases")
+    for command in (install, update):
+        command.add_argument("--prefix", type=Path, help="parent of versioned SDK directories")
+        command.add_argument("--no-activate", action="store_true", help="preserve the active SDK")
+        command.add_argument("--dry-run", action="store_true", help="preview without installing")
+
     register = commands.add_parser("register", help="register an SDK checkout or installation")
     register.add_argument("path", type=Path)
     register.add_argument("--name")
@@ -126,6 +140,8 @@ def run_sdk(argv: Sequence[str], *, global_sdk: Optional[str] = None) -> int:
 
     command = f"sdk.{args.sdk_command}"
     registry = SdkRegistry(args.registry)
+    if args.sdk_command in {"available", "install", "update"}:
+        return _run_release_command(command, args, registry)
     try:
         if args.sdk_command == "register":
             data = registry.register(
@@ -154,13 +170,7 @@ def run_sdk(argv: Sequence[str], *, global_sdk: Optional[str] = None) -> int:
         elif args.sdk_command == "use":
             data = registry.use(args.selector)
         elif args.sdk_command == "pin":
-            name, entry = registry.find(args.selector)
-            context = sdk_manifest.context_from_root(
-                Path(entry["root"]),
-                kind=entry["kind"],
-                source="pin-command",
-                registration_name=name,
-            )
+            context = SdkResolver(registry).resolve_registered(args.selector, source="pin-command")
             data = write_project_pin(args.project, context)
         elif args.sdk_command == "unregister":
             data = registry.unregister(args.name)
@@ -200,3 +210,75 @@ def run_sdk(argv: Sequence[str], *, global_sdk: Optional[str] = None) -> int:
             str(exc),
             ExitCode.CONFIG,
         )
+
+
+def run_self(argv: Sequence[str]) -> int:
+    parser = EcosArgumentParser(prog="ecos self", description="Manage the shared host CLI.")
+    commands = parser.add_subparsers(dest="self_command", required=True)
+    update = commands.add_parser("update", help="update the managed CLI independently of SDKs")
+    update.add_argument("--check", action="store_true")
+    update.add_argument("--dry-run", action="store_true")
+    update.add_argument("--prerelease", action="store_true")
+    add_output_format(update)
+    try:
+        args = parser.parse_args(list(argv))
+    except UsageError as exc:
+        return usage_error(subcommand_name("self", argv), argv, exc)
+    return _run_release_command("self.update", args)
+
+
+def _run_release_command(
+    command: str, args: argparse.Namespace, registry: Optional[SdkRegistry] = None,
+) -> int:
+    from . import installer, release_source, sdk_updates
+
+    fmt = args.output_format
+    try:
+        if command == "self.update":
+            data = sdk_updates.update_cli(
+                check=args.check, dry_run=args.dry_run, prerelease=args.prerelease,
+            )
+        elif command == "sdk.available":
+            data = sdk_updates.available(prerelease=args.prerelease)
+        else:
+            assert registry is not None
+            if command == "sdk.install" and (args.archive is None) != (args.sha256 is None):
+                return emit_error(
+                    command, fmt, "ECOS_USAGE_INVALID_ARGUMENTS",
+                    "--archive and --sha256 must be supplied together", ExitCode.USAGE,
+                )
+            data = sdk_updates.install(
+                registry, version=getattr(args, "version", None),
+                prefix=args.prefix, activate=not args.no_activate,
+                prerelease=args.prerelease, dry_run=args.dry_run,
+                check=getattr(args, "check", False),
+                archive=getattr(args, "archive", None), sha256=getattr(args, "sha256", None),
+            )
+    except release_source.ReleaseNetworkError as exc:
+        return emit_error(command, fmt, "ECOS_RELEASE_NETWORK_FAILED", str(exc), ExitCode.NETWORK)
+    except release_source.ReleaseSourceError as exc:
+        return emit_error(command, fmt, "ECOS_RELEASE_INVALID", str(exc), ExitCode.CONFIG)
+    except (
+        installer.InstallerError, SdkRegistryError, SdkResolutionError,
+        sdk_manifest.SdkManifestError, OSError, UnicodeError,
+    ) as exc:
+        return emit_error(command, fmt, "ECOS_INSTALL_FAILED", str(exc), ExitCode.CONFIG)
+    if fmt == "json":
+        emit_json(envelope(command, "ok", data))
+    else:
+        console = ConsoleProgress()
+        if command == "sdk.available":
+            for item in data["releases"]:
+                channel = "prerelease" if item["prerelease"] else "stable"
+                console.info(f"{item['version']}  {channel}")
+            if not data["releases"]:
+                console.info("No compatible SDK releases found.")
+        else:
+            if data.get("current_version"):
+                console.info(f"Previous selection: {data['current_version']}")
+            console.info(f"{data['version']}  {data['state']}")
+            if data.get("root"):
+                console.info(f"Root: {data['root']}")
+            if "active" in data:
+                console.info(f"Active SDK: {data['active'] or 'none'}")
+    return int(ExitCode.OK)

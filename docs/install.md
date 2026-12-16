@@ -1,6 +1,6 @@
-# ECOS SDK 3.1 安装指南
+# ECOS SDK 3.x 安装与升级指南
 
-正式版 SDK 和 CLI 的版本均为 `3.1.1`。安装器读取 `tools/sdk-manifest.json` 的 `release` 通道，将发布包安装到版本目录。如需在源码树中开发，可显式选择 `--mode development`。版本、分支及发布门槛见
+`3.2-dev` 的 SDK 为 `3.2.0-dev.0`，CLI 为 `3.2.0.dev0`。安装器按 `tools/sdk-manifest.json` 选择模式。开发通道直接注册源码目录，`3.1.1` 等正式包安装到独立版本目录。版本与发布规则见
 [versioning.md](versioning.md)。
 
 ## 1. 开发 checkout
@@ -9,7 +9,7 @@
 
 ```bash
 python3 tools/install.py --dry-run --format json
-python3 tools/install.py
+python3 tools/install.py --mode development --registration-name dev32
 ecos sdk current
 ```
 
@@ -29,17 +29,24 @@ ecos sdk register /path/to/checkout --name dev --kind checkout --activate
 同一路径切到 `3.2-dev` 后，注册项和工程 pin 中保存的旧身份不会自动更新。
 如果出现 `no longer matches registration` 或 pin 身份不一致，先核对当前清单和
 `ecos sdk list`，不要关闭校验或把正式 `3.0.0` 安装重命名为开发版本。
-对于确实指向此 checkout 的旧注册名，可显式刷新并重新 pin：
+先运行上面的安装器以获得新版 CLI。若旧注册名确实指向当前源码，显式刷新该项，预览工程变更后再迁移。若要保留原工程的可构建环境，先在独立目录保留旧版及其注册项。
 
 ```bash
 ecos sdk register /path/to/checkout --name dev --kind checkout --replace --activate
-ecos sdk pin dev --project /path/to/project
+ecos project migrate dev --project /path/to/project --dry-run
+ecos project migrate dev --project /path/to/project
 ```
 
 这里 `dev` 必须替换为该 checkout 的实际旧注册名；只有确认其路径正确后才使用
 `--replace`。需要同时保留不同开发线时，使用独立 checkout / worktree 和不同注册名，
 不要让旧工程 pin 随同一路径的分支切换而漂移。安装器 `--replace-registration`
 同样需要显式选择，不会自动修改已有工程 pin。
+
+### 共享 CLI 的安装计划
+
+`python3 tools/install.py --dry-run --format json` 的 `data.host_cli` 显示主机目录、现有和随包 CLI 版本，以及 `action`。首次安装为 `install`，同版本为 `refresh`，较新版本为 `upgrade`。安装旧 SDK 时默认 `keep`，只有显式指定 `--allow-cli-downgrade` 才会 `downgrade`。已安装 CLI 时，`--no-activate` 保持当前 CLI 和全局 SDK，不能与允许降级同时使用。CLI 主版本或输出 schema 不兼容时请用独立的 `--host-prefix`。
+
+安装器暂存受管 CLI 文件，替换或最终注册失败时尝试恢复。CMake、Ninja、wlink 和交叉工具链独立安装，不随 CLI 回退。首次安装和修复依赖仍使用安装器。旧版安装器没有这些保护，已有最新版 CLI 时请用下面的 `sdk install` 安装旧版 SDK。
 
 ## 2. 正式 release
 
@@ -212,7 +219,6 @@ ecos sdk current
 ecos sdk use 3.1.1
 ecos sdk pin 3.1.1 --project /path/to/project
 ecos sdk doctor
-ecos sdk unregister 3.1.1
 ```
 
 `unregister` 只移除注册关系，不删除 checkout 或正式安装目录。SDK 选择优先级为单次
@@ -224,6 +230,43 @@ Shell 启动文件。
 `python3 tools/install.py --dry-run --format json` 查看冲突；`--replace-registration`
 只替换注册关系，`--force` 还会强制重装主机依赖和工具链，但不会覆盖不同内容的正式
 SDK 版本目录。旧目录不会自动删除。
+
+### 只升级 SDK，保留旧工程
+
+以下命令需要 3.2 开发版 CLI。先用 `ecos --version` 确认版本。旧版没有这些命令，可先在开发目录执行第 1 节的安装步骤。要保留全局选择，请先记录 `ecos sdk list` 中的 active 名称，安装后再用 `ecos sdk use NAME` 切回。也可以用 `python3 tools/ecos.py` 代替 `ecos` 试用 SDK 管理和工程迁移。
+
+```bash
+ecos sdk available
+ecos sdk install 3.1.1 --no-activate
+ecos sdk update --check --format json
+ecos sdk update --dry-run
+ecos sdk update
+ecos sdk current --project /path/to/project
+```
+
+`sdk update` 比较全局 active 与最新的 3.x 正式包，只向前更新。没有 active 时可安装最新正式包。若 active 已是 3.2 开发版，较低的 3.1.1 不会触发更新。需要指定版本可用 `sdk install VERSION`。默认激活新注册项，可加 `--no-activate`。用 `sdk use NAME` 切回仍已注册的旧版本。更新不改工程 pin，也不安装或替换共享 CLI、Python 依赖和交叉工具链。
+
+默认使用官方 GitHub Releases 的 ZIP 和 `SHA256SUMS`，校验内容完整性，两者来自同一发布源，尚无独立签名验证。在线预览会查询发布列表。离线时从可信渠道取得 ZIP 和对应的 64 位十六进制 SHA-256，使用 `ecos sdk install 3.1.1 --archive /path/to/package.zip --sha256 HEX`，将 `HEX` 替换为真实摘要。离线预览会在临时目录中校验包。
+
+### 升级一个工程或撤销迁移
+
+```bash
+ecos project migrate 3.1.1 --project /path/to/project --dry-run
+ecos project migrate 3.1.1 --project /path/to/project
+ecos validate --project /path/to/project
+```
+
+迁移只更新工程 SDK 元数据和 pin。保留旧版 SDK 和注册项以便恢复。需要撤销时执行 `ecos project migrate --rollback --project /path/to/project`。迁移或回退后重新配置及构建。备份与保护条件见[命令参考](cli.md#6-工程命令组设计)。
+
+### 单独更新受管 CLI
+
+```bash
+ecos self update --check
+ecos self update --dry-run
+ecos self update
+```
+
+检查会下载并校验最新兼容 SDK 发布包，以读取其中独立的 CLI 版本。只升级当前运行的受管 CLI，保留 SDK 注册和工程选择。源码入口和 pip 安装不支持原地自更新。兼容边界与后续格式变更见 [v4 开发计划](v4-development-plan.md)。
 
 ## 6. Shell 与补全
 

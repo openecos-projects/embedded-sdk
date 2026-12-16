@@ -42,6 +42,8 @@ class CompletionTest(unittest.TestCase):
                 self.assertIn("describe", generated)
                 self.assertIn("validate", generated)
                 self.assertIn("uninstall", generated)
+                for name in ("available", "update", "self", "migrate", "rollback", "sha256"):
+                    self.assertIn(name, generated)
                 self.assertIn("-l name" if shell == "fish" else "--name", generated)
                 self.assertIn("-l example" if shell == "fish" else "--example", generated)
                 self.assertIn("completion", generated)

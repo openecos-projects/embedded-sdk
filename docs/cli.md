@@ -1,6 +1,6 @@
-# ECOS 3.1 命令行接口
+# ECOS 3.x 命令行接口
 
-本文管理 ECOS SDK 3.1 的 CLI 命令层级、命名规则、实现状态和公共行为。新增、重命名或
+本文管理 ECOS SDK 3.x 的 CLI 命令层级、命名规则、实现状态和公共行为。新增、重命名或
 废弃命令时，必须同时更新本文、Python 参数解析、帮助、四类 Shell 补全和对应测试。
 
 本文中的状态含义如下：
@@ -11,7 +11,7 @@
 | 计划中 | 已确定命令职责，但尚未实现；不得出现在正式帮助和补全中。 |
 | 已废弃 | 仅为迁移保留，执行时必须给出替代命令和移除版本。 |
 
-当前 CLI 包版本为 `3.1.1`。SDK 版本以 `tools/sdk-manifest.json` 为唯一来源，不能
+`3.2-dev` 的 CLI 包版本为 `3.2.0.dev0`。SDK 版本以 `tools/sdk-manifest.json` 为唯一来源，不能
 根据 CLI 包版本推断 SDK 版本。
 
 ## 1. 命令模型
@@ -92,6 +92,10 @@ ecos toolchain --sdk 3.1.1 status
 
 | 命令 | 作用 |
 | --- | --- |
+| `ecos sdk available` | 列出官方 3.x SDK 发布包。 |
+| `ecos sdk install VERSION` | 在线或从已校验的本地 ZIP 安装指定版本。 |
+| `ecos sdk update` | 检查或前向更新全局 active SDK。 |
+| `ecos self update` | 检查或更新正在运行的受管 CLI。 |
 | `ecos sdk register PATH` | 注册 SDK checkout 或 release 安装。 |
 | `ecos sdk list` | 列出已注册 SDK 及 active SDK。 |
 | `ecos sdk current` | 按固定优先级解析当前使用的 SDK。 |
@@ -104,6 +108,7 @@ ecos toolchain --sdk 3.1.1 status
 | `ecos toolchain status` | 检查工具链安装状态和编译器身份。 |
 | `ecos toolchain install` | 下载或导入并安装锁定的工具链。 |
 | `ecos project list` | 列出可创建的 Example、有效能力需求和兼容 Board。 |
+| `ecos project migrate SELECTOR` | 预览、切换或回退工程 SDK。 |
 | `ecos project create EXAMPLE` | 从指定 Example 创建外部工程并写入工程元数据。 |
 | `ecos project set-board BOARD` | 设置 Board，并用 Board 清单映射覆盖 Target。 |
 | `ecos project set-target TARGET` | 设置 Target/SoC，并清空工程的 Board。 |
@@ -186,6 +191,23 @@ ecos sdk doctor [--format text|json]
 `sdk uninstall` 只接受带有效安装标记、内容摘要未改变的 release 目录；`--dry-run`
 仅预览路径和文件数量。checkout、被其他注册项引用的目录和已修改的目录不会被删除。
 
+`sdk use` 会重新检查注册路径和清单身份，失败时保留原 active。注册名优先，版本或 SDK ID 必须唯一。已有 pin 严格按注册名还原，原名称失效时显式报错。已有工程只能用 `sdk pin` 绑定相同 ID 和版本，跨版本见第 6 节。
+
+### 4.3 安装、检查与更新
+
+```text
+ecos sdk available [--prerelease]
+ecos sdk install VERSION [--prefix DIR] [--no-activate] [--prerelease] [--archive ZIP --sha256 HEX] [--dry-run]
+ecos sdk update [--check] [--dry-run] [--prefix DIR] [--no-activate] [--prerelease]
+ecos self update [--check] [--dry-run] [--prerelease]
+```
+
+上述命令均支持 `--format text|json`。默认只选择 3.x 正式发布，`--prerelease` 允许在线选择预发布版。`VERSION` 可带 `v` 前缀。离线安装必须同时给出 ZIP 和 SHA-256，版本必须与包内清单一致。安装目标为 `DIR/VERSION`。相同内容可复用，已有不同内容时拒绝覆盖。
+
+`sdk update` 以注册表 active 为基准，不读取工程 pin。默认沿用 active 正式安装的版本目录父路径，其他情况使用系统默认位置。无 active 时可安装最新版本。成功时默认激活目标，`--no-activate` 保留当前选择。旧版本不会自动删除。更新与检查的 JSON 分别给出 `data.changed` 和 `data.update_available`，无更新也返回成功。
+
+`--check` 只比较版本。`--dry-run` 预览操作。在线 SDK 预览只读取发布列表，实际下载时才校验包内容。离线预览校验 ZIP。受管 CLI 的检查和预览均下载并校验发布包，从中读取独立的 Python 版本。仅 `self update` 会替换当前受管 CLI，拒绝从源码或 pip 入口覆盖其他安装。网络失败返回退出码 6。详细操作见[安装指南](install.md)。
+
 ## 5. 工具链命令组
 
 ```bash
@@ -208,6 +230,21 @@ SHA-256 校验。`--force` 允许替换无效安装；正常且匹配的安装�
 更完整的工具链行为见 [toolchain-cli.md](toolchain-cli.md)。
 
 ## 6. 工程命令组设计
+
+### 工程 SDK 迁移
+
+```text
+ecos project migrate SELECTOR [--project PATH] [--dry-run] [--format text|json]
+ecos project migrate --rollback [--project PATH] [--dry-run] [--format text|json]
+```
+
+迁移前按目标注册项重新解析工程，包括 Board、Target、组件和清单依赖。仅支持相同 SDK ID 的 3.x 工程和目标。预览不写文件，`data.previous` 和 `data.sdk` 给出变更前后的选择。`data.changed` 表示文件内容是否需要变化。
+
+应用时更新 `.ecos/project.yml` 和 `.ecos/sdk.json`，保存最近一次有变化的原始内容到 `.ecos/migration-backup.json`。不修改源文件、构建产物或全局 active。YAML 重新序列化可能改变注释和排版。写入失败时尝试恢复已替换的文件，不保证断电时多文件同时生效。
+
+`--rollback` 恢复上一步元数据并消耗备份，迁移后文件被编辑则拒绝覆盖。回退不会自动安装或重新注册旧 SDK。请保留旧版本，操作后执行 `ecos validate` 并重新配置、构建。
+
+### 查询和创建工程
 
 使用以下只读命令查看可创建的工程、有效能力需求和兼容 Board：
 

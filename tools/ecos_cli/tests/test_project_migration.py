@@ -1,0 +1,221 @@
+"""Project SDK migration is independent of the previously selected SDK."""
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest import mock
+
+
+SOURCE_ROOT = Path(__file__).parents[1] / "src"
+sys.path.insert(0, str(SOURCE_ROOT))
+
+from ecos_cli import project, project_model  # noqa: E402
+from ecos_cli.cli import ExitCode, main  # noqa: E402
+from ecos_cli.project_migration import BACKUP_NAME  # noqa: E402
+from ecos_cli.sdk_registry import SdkRegistry  # noqa: E402
+from ecos_cli.sdk_resolver import SdkResolver  # noqa: E402
+from test_project import create_sdk  # noqa: E402
+
+
+class ProjectMigrationTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        environment = mock.patch.dict(os.environ, {
+            "ECOS_SDK_REGISTRY": str(root / "registry.json"),
+            "ECOS_USER_BSP_ROOT": str(root / "user-bsp"),
+        })
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.registry = SdkRegistry()
+        self.registry.register(create_sdk(root / "old"), name="old")
+        self.sdk = create_sdk(root / "next")
+        manifest = self.sdk / "tools/sdk-manifest.json"
+        value = json.loads(manifest.read_text(encoding="utf-8"))
+        value["sdk_version"] = "3.2.0-dev.0"
+        manifest.write_text(json.dumps(value), encoding="utf-8")
+        self.registry.register(self.sdk, name="new")
+        data = project.create_project(
+            SdkResolver().resolve(explicit="old"), "hello_world", board="l4", parent=root,
+        )
+        self.root = Path(data["path"])
+        self.metadata = Path(data["metadata"])
+        self.pin = self.root / ".ecos/sdk.json"
+        self.backup = self.root / ".ecos" / BACKUP_NAME
+
+    def snapshot(self):
+        return {
+            path.relative_to(self.root): path.read_bytes()
+            for path in self.root.rglob("*") if path.is_file()
+        }
+
+    def migrate(self, *arguments, sdk=None, expected=ExitCode.OK):
+        output = StringIO()
+        with redirect_stdout(output):
+            code = main([
+                *(["--sdk", sdk] if sdk else []),
+                "project", "migrate", *arguments, "--project", str(self.root),
+                "--format", "json",
+            ])
+        self.assertEqual(code, expected, output.getvalue())
+        payload = json.loads(output.getvalue())
+        self.assertEqual(payload["command"], "project.migrate")
+        if code != ExitCode.OK:
+            self.assertEqual(payload["status"], "error")
+            return payload["diagnostics"][0]
+        return payload["data"]
+
+    def test_migrates_unregistered_old_pin_and_restores_exact_files(self):
+        self.registry.unregister("old")
+        registry = self.registry.path.read_bytes()
+        self.metadata.write_bytes(b"# original\r\n" + self.metadata.read_bytes().replace(b"\n", b"\r\n"))
+        for relative in ("build/keep", ".ecos/generated/keep", ".ecos/project.config"):
+            path = self.root / relative
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(b"# existing\n")
+        before = self.snapshot()
+        preview = self.migrate("3.2.0-dev.0", "--dry-run")
+        self.assertTrue(preview["changed"])
+        self.assertEqual(preview["previous"]["version"], "3.0.0")
+        self.assertEqual(preview["sdk"]["registration"], "new")
+        self.assertEqual(before, self.snapshot())
+
+        result = self.migrate("new")
+        self.assertEqual(project.load_project_metadata(self.root)[1]["sdk"], result["sdk"])
+        self.assertEqual(SdkResolver().resolve(project=self.root).version, "3.2.0-dev.0")
+        self.assertTrue(self.backup.is_file())
+        migrated = self.snapshot()
+        for relative, content in before.items():
+            if self.root / relative not in (self.metadata, self.pin):
+                self.assertEqual(migrated[relative], content)
+        self.assertFalse(self.migrate("new")["changed"])
+        self.assertTrue(self.migrate("--rollback", "--dry-run")["rollback"])
+        self.assertEqual(migrated, self.snapshot())
+        self.migrate("--rollback")
+        self.assertEqual(before, self.snapshot())
+        self.migrate("--rollback", expected=ExitCode.CONFIG)
+        self.assertEqual(self.registry.path.read_bytes(), registry)
+
+    def test_rollback_removes_pin_absent_before_migration(self):
+        self.pin.unlink()
+        self.metadata.write_bytes(self.metadata.read_bytes().replace(b'"old"', b"null"))
+        before = self.snapshot()
+        self.migrate(sdk="new")
+        self.assertTrue(self.pin.is_file())
+        self.migrate("--rollback")
+        self.assertEqual(before, self.snapshot())
+
+    def test_failed_validation_never_publishes_a_partial_migration(self):
+        board = self.sdk / "boards/StarrySkyL4/ecos-board.yml"
+        board.write_text("schema: 2\nid: starrysky-l4\ntarget: ysyx-l3\n", encoding="utf-8")
+        before = self.snapshot()
+        for options in ([], ["--dry-run"]):
+            failure = self.migrate("new", *options, expected=ExitCode.CONFIG)
+            self.assertEqual(failure["code"], "ECOS_PROJECT_CAPABILITY_MISMATCH")
+            self.assertEqual(before, self.snapshot())
+
+    def test_rejects_different_sdk_family_or_major(self):
+        original = self.metadata.read_bytes()
+        for field, value in ((b"3.0.0", b"2.9.9"), (b"ecos-embedded-sdk", b"other-sdk")):
+            self.metadata.write_bytes(original.replace(field, value))
+            before = self.snapshot()
+            self.migrate("new", expected=ExitCode.CONFIG)
+            self.assertEqual(before, self.snapshot())
+
+    def test_rollback_refuses_manual_changes_to_either_file_or_backup(self):
+        self.migrate("new")
+        for path in (self.metadata, self.pin, self.backup):
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                path.write_bytes(original + b"\n")
+                edited = self.snapshot()
+                self.migrate("--rollback", expected=ExitCode.CONFIG)
+                self.assertEqual(edited, self.snapshot())
+                path.write_bytes(original)
+
+    def test_later_migration_retains_only_the_latest_step_after_board_change(self):
+        self.migrate("new")
+        context = SdkResolver().resolve(project=self.root)
+        project.set_board(context, "l3_1", project_root=self.root)
+        self.migrate("--rollback", expected=ExitCode.CONFIG)
+        previous = (self.metadata.read_bytes(), self.pin.read_bytes())
+        self.migrate("old")
+        self.migrate("--rollback")
+        self.assertEqual((self.metadata.read_bytes(), self.pin.read_bytes()), previous)
+        self.assertFalse(self.backup.exists())
+
+    def test_declines_to_overwrite_unknown_pin_or_unrelated_backup(self):
+        original = self.pin.read_bytes()
+        for path in (self.pin, self.backup):
+            path.write_bytes(b'{"unexpected": true}\n')
+            before = self.snapshot()
+            self.migrate("new", expected=ExitCode.CONFIG)
+            self.assertEqual(before, self.snapshot())
+            self.pin.write_bytes(original)
+
+    def test_replace_failure_restores_both_files_and_previous_backup(self):
+        self.migrate("new")
+        before = self.snapshot()
+        replace = Path.replace
+        for destination in (self.pin, self.backup):
+            def fail_replace(source, target):
+                if target == destination:
+                    raise OSError("cannot replace file")
+                return replace(source, target)
+
+            with mock.patch.object(Path, "replace", fail_replace):
+                self.migrate("old", expected=ExitCode.CONFIG)
+                if destination == self.pin:
+                    self.migrate("--rollback", expected=ExitCode.CONFIG)
+            self.assertEqual(before, self.snapshot())
+        self.migrate("--rollback")
+        self.assertFalse(self.backup.exists())
+
+    def test_rechecks_for_edits_after_validation(self):
+        resolve = project_model.resolve_project
+        original = self.metadata.read_bytes()
+        edited = self.pin.read_bytes() + b"\n"
+
+        def concurrent_change(*args, **kwargs):
+            result = resolve(*args, **kwargs)
+            self.pin.write_bytes(edited)
+            return result
+
+        with mock.patch.object(project_model, "resolve_project", concurrent_change):
+            self.migrate("new", expected=ExitCode.CONFIG)
+        self.assertEqual(self.pin.read_bytes(), edited)
+        self.assertEqual(self.metadata.read_bytes(), original)
+        self.assertFalse(self.backup.exists())
+
+    def test_rejects_linked_project_files_and_directory(self):
+        self.migrate("new")
+        for path in (self.metadata, self.pin, self.backup, self.metadata.parent):
+            with self.subTest(path=path):
+                outside = path.rename(self.root.parent / path.name)
+                try:
+                    path.symlink_to(outside, target_is_directory=outside.is_dir())
+                except OSError as exc:
+                    outside.rename(path)
+                    self.skipTest(f"symlinks unavailable: {exc}")
+                try:
+                    self.migrate("--rollback", expected=ExitCode.CONFIG)
+                    self.assertTrue(path.is_symlink())
+                    self.assertTrue(outside.exists())
+                finally:
+                    path.unlink()
+                    outside.rename(path)
+
+    def test_requires_unambiguous_registered_destination_or_rollback(self):
+        before = self.snapshot()
+        self.migrate(expected=ExitCode.USAGE)
+        self.migrate("new", "--rollback", expected=ExitCode.USAGE)
+        self.migrate("old", sdk="new", expected=ExitCode.USAGE)
+        self.migrate(str(self.sdk), expected=ExitCode.CONFIG)
+        self.migrate("missing", expected=ExitCode.CONFIG)
+        self.assertEqual(before, self.snapshot())

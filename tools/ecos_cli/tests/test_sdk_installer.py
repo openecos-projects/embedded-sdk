@@ -63,7 +63,9 @@ def create_sdk_fixture(
     (root / "tools" / "ecos_cli" / "src").mkdir()
     fake_cli = root / "tools" / "ecos_cli" / "src" / "ecos_cli"
     fake_cli.mkdir()
-    (fake_cli / "__init__.py").write_text('__version__ = "3.0.0.dev0"\n', encoding="utf-8")
+    (fake_cli / "__init__.py").write_text(
+        '__version__ = "3.0.0.dev0"\n__schema_version__ = "1.0"\n', encoding="utf-8"
+    )
     (fake_cli / "cli.py").write_text("def main():\n    return 0\n", encoding="utf-8")
     manifest = {
         "schema_version": 1,
@@ -96,6 +98,9 @@ def create_sdk_fixture(
 
 
 def fake_python_dependency_install(prefix: Path, **_: object) -> dict[str, object]:
+    root = prefix / installer.PYTHON_DEPENDENCY_RELATIVE_ROOT
+    root.mkdir(parents=True, exist_ok=True)
+    (root / installer.PYTHON_DEPENDENCY_MARKER).write_bytes(b"{}")
     return {
         "state": "installed",
         "root": str(prefix / installer.PYTHON_DEPENDENCY_RELATIVE_ROOT),
@@ -1020,6 +1025,146 @@ class SdkInstallerTest(unittest.TestCase):
 
             with self.assertRaises(installer.InstallerError):
                 installer.validate_layout(sdk_root, sdk_root / "installed")
+
+
+class HostCliInstallationTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.host = self.root / "host"
+        self.registry = self.root / "sdks.json"
+        self.base = self.root / "SDKs"
+        self.profile = self.root / ".bashrc"
+        self.profile.write_bytes(b"# user settings\r\n")
+        for name, fake in (
+            ("install_python_dependencies", fake_python_dependency_install),
+            ("install_host_dependencies", fake_host_dependency_install),
+        ):
+            mocked = patch.object(installer, name, side_effect=fake)
+            mocked.start()
+            self.addCleanup(mocked.stop)
+
+    def source(self, version, cli, schema="1.0"):
+        source = self.root / f"source-{version}"
+        create_sdk_fixture(source, version)
+        (source / "tools/ecos_cli/src/ecos_cli/__init__.py").write_text(
+            f'__version__ = "{cli}"\n__schema_version__ = "{schema}"\n', encoding="utf-8"
+        )
+        return source
+
+    def install(self, source, *options, status=0):
+        output = StringIO()
+        with redirect_stdout(output), redirect_stderr(StringIO()):
+            result = installer.main([
+                "--prefix", str(self.base), "--host-prefix", str(self.host),
+                "--registry", str(self.registry), "--skip-toolchain", "--skip-wlink",
+                "--shell", "bash", "--shell-profile", str(self.profile), "--format", "json",
+                *options,
+            ], sdk_root=source)
+        self.assertEqual(result, status, output.getvalue())
+        return json.loads(output.getvalue())["data"]
+
+    def contents(self):
+        return {p.relative_to(self.host): p.read_bytes() for p in self.host.rglob("*") if p.is_file()}
+
+    def test_older_sdk_keeps_newer_cli_unless_explicitly_allowed(self):
+        source = self.source("3.9.0", "3.9.0")
+        self.install(self.source("3.10.0", "3.10.0.dev1"))
+        before = self.contents()
+        preview = self.install(source, "--dry-run", "--force")["host_cli"]
+        actual = self.install(source, "--force")["host_cli"]
+        self.assertEqual(actual, preview)
+        self.assertEqual(actual["action"], "keep")
+        self.assertEqual(actual["installed_version"], "3.10.0.dev1")
+        self.assertEqual(actual["incoming_version"], "3.9.0")
+        self.assertEqual(self.contents(), before)
+        self.assertEqual(SdkRegistry(self.registry).active_name(), "3.9.0")
+        allowed = self.install(source, "--allow-cli-downgrade")
+        self.assertEqual(allowed["host_cli"]["action"], "downgrade")
+        self.assertEqual(installer.installed_cli_version(self.host), "3.9.0")
+
+    def test_no_activate_preserves_host_but_bootstraps_if_absent(self):
+        new = self.source("3.2.0", "3.2.0")
+        cold = self.install(self.source("3.1.1", "3.1.1"), "--no-activate")
+        self.assertEqual(cold["host_cli"]["action"], "install")
+        self.assertIsNone(SdkRegistry(self.registry).active_name())
+        SdkRegistry(self.registry).use("3.1.1")
+        before = self.contents()
+        self.assertEqual(self.install(new, "--no-activate")["host_cli"]["action"], "keep")
+        self.assertEqual(SdkRegistry(self.registry).active_name(), "3.1.1")
+        self.assertEqual(self.contents(), before)
+        self.assertEqual(self.install(new)["host_cli"]["action"], "upgrade")
+        self.assertEqual(installer.installed_cli_version(self.host), "3.2.0")
+
+    def test_incompatible_schema_and_unknown_launcher_fail_before_sdk_writes(self):
+        self.install(self.source("3.1.0", "3.1.0", schema="2.0"), status=3)
+        self.assertFalse(self.host.exists())
+        launcher = self.host / "bin/ecos"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_bytes(b"custom command")
+        self.install(self.source("3.2.0", "3.2.0"), "--force", status=3)
+        self.assertEqual(launcher.read_bytes(), b"custom command")
+        self.assertFalse(self.base.exists())
+        self.assertFalse(self.registry.exists())
+
+    def test_direct_publication_rejects_stale_plan_and_keeps_other_files(self):
+        source = self.source("3.2.0", "3.2.0")
+        plan = installer.plan_host_cli(source, self.host)
+        installer.install_host_cli(self.source("3.1.0", "3.2.0rc1"), self.host)
+        marker = self.host / "lib/ecos/cli/custom.txt"
+        marker.write_bytes(b"custom")
+        with self.assertRaisesRegex(installer.InstallerError, "plan changed"):
+            installer.install_host_cli(source, self.host, expected_plan=plan)
+        self.assertEqual(installer.install_host_cli(source, self.host)["action"], "upgrade")
+        self.assertEqual(marker.read_bytes(), b"custom")
+        self.assertFalse(self.registry.exists())
+
+    def test_registry_failure_restores_cli_profile_and_active_sdk(self):
+        self.install(self.source("3.1.0", "3.1.0"))
+        self.profile.write_bytes(b"# user settings\r\n")
+        dependency = self.host / installer.PYTHON_DEPENDENCY_RELATIVE_ROOT / "previous.py"
+        dependency.write_bytes(b"# previous CLI dependencies")
+        before = self.contents()
+        registry = self.registry.read_bytes()
+        with patch.object(SdkRegistry, "register", side_effect=OSError("registry write failed")):
+            self.install(self.source("3.2.0", "3.2.0"), status=5)
+        self.assertEqual(self.contents(), before)
+        self.assertEqual(self.profile.read_bytes(), b"# user settings\r\n")
+        self.assertEqual(self.registry.read_bytes(), registry)
+        self.assertFalse((self.base / "3.2.0").exists())
+        self.assertTrue((self.base / "3.1.0").is_dir())
+
+    def test_partial_publication_restores_launchers_and_completions(self):
+        installer.install_host_cli(self.source("3.1.0", "3.1.0"), self.host)
+        before = self.contents()
+        replace = Path.replace
+
+        def fail_last_file(path, target):
+            if target == self.host / installer.HOST_LAUNCH_RELATIVE_PATH and any(
+                part.startswith(".ecos-cli-stage-") for part in path.parts
+            ):
+                raise OSError("descriptor locked")
+            return replace(path, target)
+
+        with patch.object(Path, "replace", fail_last_file):
+            with self.assertRaisesRegex(OSError, "descriptor locked"):
+                installer.install_host_cli(self.source("3.2.0", "3.2.0"), self.host)
+        self.assertEqual(self.contents(), before)
+
+    def test_rollback_preserves_reused_and_modified_releases(self):
+        root = self.base / "3.1.0"
+        source = self.source("3.1.0", "3.1.0")
+        registry = SdkRegistry(self.registry)
+        new = installer.install_sdk_core(source, root, host_prefix=self.host)
+        reused = installer.install_sdk_core(source, root, host_prefix=self.host)
+        installer.rollback_sdk_installation(registry, reused)
+        self.assertTrue(root.is_dir())
+        marker = root / "user-file"
+        marker.write_bytes(b"keep")
+        with self.assertRaisesRegex(installer.InstallerError, "modified SDK"):
+            installer.rollback_sdk_installation(registry, new)
+        self.assertEqual(marker.read_bytes(), b"keep")
 
 
 if __name__ == "__main__":

@@ -56,6 +56,10 @@ def print_help() -> None:
     print("Usage: ecos [--sdk NAME|VERSION|PATH] <command> [options]")
     print()
     print("Python commands:")
+    print("  sdk available                    List published SDK releases")
+    print("  sdk install VERSION              Install a verified release alongside existing SDKs")
+    print("  sdk update                       Check for or install a newer SDK")
+    print("  self update                      Update the managed host CLI")
     print("  sdk register PATH                Register an SDK checkout or installation")
     print("  sdk list                         List registered SDK versions")
     print("  sdk current                      Show the SDK selected by fixed priority")
@@ -72,6 +76,7 @@ def print_help() -> None:
     print("  schema list|describe|validate    Inspect and check manifest schemas")
     print("  project list                     List SDK examples and compatible Boards")
     print("  project create EXAMPLE           Create a project from an SDK example")
+    print("  project migrate [SELECTOR]       Preview, migrate or roll back a project SDK")
     print("  project info                     Inspect the selected project state")
     print("  project set-board BOARD          Select a Board and its mapped Target")
     print("  project set-target TARGET        Select a Target and clear the Board")
@@ -137,6 +142,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     command, command_args = arguments[0], arguments[1:]
     if command == "sdk":
         return run_sdk(command_args, global_sdk=sdk_selector)
+    if command == "self":
+        from .cli_sdk import run_self
+
+        return run_self(command_args)
+    if command == "project" and command_args[:1] == ["migrate"]:
+        # A stale project pin must not prevent selecting a valid migration target.
+        from .cli_project import run_migrate
+
+        return run_migrate(command_args[1:], global_sdk=sdk_selector)
     if command == "completion":
         return run_completion(command_args)
     if command == "schema" and sdk_selector is None:
