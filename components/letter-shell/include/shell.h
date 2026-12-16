@@ -464,7 +464,13 @@ typedef struct shell_command
         struct
         {
             unsigned char permission : 8;                       /**< command权限 */
+#ifdef _MSC_VER
+            /* Match the surrounding byte-sized bit fields. MSVC otherwise
+             * starts the enum in a new word outside the attr.value flags. */
+            unsigned char type : 4;
+#else
             ShellCommandType type : 4;                          /**< command类型 */
+#endif
             unsigned char enableUnchecked : 1;                  /**< 在未校验密码的情况下可用 */
             unsigned char disableReturn : 1;                    /**< 禁用返回值输出 */
             unsigned char readOnly : 1;                         /**< 只读 */

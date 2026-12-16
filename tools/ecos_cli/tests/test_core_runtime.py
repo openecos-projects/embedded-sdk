@@ -31,6 +31,9 @@ class CoreRuntimeTest(unittest.TestCase):
                 f"-DCONFIG_ECOS_ERROR_DESCRIPTIONS={descriptions}",
                 "-I",
                 str(CORE_ROOT / "include"),
+                # Keep the host assert.h ahead of the SDK libc subset.
+                "-idirafter",
+                str(SDK_ROOT / "components" / "libc" / "include"),
                 str(CORE_ROOT / "src" / "error.c"),
                 str(CORE_ROOT / "src" / "log.c"),
                 str(CORE_ROOT / "tests" / "test_core_runtime.c"),
@@ -65,6 +68,9 @@ class CoreRuntimeTest(unittest.TestCase):
                 "-DCONFIG_ECOS_LOG_SOURCE_LOCATION=0",
                 "-I",
                 str(CORE_ROOT / "include"),
+                # Keep the host assert.h ahead of the SDK libc subset.
+                "-idirafter",
+                str(SDK_ROOT / "components" / "libc" / "include"),
                 "-I",
                 str(SDK_ROOT / "boards" / "include"),
                 "-I",

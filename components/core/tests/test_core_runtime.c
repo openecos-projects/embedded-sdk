@@ -271,6 +271,12 @@ static void test_log_truncation(void)
     assert(capture.size < CONFIG_ECOS_LOG_BUFFER_SIZE);
     assert(capture.size >= 5u);
     assert(memcmp(capture.data + capture.size - 5u, "...\r\n", 5u) == 0);
+
+    /* A width larger than uint32_t must truncate rather than wrap or spin. */
+    result = ecos_log_write(ECOS_LOG_INFO, "core", NULL, 0,
+                            "%4294967296u", 1u);
+    assert(result == CONFIG_ECOS_LOG_BUFFER_SIZE - 1);
+    assert(memcmp(capture.data + capture.size - 5u, "...\r\n", 5u) == 0);
 }
 
 int main(void)

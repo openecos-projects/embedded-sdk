@@ -1,4 +1,5 @@
 #include "ecos/log.h"
+#include "ecos/internal/format_digits.h"
 
 #include <stdint.h>
 
@@ -51,75 +52,14 @@ static void buffer_append_string(log_buffer_t *buffer, const char *value)
 {
     const char *text = value != (const char *)0 ? value : "(null)";
 
-    while (*text != '\0')
+    while (!buffer->truncated && *text != '\0')
         buffer_append_char(buffer, *text++);
 }
 
 static void buffer_append_repeat(log_buffer_t *buffer, char value, unsigned count)
 {
-    while (count-- != 0u)
+    while (!buffer->truncated && count-- != 0u)
         buffer_append_char(buffer, value);
-}
-
-static size_t decimal_digits(uint64_t value, char *digits)
-{
-    static const uint64_t powers[] = {
-        UINT64_C(10000000000000000000),
-        UINT64_C(1000000000000000000),
-        UINT64_C(100000000000000000),
-        UINT64_C(10000000000000000),
-        UINT64_C(1000000000000000),
-        UINT64_C(100000000000000),
-        UINT64_C(10000000000000),
-        UINT64_C(1000000000000),
-        UINT64_C(100000000000),
-        UINT64_C(10000000000),
-        UINT64_C(1000000000),
-        UINT64_C(100000000),
-        UINT64_C(10000000),
-        UINT64_C(1000000),
-        UINT64_C(100000),
-        UINT64_C(10000),
-        UINT64_C(1000),
-        UINT64_C(100),
-        UINT64_C(10),
-        UINT64_C(1)
-    };
-    size_t count = 0u;
-    size_t index;
-    int started = 0;
-
-    for (index = 0u; index < sizeof(powers) / sizeof(powers[0]); ++index) {
-        unsigned digit = 0u;
-
-        while (value >= powers[index]) {
-            value -= powers[index];
-            ++digit;
-        }
-        if (digit != 0u || started != 0 || powers[index] == UINT64_C(1)) {
-            digits[count++] = (char)('0' + digit);
-            started = 1;
-        }
-    }
-    return count;
-}
-
-static size_t hexadecimal_digits(uint64_t value, int uppercase, char *digits)
-{
-    const char *alphabet = uppercase != 0 ?
-                           "0123456789ABCDEF" : "0123456789abcdef";
-    char reversed[16];
-    size_t count = 0u;
-    size_t index;
-
-    do {
-        reversed[count++] = alphabet[(unsigned)(value & UINT64_C(0x0f))];
-        value >>= 4;
-    } while (value != 0u);
-
-    for (index = 0u; index < count; ++index)
-        digits[index] = reversed[count - index - 1u];
-    return count;
 }
 
 static void buffer_append_number(log_buffer_t *buffer,
@@ -130,10 +70,10 @@ static void buffer_append_number(log_buffer_t *buffer,
                                  unsigned width,
                                  char padding)
 {
-    char digits[20];
+    char digits[ECOS_INTEGER_DIGITS];
     size_t count = base == 16u ?
-                   hexadecimal_digits(magnitude, uppercase, digits) :
-                   decimal_digits(magnitude, digits);
+                   ecos_hexadecimal_digits(magnitude, uppercase, digits) :
+                   ecos_decimal_digits(magnitude, digits);
     unsigned total = (unsigned)count + (negative != 0 ? 1u : 0u);
     size_t index;
 
@@ -143,22 +83,15 @@ static void buffer_append_number(log_buffer_t *buffer,
         buffer_append_repeat(buffer, padding, width - total);
     if (negative != 0 && padding != '0')
         buffer_append_char(buffer, '-');
-    for (index = 0u; index < count; ++index)
+    for (index = 0u; !buffer->truncated && index < count; ++index)
         buffer_append_char(buffer, digits[index]);
-}
-
-static uint64_t signed_magnitude(int64_t value)
-{
-    if (value >= 0)
-        return (uint64_t)value;
-    return (uint64_t)(-(value + 1)) + UINT64_C(1);
 }
 
 static void buffer_append_format(log_buffer_t *buffer,
                                  const char *format,
                                  va_list arguments)
 {
-    while (*format != '\0') {
+    while (!buffer->truncated && *format != '\0') {
         char padding = ' ';
         unsigned width = 0u;
         int length = 0;
@@ -178,7 +111,9 @@ static void buffer_append_format(log_buffer_t *buffer,
             ++format;
         }
         while (*format >= '0' && *format <= '9') {
-            width = width * 10u + (unsigned)(*format - '0');
+            /* Wider values are indistinguishable after truncation. */
+            if (width < CONFIG_ECOS_LOG_BUFFER_SIZE)
+                width = width * 10u + (unsigned)(*format - '0');
             ++format;
         }
         if (*format == 'l') {
@@ -219,7 +154,7 @@ static void buffer_append_format(log_buffer_t *buffer,
             else
                 value = va_arg(arguments, int);
             buffer_append_number(buffer,
-                                 signed_magnitude(value),
+                                 ecos_signed_magnitude(value),
                                  value < 0,
                                  10u,
                                  0,
@@ -360,16 +295,18 @@ int ecos_log_vwrite(ecos_log_level_t level,
 #endif
     buffer_append_format(&buffer, format, arguments);
 #if defined(CONFIG_ECOS_LOG_SOURCE_LOCATION) && CONFIG_ECOS_LOG_SOURCE_LOCATION
-    buffer_append_string(&buffer, " @ ");
-    buffer_append_string(&buffer, source_basename(file));
-    buffer_append_char(&buffer, ':');
-    buffer_append_number(&buffer,
-                         signed_magnitude((int64_t)line),
-                         line < 0,
-                         10u,
-                         0,
-                         0u,
-                         ' ');
+    if (!buffer.truncated) {
+        buffer_append_string(&buffer, " @ ");
+        buffer_append_string(&buffer, source_basename(file));
+        buffer_append_char(&buffer, ':');
+        buffer_append_number(&buffer,
+                             ecos_signed_magnitude((int64_t)line),
+                             line < 0,
+                             10u,
+                             0,
+                             0u,
+                             ' ');
+    }
 #else
     (void)file;
     (void)line;

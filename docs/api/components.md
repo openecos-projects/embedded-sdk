@@ -26,13 +26,19 @@ int vsnprintf(char *str, size_t size, const char *fmt, va_list args);
 int snprintf(char *buffer, size_t size, const char *format, ...);
 ```
 
+`snprintf` 和 `vsnprintf` 返回完整输出长度，不含结尾的 `\0`。目标容量为 0
+时可以传入 `NULL` 计算所需长度。容量非零时最多写入 `size - 1` 个字符并
+补上终止符。格式宽度或所需长度超出 `int` 范围时返回 `-1`。整数转换支持
+`d`、`i`、`u`、`x`、`X` 和 `l`、`ll`、`z` 长度修饰符。
+
 string.h：
 
 ```c
 void* memcpy(void* dest, const void* src, size_t n);
 void* memset(void* s, int c, size_t n);
 size_t strlen(const char* s);
-size_t memcmp(const void* ptr1, const void* ptr2, size_t num);  /* 注意：返回 size_t，非标准 */
+size_t memcmp(const void* ptr1, const void* ptr2, size_t num);  /* SDK 3.x 兼容接口 */
+int ecos_memcmp(const void *left, const void *right, size_t count);
 char* strchr(const char* str, int c);
 int strcmp(const char* src, const char* dst);
 char* strcpy(char* dst, const char* src);
@@ -51,8 +57,10 @@ assert(expr, fmt, ...);
 `ECOS_PANIC` 打印并停机），发布构建中展开为 `((void)0)`。与标准 C 的
 `assert` 不同，必须提供 `fmt` 参数。
 
-注意：这是 libc **子集**，没有文件 IO、浮点格式化等；`memcmp` 的
-返回类型是 `size_t`（标准 C 为 `int`），比较结果请只判断是否为 0。
+这是 libc **子集**，不提供文件 IO 或浮点格式化。SDK 3.x 的 `memcmp`
+保留 `size_t` 返回类型，用于判断相等。需要排序时使用 `ecos_memcmp`，
+它按无符号字节比较，返回负数、0 或正数。`strncpy` 复制至源字符串的
+终止符后将目标余下部分补零，源长达到 `len` 时不额外写入终止符。
 堆分配由独立的 heap 组件提供（见下节）。
 
 ## heap（动态内存分配）
@@ -83,7 +91,10 @@ size_t ecos_heap_free_bytes(ecos_heap_zone_t zone);
 ```
 
 - 内存池由 Target 启动代码在 `main` 之前注册；未注册时分配返回 `NULL`。
-- 分配器为 K&R 风格首次适配空闲链表，4 字节对齐，`free` 合并相邻空闲块。
+- 分配器为 K&R 风格首次适配空闲链表，RV32 上 4 字节对齐，`free` 合并相邻空闲块。
+- 池首尾向内对齐。空地址、地址回绕、对齐后容量不足或可用区重叠时，
+  `ecos_heap_add_pool()` 返回 `ECOS_ERR_INVALID_ARGUMENT`。申请长度溢出时分配返回
+  `NULL`，`realloc` 失败保留原分配及其内容。
 - 单线程裸机模型：接口无锁，不要在中断与主流程中并发调用。
 - `ecos_heap_free_bytes()` 返回该 zone 的空闲总量（含碎片，单次最大分配
   可能更小）。

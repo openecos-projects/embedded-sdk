@@ -408,11 +408,15 @@ void shellPrint(Shell *shell, const char *fmt, ...)
     va_start(vargs, fmt);
     len = vsnprintf(buffer, SHELL_PRINT_BUFFER, fmt, vargs);
     va_end(vargs);
-    if (len > SHELL_PRINT_BUFFER)
+    if (len <= 0)
     {
-        len = SHELL_PRINT_BUFFER;
+        return;
     }
-    shell->write(buffer, len);
+    if (len >= SHELL_PRINT_BUFFER)
+    {
+        len = SHELL_PRINT_BUFFER - 1;
+    }
+    shell->write(buffer, (unsigned short)len);
 }
 #endif
 
