@@ -53,6 +53,7 @@
       "boards/UserBSP",
       "components/core/tests",
       "devices/esp01s_at/tests",
+      "devices/st7789/tests",
       "drivers/i2c/tests",
       "drivers/qspi/tests",
       "drivers/spi/tests"

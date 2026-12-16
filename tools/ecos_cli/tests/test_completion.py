@@ -43,6 +43,7 @@ class CompletionTest(unittest.TestCase):
                 self.assertIn("validate", generated)
                 self.assertIn("uninstall", generated)
                 self.assertIn("-l name" if shell == "fish" else "--name", generated)
+                self.assertIn("-l example" if shell == "fish" else "--example", generated)
                 self.assertIn("completion", generated)
                 self.assertIn("powershell", generated)
                 self.assertNotIn("init_project", generated)

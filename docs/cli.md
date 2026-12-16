@@ -212,11 +212,15 @@ SHA-256 校验。`--force` 允许替换无效安装；正常且匹配的安装�
 使用以下只读命令查看可创建的工程、有效能力需求和兼容 Board：
 
 ```bash
-ecos project list [--format text|json]
+ecos project list [--example NAME] [--format text|json]
 ```
 
 列表从 SDK 的 Example、Component、Board 和 Target 清单实时解析兼容关系。清单损坏或
 Example 名称重名时命令明确失败，不生成临时工程或 `.ecos` 派生文件。
+
+指定 `--example NAME` 时，命令仍检查所有 Example 清单的名称和唯一性，保留完整的
+Board 目录，只解析指定 Example 及各 Board 所需的组件和兼容关系。JSON 中的
+`data.examples` 只包含该 Example。名称不存在时返回 `ECOS_PROJECT_EXAMPLE_NOT_FOUND`。
 
 工程创建的正式接口为：
 
@@ -245,6 +249,7 @@ ecos project create EXAMPLE [--name NAME] [--path DIRECTORY]
 ```bash
 ecos project list
 ecos project list --format json
+ecos project list --example hello --format json
 ecos project create hello
 ecos project create hello --board starrysky-l4-c1
 ecos project create hello --name my-app

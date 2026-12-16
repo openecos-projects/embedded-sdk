@@ -193,6 +193,121 @@ class BuildContractTest(unittest.TestCase):
         workspace.mkdir()
         self.project = create_project(self.sdk, workspace)
         self.output = self.project / "build"
+        self.generated = self.project / ".ecos/generated"
+
+    def generated_snapshot(self, *, backdate=False):
+        snapshot = {}
+        for path in self.generated.rglob("*"):
+            if path.is_file():
+                if backdate:
+                    # Use a distinct old timestamp, even on coarse filesystems.
+                    stamp = 1_600_000_000_123_456_700
+                    os.utime(path, ns=(stamp, stamp))
+                name = path.relative_to(self.generated).as_posix()
+                snapshot[name] = (path.read_bytes(), path.stat().st_mtime_ns)
+        return snapshot
+
+    def test_source_edit_preserves_unchanged_build_inputs(self):
+        first = configuration.configure_project(self.context, project_root=self.project)
+        before = self.generated_snapshot(backdate=True)
+        (self.project / "main.c").write_text("int main(void) { return 1; }\n", encoding="utf-8")
+        preview = configuration.configure_project(
+            self.context, project_root=self.project, dry_run=True
+        )
+        self.assertTrue(preview.data["changed"])
+        self.assertEqual(self.generated_snapshot(), before)
+
+        result = configuration.configure_project(self.context, project_root=self.project)
+        self.assertTrue(result.data["changed"])
+        self.assertNotEqual(first.data["source_fingerprint"], result.data["source_fingerprint"])
+        after = self.generated_snapshot()
+        for name in ("configuration.fingerprint", "resolved-project.json"):
+            old, old_time = before.pop(name)
+            new, new_time = after.pop(name)
+            self.assertNotEqual(old, new)
+            self.assertGreater(new_time, old_time)
+        self.assertEqual(before, after)
+        self.assertEqual(configuration.load_resolved_project(self.project), result.resolved)
+
+    def test_configure_updates_changed_header_and_repairs_tampered_outputs(self):
+        with (self.target / "ecos-soc.yml").open("a", encoding="utf-8") as stream:
+            stream.write("  kconfig: Kconfig\n")
+        (self.target / "Kconfig").write_text(
+            'config LEVEL\n    int "Level"\n    default 1\n', encoding="utf-8"
+        )
+        configuration.configure_project(self.context, project_root=self.project)
+        before = self.generated_snapshot(backdate=True)
+        (self.project / ".ecos/project.config").write_text("CONFIG_LEVEL=2\n", encoding="utf-8")
+        configuration.configure_project(self.context, project_root=self.project)
+        after = self.generated_snapshot()
+        self.assertIn(b"#define CONFIG_LEVEL 2", after["sdkconfig.h"][0])
+        self.assertGreater(after["sdkconfig.h"][1], before["sdkconfig.h"][1])
+        resources = "include/ecos/board_resources.h"
+        self.assertEqual(before[resources], after[resources])
+
+        after = self.generated_snapshot(backdate=True)
+        header = self.generated / "sdkconfig.h"
+        header.write_bytes(after["sdkconfig.h"][0].replace(b"LEVEL 2", b"LEVEL 9"))
+        stamp = after["sdkconfig.h"][1]
+        os.utime(header, ns=(stamp, stamp))
+        (self.generated / "sdkconfig.cmake").unlink()
+        result = configuration.configure_project(self.context, project_root=self.project)
+        self.assertTrue(result.data["changed"])
+        repaired = self.generated_snapshot()
+        for name in ("sdkconfig.h", "sdkconfig.cmake"):
+            self.assertEqual(repaired[name][0], after[name][0])
+            self.assertGreater(repaired[name][1], after[name][1])
+
+    def test_configure_does_not_reuse_linked_headers_or_directories(self):
+        configuration.configure_project(self.context, project_root=self.project)
+        before = self.generated_snapshot(backdate=True)
+        for name in ("sdkconfig.h", "include"):
+            path = self.generated / name
+            external = path.rename(self.project.parent / name)
+            try:
+                path.symlink_to(external, target_is_directory=external.is_dir())
+            except OSError as exc:
+                self.skipTest(f"symlinks unavailable: {exc}")
+        result = configuration.configure_project(self.context, project_root=self.project)
+        self.assertTrue(result.data["changed"])
+        self.assertFalse((self.generated / "include").is_symlink())
+        for name in ("sdkconfig.h", "include/ecos/board_resources.h"):
+            path = self.generated / name
+            self.assertFalse(path.is_symlink())
+            self.assertEqual(path.read_bytes(), before[name][0])
+            self.assertGreater(path.stat().st_mtime_ns, before[name][1])
+            self.assertEqual((self.project.parent / name).read_bytes(), before[name][0])
+
+    def test_configure_refuses_linked_output_root(self):
+        configuration.configure_project(self.context, project_root=self.project)
+        external = self.generated.rename(self.project.parent / "external")
+        try:
+            self.generated.symlink_to(external, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"symlinks unavailable: {exc}")
+        with self.assertRaises(configuration.ConfigurationWriteError):
+            configuration.configure_project(self.context, project_root=self.project)
+        self.assertTrue(self.generated.is_symlink())
+        self.assertTrue((external / "sdkconfig.h").is_file())
+
+    def test_failed_install_rolls_back_entire_generated_directory(self):
+        configuration.configure_project(self.context, project_root=self.project)
+        before = self.generated_snapshot(backdate=True)
+        (self.project / "main.c").write_text("int main(void) { return 2; }\n", encoding="utf-8")
+        replace = Path.replace
+
+        def fail_install(source, destination):
+            if source.name.startswith(".generated.ecos-") and destination == self.generated:
+                self.assertEqual(source.parent, destination.parent)
+                self.assertFalse(destination.exists())
+                raise OSError("simulated install failure")
+            return replace(source, destination)
+
+        with mock.patch.object(Path, "replace", fail_install):
+            with self.assertRaisesRegex(configuration.ConfigurationWriteError, "simulated"):
+                configuration.configure_project(self.context, project_root=self.project)
+        self.assertEqual(self.generated_snapshot(), before)
+        self.assertFalse(list(self.generated.parent.glob(".generated.*")))
 
     def write_cache(self, **overrides):
         fields = {

@@ -110,7 +110,7 @@ class ProjectCreateTest(unittest.TestCase):
             )
         return result, json.loads(output.getvalue())
 
-    def run_list_json(self, sdk: Path) -> tuple[int, dict]:
+    def run_list_json(self, sdk: Path, *arguments: str) -> tuple[int, dict]:
         output = StringIO()
         with redirect_stdout(output):
             result = main(
@@ -119,6 +119,7 @@ class ProjectCreateTest(unittest.TestCase):
                     str(sdk),
                     "project",
                     "list",
+                    *arguments,
                     "--format",
                     "json",
                 ]
@@ -181,6 +182,83 @@ class ProjectCreateTest(unittest.TestCase):
                 by_name["pwm-basic"]["supported_boards"], ["starrysky-l4"]
             )
             self.assertEqual(by_name["pwm-basic"]["requires"], ["pwm-output"])
+
+    def test_project_list_filters_before_resolving_compatibility(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = create_sdk(Path(directory) / "sdk")
+            manifest = sdk / "examples/get-started/hello/ecos-example.yml"
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8")
+                + "unsupported_boards: [starrysky-l3-1]\n",
+                encoding="utf-8",
+            )
+            result, full = self.run_list_json(sdk)
+            self.assertEqual(result, ExitCode.OK, full)
+            selected = full["data"]["examples"][0]
+            self.assertEqual(selected["name"], "hello")
+            self.assertEqual(selected["supported_boards"], ["starrysky-l4"])
+
+            with mock.patch.object(
+                project_model, "_resolve_components", wraps=project_model._resolve_components
+            ) as resolve:
+                result, filtered = self.run_list_json(sdk, "--example", "hello")
+
+            self.assertEqual(result, ExitCode.OK, filtered)
+            self.assertEqual(resolve.call_count, 1 + len(full["data"]["boards"]))
+            full["data"]["examples"] = [selected]
+            self.assertEqual(filtered, full)
+
+    def test_project_list_filter_validates_names_globally(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = create_sdk(Path(directory) / "sdk")
+            for name, exit_code, diagnostic in (
+                ("../hello", ExitCode.USAGE, "ECOS_PROJECT_INVALID_ARGUMENT"),
+                ("missing", ExitCode.CONFIG, "ECOS_PROJECT_EXAMPLE_NOT_FOUND"),
+            ):
+                with self.subTest(name=name):
+                    result, payload = self.run_list_json(sdk, "--example", name)
+                    self.assertEqual(result, exit_code, payload)
+                    self.assertEqual(payload["command"], "project.list")
+                    self.assertEqual(payload["diagnostics"][0]["code"], diagnostic)
+
+            duplicate = sdk / "examples/duplicate/ecos-example.yml"
+            duplicate.parent.mkdir()
+            duplicate.write_bytes((sdk / "examples/hello_world/ecos-example.yml").read_bytes())
+            result, payload = self.run_list_json(sdk, "--example=hello")
+            self.assertEqual(result, ExitCode.CONFIG, payload)
+            self.assertEqual(
+                payload["diagnostics"][0]["code"], "ECOS_PROJECT_EXAMPLE_AMBIGUOUS"
+            )
+
+    def test_project_list_filter_rechecks_board_component_headers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = create_sdk(Path(directory).resolve() / "sdk")
+            manifest = sdk / "examples/hello_world/ecos-example.yml"
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8") + "components: [demo]\n",
+                encoding="utf-8",
+            )
+            (sdk / "components/ecos-component.yml").write_text(
+                "schema: 1\nid: demo\ninclude_dirs: [include]\n", encoding="utf-8"
+            )
+            header = sdk / "components/include/demo.h"
+            header.parent.mkdir()
+            header.write_bytes(b"/* demo */")
+            original_read = Path.read_bytes
+            reads = 0
+
+            def read(path):
+                nonlocal reads
+                if path == header:
+                    reads += 1
+                    if reads == 2:
+                        raise OSError("second header read failed")
+                return original_read(path)
+
+            with mock.patch.object(Path, "read_bytes", read):
+                result, payload = self.run_list_json(sdk, "--example", "hello_world")
+            self.assertEqual(result, ExitCode.CONFIG, payload)
+            self.assertIn("second header read failed", payload["diagnostics"][0]["message"])
 
     def test_project_list_discovers_components_once_per_invocation(self):
         with tempfile.TemporaryDirectory() as directory:

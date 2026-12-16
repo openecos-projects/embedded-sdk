@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
-import {CliClient} from "./client";
+import {CliClient, CliRun} from "./client";
 import {cliArguments, CliDiagnostic, CliEnvelope} from "./contract";
 import {resolveLauncher} from "./launcher";
 
@@ -17,12 +17,18 @@ interface ProjectInfo {
   outputs: {elf?: string};
 }
 
-interface BoardCatalog {
-  boards: {id: string; name: string; target: string; profiles: string[]}[];
+interface ExampleCatalog {
+  boards: {id: string; name: string; target: string}[];
+  examples: {name: string; supported_boards: string[]}[];
 }
 
-interface ExampleCatalog {
-  examples: {name: string; supported_boards: string[]}[];
+// Older CLI versions report unknown options as generic argparse usage errors.
+function unsupportedExampleFilter(result: CliRun, extras: readonly string[]): boolean {
+  const {command, status, diagnostics} = result.envelope;
+  return command === "project.list" && extras.length === 2 && extras[0] === "--example" &&
+    result.exitCode === 2 && status === "error" && diagnostics.length === 1 &&
+    diagnostics[0].severity === "error" && diagnostics[0].code === "ECOS_USAGE_INVALID_ARGUMENTS" &&
+    diagnostics[0].message === `unrecognized arguments: --example ${extras[1]}`;
 }
 
 interface BoardDescription {
@@ -176,8 +182,11 @@ class EcosWorkspace implements vscode.TaskProvider {
       command, args, root, vscode.workspace.isTrusted, signal,
       (message) => channel.append(message)
     );
+    if (unsupportedExampleFilter(result, extras)) {
+      return this.invoke<T>(root, command, [], signal, showOutput);
+    }
     if (result.envelope.diagnostics.length ||
-        ["project.info", "toolchain.status", "validate", "configure", "build", "clean",
+        ["project.info", "project.list", "toolchain.status", "validate", "configure", "build", "clean",
           "flash", "project.set-board", "project.set-profile", "toolchain.install"].includes(command)) {
       this.publish(root, command, result.envelope.diagnostics);
     }
@@ -283,16 +292,14 @@ class EcosWorkspace implements vscode.TaskProvider {
     this.requireTrusted();
     const state = await this.chooseProject();
     if (!state?.info) { return; }
-    const [catalog, examples] = await Promise.all([
-      this.invoke<BoardCatalog>(state.root, "board.list"),
-      this.invoke<ExampleCatalog>(state.root, "project.list"),
-    ]);
-    const example = examples.data?.examples.find((item) => item.name === state.info?.example);
+    const name = state.info.example;
+    const catalog = await this.invoke<ExampleCatalog>(state.root, "project.list", ["--example", name]);
+    const example = catalog.data?.examples.find((item) => item.name === name);
     const supported = new Set(example?.supported_boards || []);
     const choices = (catalog.data?.boards || []).filter((board) => supported.has(board.id)).map((board) => ({
       label: board.name,
       description: board.id,
-      detail: `Compatible with ${state.info?.example}; Target ${board.target}`,
+      detail: `Compatible with ${name}; Target ${board.target}`,
       id: board.id,
     }));
     const selected = await vscode.window.showQuickPick(choices, {placeHolder: "Compatible Boards"});
@@ -300,7 +307,7 @@ class EcosWorkspace implements vscode.TaskProvider {
     const board = await this.invoke<BoardDescription>(state.root, "board.describe", [selected.id]);
     await this.invoke(state.root, "project.set-board", [selected.id, "--dry-run"]);
     const confirmed = await vscode.window.showInformationMessage(
-      `${selected.id} is compatible with ${state.info.example}. Target: ${board.data?.target}. Switch Board?`,
+      `${selected.id} is compatible with ${name}. Target: ${board.data?.target}. Switch Board?`,
       {modal: true}, "Switch Board"
     );
     if (confirmed === "Switch Board") {

@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -503,35 +504,54 @@ def _json_content(value: dict[str, Any]) -> str:
     return json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
 
 
-def _existing_matches(directory: Path, files: dict[str, str]) -> bool:
-    if not directory.is_dir():
-        return False
-    for name, expected in files.items():
+def _is_reparse_point(info: os.stat_result) -> bool:
+    # Includes Windows directory junctions on Python versions before 3.12.
+    return bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _generated_changes(
+    directory: Path, files: dict[str, str]
+) -> tuple[bool, dict[str, tuple[int, int]]]:
+    """Check the entire output tree and retain timestamps of byte-identical files."""
+    for root in (directory.parent, directory):
         try:
-            if (directory / name).read_text(encoding="utf-8") != expected:
-                return False
-        except OSError:
-            return False
-    existing_files = {
-        path.relative_to(directory).as_posix()
-        for path in directory.rglob("*")
-        if path.is_file()
+            info = root.lstat()
+        except FileNotFoundError:
+            return True, {}
+        except OSError as exc:
+            raise ConfigurationWriteError(f"cannot inspect {root}: {exc}") from exc
+        if not stat.S_ISDIR(info.st_mode) or _is_reparse_point(info):
+            raise ConfigurationWriteError(f"expected a regular directory: {root}")
+
+    expected_dirs = {
+        parent.as_posix() for name in files for parent in Path(name).parents
     }
-    existing_directories = {
-        path.relative_to(directory).as_posix()
-        for path in directory.rglob("*")
-        if path.is_dir()
-    }
-    expected_directories: set[str] = set()
-    for name in files:
-        parent = Path(name).parent
-        while parent != Path("."):
-            expected_directories.add(parent.as_posix())
-            parent = parent.parent
-    return existing_files == set(files) and existing_directories == expected_directories
+    times: dict[str, tuple[int, int]] = {}
+    stale = False
+    pending = [directory]
+    try:
+        while pending:
+            for path in pending.pop().iterdir():
+                name = path.relative_to(directory).as_posix()
+                info = path.lstat()
+                if _is_reparse_point(info):
+                    stale = True
+                elif name in expected_dirs and stat.S_ISDIR(info.st_mode):
+                    pending.append(path)
+                elif name in files and stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                    expected = files[name].encode("utf-8")
+                    if info.st_size == len(expected) and path.read_bytes() == expected:
+                        times[name] = (info.st_atime_ns, info.st_mtime_ns)
+                else:
+                    stale = True
+    except OSError:
+        return True, times
+    return stale or len(times) != len(files), times
 
 
-def _replace_generated(directory: Path, files: dict[str, str]) -> None:
+def _replace_generated(
+    directory: Path, files: dict[str, str], times: dict[str, tuple[int, int]]
+) -> None:
     parent = directory.parent
     parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=".generated.ecos-", dir=parent))
@@ -543,6 +563,9 @@ def _replace_generated(directory: Path, files: dict[str, str]) -> None:
             destination.parent.mkdir(parents=True, exist_ok=True)
             with destination.open("w", encoding="utf-8", newline="\n") as output:
                 output.write(content)
+            # Keep compiler dependencies stable without sharing old files or links.
+            if name in times:
+                os.utime(destination, ns=times[name])
         if directory.exists():
             backup = Path(tempfile.mkdtemp(prefix=".generated.backup-", dir=parent))
             backup.rmdir()
@@ -687,9 +710,9 @@ def configure_project(
         CONFIGURATION_FINGERPRINT_FILE: configuration_fingerprint + "\n",
     }
     files[RESOLVED_PROJECT_FILE] = _json_content(resolved)
-    changed = not _existing_matches(generated_dir, files)
+    changed, times = _generated_changes(generated_dir, files)
     if changed and not dry_run:
-        _replace_generated(generated_dir, files)
+        _replace_generated(generated_dir, files, times)
     data = {
         "path": str(root),
         "board": resolved["project"]["board"],

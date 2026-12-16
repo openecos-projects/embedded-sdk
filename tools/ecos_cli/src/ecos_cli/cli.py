@@ -1287,6 +1287,9 @@ def create_project_parser() -> argparse.ArgumentParser:
         "list", help="list SDK examples and compatible Boards"
     )
     listing.add_argument(
+        "--example", metavar="NAME", help="resolve compatibility for one SDK Example"
+    )
+    listing.add_argument(
         "--format",
         choices=("text", "json"),
         default="text",
@@ -1483,7 +1486,7 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
     command = f"project.{args.project_command}"
     try:
         if args.project_command == "list":
-            data = project_model.list_examples(sdk_context)
+            data = project_model.list_examples(sdk_context, example_name=args.example)
         elif args.project_command == "info":
             data = _project_info(sdk_context, args.project)
         elif args.project_command == "create":

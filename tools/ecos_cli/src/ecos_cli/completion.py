@@ -111,7 +111,7 @@ _ecos_complete() {{
         esac
     elif [[ "$cmd" == "project" && "$cur" == -* ]]; then
         case "$sub" in
-            list) candidates="--format --help" ;;
+            list) candidates="--example --format --help" ;;
             create) candidates="--name --path --board --target --profile --dry-run --force --format --help" ;;
             info) candidates="--project --format --help" ;;
             set-board|set-target|set-profile) candidates="--project --dry-run --format --help" ;;
@@ -191,7 +191,7 @@ _ecos() {{
         esac
     elif [[ "$words[2]" == "project" && "$PREFIX" == -* ]]; then
         case "$words[3]" in
-            list) candidates=(--format --help) ;;
+            list) candidates=(--example --format --help) ;;
             create) candidates=(--name --path --board --target --profile --dry-run --force --format --help) ;;
             info) candidates=(--project --format --help) ;;
             set-board|set-target|set-profile) candidates=(--project --dry-run --format --help) ;;
@@ -259,6 +259,7 @@ complete -c ecos -f -n '__fish_seen_subcommand_from create' -l profile -r
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l dry-run
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l force
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l format -a 'text json'
+complete -c ecos -f -n '__fish_seen_subcommand_from project; and __fish_seen_subcommand_from list' -l example -r
 complete -c ecos -f -n '__fish_seen_subcommand_from project; and __fish_seen_subcommand_from list' -l format -a 'text json'
 complete -c ecos -f -n '__fish_seen_subcommand_from board target component driver device; and __fish_seen_subcommand_from list describe' -l format -a 'text json'
 complete -c ecos -f -n '__fish_seen_subcommand_from schema; and __fish_seen_subcommand_from describe validate' -a '{" ".join(SCHEMA_KINDS)}'
@@ -362,7 +363,7 @@ Register-ArgumentCompleter -Native -CommandName ecos -ScriptBlock {{
         }}
     }} elseif ($command -eq 'project' -and $wordToComplete.StartsWith('-')) {{
         $candidates = switch ($subcommand) {{
-            'list' {{ '--format', '--help' }}
+            'list' {{ '--example', '--format', '--help' }}
             'create' {{ '--name', '--path', '--board', '--target', '--profile', '--dry-run', '--force', '--format', '--help' }}
             'info' {{ '--project', '--format', '--help' }}
             'set-board' {{ '--project', '--dry-run', '--format', '--help' }}

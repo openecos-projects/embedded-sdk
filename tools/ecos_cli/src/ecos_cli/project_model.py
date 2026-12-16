@@ -1502,8 +1502,13 @@ def validate_example_source(
     }
 
 
-def list_examples(context: SdkContext) -> dict[str, Any]:
-    """Return validated SDK Examples and their compatible Boards."""
+def list_examples(
+    context: SdkContext, *, example_name: Optional[str] = None
+) -> dict[str, Any]:
+    """Return the Board catalog and compatibility for all Examples or one name."""
+
+    if example_name is not None:
+        example_name = project.normalize_example_name(example_name)
 
     examples_root = context.resource("examples").resolve()
     discovered: dict[str, Path] = {}
@@ -1526,6 +1531,12 @@ def list_examples(context: SdkContext) -> dict[str, Any]:
                 f"SDK Example name is ambiguous: {name} ({locations})"
             )
         discovered[name] = manifest_path.parent.resolve()
+
+    # Keep global name validation, but only resolve the requested component graphs.
+    if example_name is not None:
+        if example_name not in discovered:
+            raise project.ExampleNotFound(f"SDK Example does not exist: {example_name}")
+        discovered = {example_name: discovered[example_name]}
 
     catalog_inputs = _Inputs(examples_root, context.root, context.user_bsp_root)
     targets: dict[str, dict[str, Any]] = {}

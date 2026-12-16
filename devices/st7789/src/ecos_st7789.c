@@ -41,31 +41,6 @@ static ecos_err_t st7789_data16(ecos_st7789_t *display, uint16_t data)
     );
 }
 
-static ecos_err_t st7789_data32(ecos_st7789_t *display, uint32_t data)
-{
-    ST7789_TRY(ecos_gpio_set_level(
-        display->config.dc_port, display->config.dc_pin, ECOS_GPIO_LEVEL_HIGH
-    ));
-    return ecos_qspi_write_32_cs(
-        display->config.qspi, data, display->config.chip_select
-    );
-}
-
-static ecos_err_t st7789_data32x32(ecos_st7789_t *display, uint32_t data)
-{
-    ST7789_TRY(ecos_gpio_set_level(
-        display->config.dc_port, display->config.dc_pin, ECOS_GPIO_LEVEL_HIGH
-    ));
-    return ecos_qspi_write_32x32_cs(
-        display->config.qspi,
-        data, data, data, data, data, data, data, data,
-        data, data, data, data, data, data, data, data,
-        data, data, data, data, data, data, data, data,
-        data, data, data, data, data, data, data, data,
-        display->config.chip_select
-    );
-}
-
 static ecos_err_t st7789_init_sequence(ecos_st7789_t *display)
 {
     static const uint8_t porch_control[] = {
@@ -237,36 +212,51 @@ ecos_err_t ecos_st7789_fill(ecos_st7789_t *display,
                             uint16_t height,
                             uint32_t color)
 {
-    uint32_t row;
-    uint32_t pixels;
-    ecos_err_t result;
+    const ecos_st7789_config_t *config;
+    uint32_t pending = 0u;
 
-    if (display == NULL || display->initialized == 0u || width == 0u ||
-        height == 0u || x >= display->config.width || y >= display->config.height ||
-        width > display->config.width - x || height > display->config.height - y)
-        return ECOS_ERR_INVALID_ARGUMENT;
-    result = ecos_st7789_set_window(display, x, y, width, height);
-    if (result != ECOS_OK)
-        return result;
-    /* Keep the freestanding rv32e image independent of libgcc's __mulsi3. */
-    for (row = 0u; row < height; ++row) {
-        pixels = width;
-        while (pixels >= 64u) {
-            result = st7789_data32x32(display, color);
-            if (result != ECOS_OK)
-                return result;
-            pixels -= 64u;
+    ST7789_TRY(ecos_st7789_set_window(display, x, y, width, height));
+    config = &display->config;
+    ST7789_TRY(ecos_gpio_set_level(
+        config->dc_port, config->dc_pin, ECOS_GPIO_LEVEL_HIGH
+    ));
+
+    /* Accumulate a row at a time to avoid __mulsi3 on freestanding rv32e.
+     * Even-width rows can share a burst. Odd widths restart with the high half. */
+    for (uint32_t row = 0u; row < height; ++row) {
+        pending += width;
+        while (pending >= 64u) {
+            ST7789_TRY(ecos_qspi_write_32x32_cs(
+                config->qspi,
+                color, color, color, color, color, color, color, color,
+                color, color, color, color, color, color, color, color,
+                color, color, color, color, color, color, color, color,
+                color, color, color, color, color, color, color, color,
+                config->chip_select
+            ));
+            pending -= 64u;
         }
-        while (pixels >= 2u) {
-            result = st7789_data32(display, color);
-            if (result != ECOS_OK)
-                return result;
-            pixels -= 2u;
+        if ((width & 1u) == 0u && row + 1u < height)
+            continue;
+
+        while (pending >= 16u) {
+            ST7789_TRY(ecos_qspi_write_32x8_cs(
+                config->qspi, color, color, color, color,
+                color, color, color, color, config->chip_select
+            ));
+            pending -= 16u;
         }
-        if (pixels != 0u) {
-            result = st7789_data16(display, (uint16_t)(color >> 16));
-            if (result != ECOS_OK)
-                return result;
+        while (pending >= 2u) {
+            ST7789_TRY(ecos_qspi_write_32_cs(
+                config->qspi, color, config->chip_select
+            ));
+            pending -= 2u;
+        }
+        if (pending != 0u) {
+            ST7789_TRY(ecos_qspi_write_16_cs(
+                config->qspi, (uint16_t)(color >> 16), config->chip_select
+            ));
+            pending = 0u;
         }
     }
     return ECOS_OK;
