@@ -159,31 +159,35 @@ def _commit(before: _Snapshot, after: _Snapshot, pending: Optional[str]) -> None
         raise MigrationError(f"cannot lock project for SDK migration: {exc}") from exc
 
 
-def _check_build_source(root: Path, destination: Optional[Path]) -> None:
+def _check_build_source(root: Path, destination: Optional[Path]) -> str:
     """CMake cannot reuse a build tree across different SDK source directories."""
     layout = BuildLayout(root)
     cache = layout.cmake_cache
     try:
         if not cache.is_file() or cache.resolve() != cache:
-            return
+            return "unverified" if os.path.lexists(layout.build_dir) else "not-required"
         paths = build_state.cmake_paths(layout)
     except (OSError, ValueError, RuntimeError):
         # Unrelated output must not prevent restoring metadata. Migration never
         # deletes build files; clean performs its own strict ownership checks.
-        return
+        return "unverified"
     source = paths.get("CMAKE_HOME_DIRECTORY")
     target = paths.get("ECOS_TARGET_DIR")
     if (
-        source is not None and source != root and source != destination
-        and target is not None and source.is_relative_to(target)
-        and paths.get("ECOS_PROJECT_CONFIG") == layout.resolved_cmake
-        and paths.get("CMAKE_CACHEFILE_DIR") == layout.build_dir
+        paths.get("ECOS_PROJECT_CONFIG") != layout.resolved_cmake
+        or paths.get("CMAKE_CACHEFILE_DIR") != layout.build_dir
+        or source is None
     ):
+        return "unverified"
+    if source == root or source == destination:
+        return "not-required"
+    if target is not None and source.is_relative_to(target):
         raise MigrationError(
             f"build directory uses an SDK CMake source: {source}. "
             f'Run \'ecos clean --project "{root}" --dry-run\' with the current SDK, '
             "then clean without --dry-run or move the build directory aside before retrying."
         )
+    return "unverified"
 
 
 def migrate_project(
@@ -215,11 +219,14 @@ def migrate_project(
     resolver = SdkResolver()
     context = None
     destination = None
+    resolved = None
+    original_pair = (project, pin)
     if rollback and interrupted is not None and interrupted[backup_path] is not None:
         # Cancel only the interrupted forward move. The user's previous
         # committed rollback must remain available, even after several retries.
         intended = interrupted[project_path]
         assert intended is not None
+        original_pair = (intended, interrupted[pin_path])
         sdk = previous
         previous = _sdk_identity(parse_project_metadata(project_path, intended))
         new_project, new_pin, new_backup = project, pin, backup
@@ -267,13 +274,14 @@ def migrate_project(
     after = {project_path: new_project, pin_path: new_pin, backup_path: new_backup}
     changed = pending is not None or after != before
     # Recovery must remain possible even if the old SDK is no longer installed.
+    cleanup = "not-checked"
     if pending is None and changed and previous != sdk:
-        _check_build_source(root, destination)
+        cleanup = _check_build_source(root, destination)
     if not dry_run:
         with publish_pin(root, context, registry_path=resolver.registry.path):
             if changed:
                 _commit(before, after, pending)
-    return {
+    data: dict[str, Any] = {
         "path": str(root),
         "metadata": str(project_path),
         "pin": str(pin_path),
@@ -284,3 +292,10 @@ def migrate_project(
         "dry_run": dry_run,
         "rollback": rollback,
     }
+    if dry_run:
+        from .migration_preview import preview_migration
+
+        data["preview"] = preview_migration(
+            resolver.registry, root, original_pair, (new_project, new_pin), resolved, cleanup,
+        )
+    return data

@@ -147,6 +147,39 @@ def _print_project_selection(data: dict[str, Any], console: ConsoleProgress) -> 
     console.info(f"Target: {data['target']}")
 
 
+def _print_migration_preview(console: ConsoleProgress, preview: dict[str, Any]) -> None:
+    console.info(f"Component compatibility: {preview['component_check']}")
+    if preview["components"]:
+        console.info("Components: " + ", ".join(preview["components"]))
+    if preview["required_capabilities"]:
+        console.info("Required capabilities: " + ", ".join(preview["required_capabilities"]))
+    toolchain = preview["toolchain"]
+    if toolchain:
+        console.info(
+            f"Required toolchain: {toolchain['id']} {toolchain['release']} "
+            f"({toolchain['isa']}/{toolchain['abi']})"
+        )
+    else:
+        console.info("Required toolchain: unknown")
+    config = preview["configuration"]
+    console.info(f"Configuration inputs: {config['state']}")
+    if config["state"] == "changed":
+        if config["previous_profile"] != config["profile"]:
+            console.info(f"Profile: {config['previous_profile'] or 'none'} -> {config['profile'] or 'none'}")
+        if config["changed_profile_symbols"]:
+            console.info("Changed profile symbols: " + ", ".join(config["changed_profile_symbols"]))
+        if config["kconfig_sources_changed"]:
+            console.info("Kconfig sources changed. Reconfigure and check the resulting settings.")
+    console.info(f"Build cleanup: {preview['build_cleanup']}")
+    if preview["build_cleanup"] == "unverified":
+        console.info("Inspect existing build files before rebuilding. Migration keeps them intact.")
+    recovery = preview["rollback_sdk"]
+    console.info(f"Rollback SDK: {recovery['state']}")
+    if "reason" in recovery:
+        console.info(recovery["reason"])
+        console.info("Restoring project files does not install or register an SDK.")
+
+
 def run_migrate(argv: Sequence[str], *, global_sdk: Optional[str] = None) -> int:
     """Resolve the destination independently of the project's old SDK pin."""
     from . import project, project_model
@@ -187,7 +220,8 @@ def run_migrate(argv: Sequence[str], *, global_sdk: Optional[str] = None) -> int
             sdk = data[key]
             console.info(f"{label}: {sdk['id']} {sdk['version']} ({sdk['registration'] or 'unpinned'})")
         if args.dry_run:
-            console.info("Dry run; no files were written.")
+            _print_migration_preview(console, data["preview"])
+            console.info("Dry run. No files were written.")
         elif not data["changed"]:
             console.info("Project SDK is already selected.")
         elif args.rollback:

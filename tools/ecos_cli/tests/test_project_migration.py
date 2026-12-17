@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest import mock
@@ -71,6 +71,110 @@ class ProjectMigrationTest(unittest.TestCase):
             self.assertEqual(payload["status"], "error")
             return payload["diagnostics"][0]
         return payload["data"]
+
+    def test_preview_shows_target_requirements_and_config_changes_without_writes(self):
+        for sdk, profile, optimize in (
+            (self.root.parent / "old", "debug", "n"), (self.sdk, "release", "y"),
+        ):
+            board = sdk / "boards/StarrySkyL4"
+            (board / "ecos-board.yml").write_text(
+                "schema: 2\nid: starrysky-l4\ntarget: ysyx-2512\n"
+                "kconfig:\n  board: Kconfig\nbuild:\n  components: [bsp]\n"
+                f"  default_profile: {profile}\n  profiles:\n    {profile}:\n"
+                f"      kconfig:\n        OPT_SIZE: {optimize}\n",
+                encoding="utf-8",
+            )
+            (board / "Kconfig").write_text(
+                f"config OPT_SIZE\n    bool\n    default {optimize}\n", encoding="utf-8"
+            )
+            (board / "ecos-component.yml").write_text(
+                "schema: 1\nid: bsp\ncmake_target: ecos::bsp::test\nsources: [bsp.c]\n",
+                encoding="utf-8",
+            )
+            (board / "bsp.c").write_text("void bsp(void) {}\n", encoding="utf-8")
+
+        (self.metadata.parent / "project.config").write_text(
+            'CONFIG_PASSWORD="secret-value"\n', encoding="utf-8"
+        )
+        before = self.snapshot()
+        registry = self.registry.path.read_bytes()
+        preview = self.migrate("new", "--dry-run")["preview"]
+        self.assertEqual(preview["component_check"], "passed")
+        self.assertEqual(preview["components"], ["bsp"])
+        self.assertEqual(preview["toolchain"]["release"], "15.2.0-1")
+        self.assertEqual(preview["toolchain"]["isa"], "rv32e")
+        self.assertEqual(preview["toolchain"]["abi"], "ilp32e")
+        self.assertEqual(preview["rollback_sdk"]["state"], "available")
+        self.assertEqual(preview["build_cleanup"], "not-required")
+        self.assertNotIn("secret-value", json.dumps(preview))
+        self.assertEqual(preview["configuration"], {
+            "previous_profile": "debug", "profile": "release", "state": "changed",
+            "user_config_present": True, "changed_profile_symbols": ["OPT_SIZE"],
+            "kconfig_sources_changed": True,
+        })
+        output = StringIO()
+        with redirect_stderr(output):
+            result = main(["project", "migrate", "new", "--project", str(self.root), "--dry-run"])
+        self.assertEqual(result, ExitCode.OK, output.getvalue())
+        for text in ("bsp", "rv32e/ilp32e", "debug -> release", "OPT_SIZE", "Rollback SDK"):
+            self.assertIn(text, output.getvalue())
+        self.assertNotIn("secret-value", output.getvalue())
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.registry.path.read_bytes(), registry)
+        self.assertNotIn("preview", self.migrate("new"))
+        rollback = self.migrate("--rollback", "--dry-run")["preview"]
+        self.assertEqual(rollback["configuration"]["profile"], "debug")
+
+    def test_preview_does_not_substitute_a_similarly_versioned_sdk_for_an_old_pin(self):
+        self.registry.unregister("old")
+        self.registry.register(create_sdk(self.root.parent / "other"), name="replacement")
+        before = self.snapshot()
+        forward = self.migrate("new", "--dry-run")["preview"]
+        self.assertEqual(forward["rollback_sdk"]["state"], "unavailable")
+        self.assertIn("old", forward["rollback_sdk"]["reason"])
+        self.assertEqual(forward["configuration"]["state"], "unknown")
+        self.assertEqual(forward["component_check"], "passed")
+        self.assertEqual(before, self.snapshot())
+        self.migrate("new")
+        migrated = self.snapshot()
+        back = self.migrate("--rollback", "--dry-run")["preview"]
+        self.assertEqual(back["rollback_sdk"]["state"], "unavailable")
+        self.assertEqual(back["component_check"], "unverified")
+        self.assertIsNone(back["toolchain"])
+        self.assertEqual(migrated, self.snapshot())
+        self.migrate("--rollback")
+        self.assertEqual(before, self.snapshot())
+
+    def test_preview_compares_kconfig_content_and_keeps_unknown_build_output(self):
+        for sdk in (self.root.parent / "old", self.sdk):
+            board = sdk / "boards/StarrySkyL4"
+            with (board / "ecos-board.yml").open("a", encoding="utf-8") as stream:
+                stream.write("kconfig:\n  board: Kconfig\n")
+            (board / "Kconfig").write_text("config TEST\n    bool\n", encoding="utf-8")
+        cache = self.write_cmake_cache()
+        cache.write_bytes(b"unrelated\xff")
+        before = self.snapshot()
+        preview = self.migrate("new", "--dry-run")["preview"]
+        self.assertEqual(preview["configuration"]["state"], "unchanged")
+        self.assertEqual(preview["build_cleanup"], "unverified")
+        self.assertEqual(before, self.snapshot())
+        self.pin.unlink()
+        unpinned = self.migrate("new", "--dry-run")["preview"]
+        self.assertEqual(unpinned["rollback_sdk"]["state"], "unverified")
+        self.assertEqual(unpinned["configuration"]["state"], "unknown")
+
+    def test_invalid_old_board_and_no_op_preview(self):
+        before = self.snapshot()
+        same = self.migrate("old", "--dry-run")
+        self.assertFalse(same["changed"])
+        self.assertEqual(same["preview"]["rollback_sdk"]["state"], "no-new-backup")
+        old_board = self.root.parent / "old/boards/StarrySkyL4/ecos-board.yml"
+        old_board.unlink()
+        impact = self.migrate("new", "--dry-run")["preview"]
+        self.assertEqual(impact["component_check"], "passed")
+        self.assertEqual(impact["rollback_sdk"]["state"], "unavailable")
+        self.assertEqual(impact["configuration"]["state"], "unknown")
+        self.assertEqual(before, self.snapshot())
 
     def test_migrates_unregistered_old_pin_and_restores_exact_files(self):
         self.registry.unregister("old")
