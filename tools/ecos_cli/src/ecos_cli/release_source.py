@@ -6,6 +6,7 @@ import errno
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import socket
@@ -70,26 +71,56 @@ def _assets(version: str) -> tuple[str, str, str]:
     return name, f"{base}/{quote(name)}", f"{base}/SHA256SUMS"
 
 
+def _archive_source(url: str) -> tuple[str, Optional[str]]:
+    """Only the ZIP can come from a mirror. Discovery and digests stay official."""
+    mirror = os.environ.get("ECOS_SDK_MIRROR")
+    if not mirror:
+        return url, None
+    # Never echo an invalid URL, which could contain a token or credentials.
+    invalid = "ECOS_SDK_MIRROR must be an HTTPS base URL without credentials, query or fragment"
+    if not re.fullmatch(
+        r"https://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?"
+        r"(?:/[a-zA-Z0-9._~-]+)*/?", mirror
+    ):
+        raise ReleaseSourceError(invalid)
+    try:
+        base = urlsplit(mirror)
+        if (
+            not base.hostname or not base.hostname.strip(".") or base.port == 0
+            or ".." in base.hostname or any(p in (".", "..") for p in base.path.split("/"))
+        ):
+            raise ReleaseSourceError(invalid)
+    except ValueError as exc:
+        raise ReleaseSourceError(invalid) from exc
+    return mirror.rstrip("/") + url.removeprefix(_DOWNLOADS), base.netloc
+
+
 class _AssetRedirect(urllib.request.HTTPRedirectHandler):
     max_redirections = 3
 
+    def __init__(self, mirror: Optional[str] = None):
+        super().__init__()
+        self.mirror = mirror
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         target = urlsplit(newurl)
-        if (
-            req.full_url.startswith(_RELEASES)
-            or target.scheme != "https" or target.netloc not in _ASSET_HOSTS
-        ):
-            raise ReleaseSourceError("refusing unexpected GitHub release redirect")
+        permitted = (
+            target.netloc.lower() == self.mirror.lower() if self.mirror else
+            not req.full_url.startswith(_RELEASES) and target.netloc in _ASSET_HOSTS
+        )
+        if target.scheme != "https" or not permitted:
+            raise ReleaseSourceError("refusing unexpected SDK release redirect")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _copy(
     source: BinaryIO, output: BinaryIO, limit: int, *,
     length: Optional[int] = None, progress: Optional[DownloadProgress] = None,
+    digest: Any = None, received: int = 0,
 ) -> str:
-    digest = hashlib.sha256()
-    received = 0
-    if progress:
+    if digest is None:
+        digest = hashlib.sha256()
+    if progress and not received:
         progress(0, length)
     while True:
         chunk = source.read(min(65536, limit - received + 1))
@@ -134,28 +165,62 @@ def _retryable(exc: Exception) -> bool:
     return isinstance(exc, (TimeoutError, socket.timeout, ConnectionError, IncompleteRead))
 
 
+def _content_length(response: Any, limit: int) -> Optional[int]:
+    header = response.headers.get("Content-Length")
+    if header is None:
+        return None
+    if not re.fullmatch(r"[0-9]{1,20}", header):
+        raise ReleaseSourceError("invalid SDK download Content-Length")
+    length = int(header)
+    if length > limit:
+        raise ReleaseSourceError("SDK release data exceeds size limit")
+    return length
+
+
 def _download(
     url: str, output: BinaryIO, limit: int, *,
     expected_size: Optional[int] = None, progress: Optional[DownloadProgress] = None,
+    archive: bool = False,
 ) -> str:
     if expected_size is not None and expected_size > limit:
         raise ReleaseSourceError("SDK release data exceeds size limit")
-    request = urllib.request.Request(url, headers={"User-Agent": "ecos-embedded-sdk"})
-    opener = urllib.request.build_opener(_AssetRedirect())
+    url, mirror = _archive_source(url) if archive else (url, None)
+    opener = urllib.request.build_opener(_AssetRedirect(mirror))
+    length = expected_size
+    digest = hashlib.sha256()
+    offset = 0
     for attempt in range(1, _DOWNLOAD_ATTEMPTS + 1):
+        request = urllib.request.Request(url, headers={"User-Agent": "ecos-embedded-sdk"})
+        if offset:
+            request.add_header("Range", f"bytes={offset}-")
         try:
             with opener.open(request, timeout=30) as response:
-                header = response.headers.get("Content-Length")
-                length = expected_size
-                if header is not None:
-                    if not re.fullmatch(r"[0-9]+", header):
-                        raise ReleaseSourceError("invalid SDK download Content-Length")
-                    length = int(header)
-                    if length > limit:
-                        raise ReleaseSourceError("SDK release data exceeds size limit")
-                    if expected_size is not None and expected_size != length:
+                size = _content_length(response, limit)
+                status = getattr(response, "status", 200)
+                content_range = response.headers.get("Content-Range")
+                if status == 206:
+                    # Only append the exact suffix of this command's staged ZIP.
+                    if (
+                        not offset or length is None
+                        or content_range != f"bytes {offset}-{length - 1}/{length}"
+                        or (size is not None and size != length - offset)
+                    ):
+                        raise ReleaseSourceError("invalid SDK download Content-Range")
+                elif status == 200 and content_range is None:
+                    if expected_size is not None and size not in (None, expected_size):
                         raise ReleaseSourceError("SDK ZIP size differs from release metadata")
-                return _copy(response, output, limit, length=length, progress=progress)
+                    length = expected_size if size is None else size
+                    if offset:
+                        # The server ignored Range. Never join a full body to the prefix.
+                        _rewind(output)
+                        digest = hashlib.sha256()
+                        offset = 0
+                else:
+                    raise ReleaseSourceError("unexpected SDK download response or Content-Range")
+                return _copy(
+                    response, output, limit, length=length, progress=progress,
+                    digest=digest, received=offset,
+                )
         except (OSError, HTTPException, ValueError) as exc:
             # Python 3.9 leaves HTTPError's file wrapper uninitialized for fp=None.
             if isinstance(exc, urllib.error.HTTPError) and exc.fp is not None:
@@ -164,13 +229,24 @@ def _download(
                 raise ReleaseNetworkError(
                     f"cannot download SDK release from {url} (attempt {attempt}): {exc}"
                 ) from exc
-        # Each retry starts a fresh digest and never appends to a partial response.
+        # Metadata and streams of unknown length always restart from scratch.
         try:
-            output.seek(0)
-            output.truncate()
+            offset = output.tell() if archive else 0
         except OSError as exc:
             raise _staging_error(exc) from exc
+        if not offset or length is None or offset >= length:
+            _rewind(output)
+            digest = hashlib.sha256()
+            offset = 0
         time.sleep(0.5 * 2 ** (attempt - 1))
+
+
+def _rewind(output: BinaryIO) -> None:
+    try:
+        output.seek(0)
+        output.truncate()
+    except OSError as exc:
+        raise _staging_error(exc) from exc
 
 
 def _read(url: str, limit: int) -> bytes:
@@ -363,7 +439,7 @@ def _unpack(
                 assert version is not None
                 actual = _download(
                     _assets(version)[1], staged, _ARCHIVE_LIMIT,
-                    expected_size=expected_size, progress=progress,
+                    expected_size=expected_size, progress=progress, archive=True,
                 )
             if actual != expected.lower():
                 raise ReleaseSourceError("SDK ZIP SHA-256 checksum mismatch")

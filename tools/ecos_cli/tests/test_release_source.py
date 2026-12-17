@@ -2,6 +2,7 @@ import errno
 import hashlib
 import io
 import json
+import os
 import socket
 import stat
 import sys
@@ -62,6 +63,9 @@ def response(data):
 
 class ReleaseSourceTest(unittest.TestCase):
     def setUp(self):
+        mirror = mock.patch.dict(os.environ, {"ECOS_SDK_MIRROR": ""})
+        mirror.start()
+        self.addCleanup(mirror.stop)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.directory = Path(temp.name)
@@ -101,6 +105,7 @@ class ReleaseSourceTest(unittest.TestCase):
         self.assertEqual(source.version_key("3.2.1+build"), source.version_key("3.2.1"))
 
     def test_metadata_is_bound_to_zip_and_selected_release(self):
+        os.environ["ECOS_SDK_MIRROR"] = "https://mirror.example/"
         index = release()
         name = f"{PREFIX}.cli.json"
         index["assets"].append({"name": name, "browser_download_url": "https://invalid/"})
@@ -150,7 +155,54 @@ class ReleaseSourceTest(unittest.TestCase):
         for call in self.open.call_args_list:
             self.assertGreater(call.kwargs["timeout"], 0)
 
-    def test_archive_size_and_progress_restart_from_zero_after_truncation(self):
+    def test_mirror_serves_only_the_zip_bound_to_official_checksums(self):
+        os.environ["ECOS_SDK_MIRROR"] = "https://mirror.example.org:8443/archives/ecos/"
+        data = bundle()
+        sums = f"{digest(data)}  {PREFIX}.zip\n".encode()
+        self.open.side_effect = [
+            response(json.dumps([release()]).encode()), response(sums), response(data),
+            response(sums), response(data + b"corrupt"),
+        ]
+        item = source.available_releases()[0]
+        self.assertEqual(item["archive_url"], f"{BASE}/{PREFIX}.zip")
+        source.unpack_release(item, self.directory)
+        urls = [c.args[0].full_url for c in self.open.call_args_list]
+        self.assertEqual(urls, [
+            f"{source._RELEASES}?per_page=100&page=1", f"{BASE}/SHA256SUMS",
+            f"https://mirror.example.org:8443/archives/ecos/v3.2.1/{PREFIX}.zip",
+        ])
+        with self.assertRaisesRegex(source.ReleaseSourceError, "SHA-256"):
+            source.unpack_release(item, self.directory)
+        self.sleep.assert_not_called()
+
+    def test_mirror_base_and_redirects_are_restricted(self):
+        for invalid in (
+            "http://mirror/", "file:///tmp", "https://user:secret@mirror/",
+            "https://mirror?key=secret", "https://mirror#secret", "https://mirror/\n",
+            "https://mirror/b/../a", "https://mirror/%2f", "https://mirror:99999",
+            "https://mirror\\etc/", "https:///dir", "https://[missing-bracket/",
+        ):
+            os.environ["ECOS_SDK_MIRROR"] = invalid
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(
+                source.ReleaseSourceError, "ECOS_SDK_MIRROR"
+            ) as error:
+                source._archive_source(f"{BASE}/{PREFIX}.zip")
+            self.assertNotIn("secret", str(error.exception))
+        redirect = source._AssetRedirect("mirror.example")
+        url = f"https://mirror.example/v3.2.1/{PREFIX}.zip"
+        request = urllib.request.Request(url, headers={"Range": "bytes=15-"})
+        target = "https://mirror.example/storage"
+        redirected = redirect.redirect_request(request, None, 302, "", {}, target)
+        self.assertEqual(redirected.get_header("Range"), "bytes=15-")
+        for target in (
+            "http://mirror.example/path", "https://other.example/path",
+            "https://mirror.example:444/path", "https://user@mirror.example/path",
+            "https://objects.githubusercontent.com/path",
+        ):
+            with self.subTest(url=target), self.assertRaises(source.ReleaseSourceError):
+                redirect.redirect_request(request, None, 302, "", {}, target)
+
+    def test_archive_size_and_progress_restart_from_zero_when_range_is_ignored(self):
         data = bundle()
         metadata = release()
         metadata["assets"][0]["size"] = len(data)
@@ -174,8 +226,92 @@ class ReleaseSourceTest(unittest.TestCase):
             mock.call(received, len(data)) for received in (0, 15, 0, len(data))
         ])
         self.assertTrue(partial.closed)
+        self.assertEqual(self.open.call_args.args[0].get_header("Range"), "bytes=15-")
         self.assertEqual(self.open.call_count, 4)
         self.sleep.assert_called_once_with(0.5)
+
+    def test_zip_resumes_twice_preserving_digest_and_progress(self):
+        data = bundle()
+        total = len(data)
+        first = response(data[:12])
+        first.headers["Content-Length"] = str(total)
+        second = response(data[12:19])
+        second.status = 206
+        second.headers = {
+            "Content-Range": f"bytes 12-{total-1}/{total}", "Content-Length": str(total-12),
+        }
+        third = response(data[19:])
+        third.status = 206
+        third.headers = {"Content-Range": f"bytes 19-{total-1}/{total}"}
+        self.open.side_effect = [
+            response(f"{digest(data)}  {PREFIX}.zip\n".encode()), first, second, third,
+        ]
+        progress = mock.Mock()
+        item = source._release(release(), False)
+        root = source.unpack_release(item, self.directory, progress=progress)
+        self.assertTrue((root / "tools/sdk-manifest.json").is_file())
+        self.assertEqual(
+            [c.args[0].get_header("Range") for c in self.open.call_args_list],
+            [None, None, "bytes=12-", "bytes=19-"],
+        )
+        self.assertEqual(progress.call_args_list, [
+            mock.call(received, total) for received in (0, 12, 19, total)
+        ])
+        self.assertEqual(self.sleep.call_args_list, [mock.call(0.5), mock.call(1.0)])
+
+    def test_resumed_zip_must_match_original_digest(self):
+        data = bundle()
+        first = response(data[:9])
+        first.read = mock.Mock(side_effect=[data[:9], ConnectionResetError()])
+        first.headers = {}
+        last = response(data[9:-1] + bytes([data[-1] ^ 1]))
+        last.status = 206
+        last.headers["Content-Range"] = f"bytes 9-{len(data)-1}/{len(data)}"
+        self.open.side_effect = [
+            response(f"{digest(data)}  {PREFIX}.zip\n".encode()), first, last,
+        ]
+        item = source._release(release(), False)
+        item["archive_size"] = len(data)
+        with self.assertRaisesRegex(source.ReleaseSourceError, "SHA-256"):
+            source.unpack_release(item, self.directory)
+        self.assertEqual(self.open.call_args.args[0].get_header("Range"), "bytes=9-")
+        self.assertEqual(list(self.directory.iterdir()), [])
+
+    def test_unrequested_partial_response_and_range_refusal_are_not_retried(self):
+        partial = response(b"abc")
+        partial.status = 206
+        partial.headers["Content-Range"] = "bytes 0-2/3"
+        self.open.side_effect = [partial]
+        with self.assertRaisesRegex(source.ReleaseSourceError, "Content-Range"):
+            source._download(BASE, io.BytesIO(), 6, archive=True)
+        self.sleep.assert_not_called()
+
+        first = response(b"abc")
+        first.headers["Content-Length"] = "6"
+        self.open.side_effect = [
+            first, urllib.error.HTTPError(BASE, 416, "range not satisfiable", {}, None),
+        ]
+        with self.assertRaises(source.ReleaseNetworkError):
+            source._download(BASE, io.BytesIO(), 6, archive=True)
+        self.assertEqual(self.open.call_args.args[0].get_header("Range"), "bytes=3-")
+        self.sleep.assert_called_once_with(0.5)
+
+    def test_invalid_range_never_appends_bytes(self):
+        for status, header, length in (
+            (206, None, "3"), (206, "bytes 1-5/6", "3"), (206, "bytes 3-5/7", "3"),
+            (206, "bytes 3-4/6", "2"), (206, "bytes 3-5/6", "2"), (200, "bytes 3-5/6", "3"),
+        ):
+            with self.subTest(status=status, header=header, length=length):
+                first = response(b"abc")
+                first.headers["Content-Length"] = "6"
+                tail = response(b"def")
+                tail.status = status
+                tail.headers = {"Content-Range": header, "Content-Length": length}
+                self.open.side_effect = [first, tail]
+                output = io.BytesIO()
+                with self.assertRaisesRegex(source.ReleaseSourceError, "Content-Range"):
+                    source._download(BASE, output, 6, archive=True)
+                self.assertEqual(output.getvalue(), b"abc")
 
     def test_retryable_network_errors_discard_stale_bytes_and_back_off(self):
         truncated = response(b"partial data")
@@ -185,6 +321,7 @@ class ReleaseSourceTest(unittest.TestCase):
         ]
         self.assertEqual(source._read(BASE, 100), b"ok")
         self.assertEqual(self.open.call_count, 3)
+        self.assertTrue(all(c.args[0].get_header("Range") is None for c in self.open.call_args_list))
         self.assertEqual(self.sleep.call_args_list, [mock.call(0.5), mock.call(1.0)])
 
     def test_truncated_zip_exhausts_retries_and_leaves_no_staging_files(self):
@@ -208,7 +345,8 @@ class ReleaseSourceTest(unittest.TestCase):
         self.open.side_effect = [partial, complete]
         output = io.BytesIO()
         progress = mock.Mock()
-        result = source._download(BASE, output, 100, progress=progress)
+        result = source._download(BASE, output, 100, archive=True, progress=progress)
+        self.assertIsNone(self.open.call_args.args[0].get_header("Range"))
         self.assertEqual(result, digest(b"new"))
         self.assertEqual(output.getvalue(), b"new")
         self.assertEqual(progress.call_args_list, [
