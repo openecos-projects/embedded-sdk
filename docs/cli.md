@@ -177,7 +177,7 @@ ecos sdk register PATH [--name NAME] [--kind checkout|release] [--activate] [--r
 ### 4.2 查询和切换
 
 ```bash
-ecos sdk list [--format text|json]
+ecos sdk list [--details [--project PATH]...] [--format text|json]
 ecos sdk current [--project PATH] [--sdk SELECTOR] [--format text|json]
 ecos sdk use SELECTOR [--format text|json]
 ecos sdk pin SELECTOR [--project PATH] [--format text|json]
@@ -189,7 +189,7 @@ ecos sdk doctor [--format text|json]
 `sdk use` 修改用户注册表中的 active 项，不修改 `PATH`。`sdk pin` 写入工程 pin，其优先级
 高于 active SDK。`sdk current` 是查询命令，不得修改注册表或工程。
 
-`sdk list` 和 `sdk doctor` 只读检查本机各注册项，输出 `data.valid` 和条目状态 `state`、错误 `error`、修复建议 `suggestion`。它们不查询在线版本。
+`sdk list` 和 `sdk doctor` 只读检查本机各注册项，输出 `data.valid` 和条目状态 `state`、错误 `error`、修复建议 `suggestion`。它们不查询在线版本。`sdk list --details` 另行检查受管发布目录，返回 `size_bytes`（含安装标记，无法核实时为 `null`）、`blocked`、`blockers`、`pinned_projects`、`rollback_projects` 和 `unverified_projects`。只检查索引、当前目录和显式传入的工程，卸载前仍会重新校验。
 
 `sdk uninstall` 只接受带有效安装标记、内容摘要未改变且没有其他注册项引用的 release 目录。预览成功时检查 `data.blocked` 和 `data.blockers`。工程详情见 `pinned_projects`、`rollback_projects` 和 `unverified_projects`。先切换 active，迁移仍有绑定的工程。旧工程或移动后的工程可重复指定 `--project PATH`。显式选项 `--allow-pinned` 仅忽略工程引用保护。
 
@@ -200,17 +200,22 @@ ecos sdk doctor [--format text|json]
 ```text
 ecos sdk available [--prerelease]
 ecos sdk install VERSION [--prefix DIR] [--no-activate] [--prerelease] [--archive ZIP --sha256 HEX] [--dry-run]
-ecos sdk update [--check] [--dry-run] [--prefix DIR] [--no-activate] [--prerelease]
+ecos sdk update [--check] [--dry-run] [--prefix DIR] [--no-activate] [--prerelease] [--with-cli] [--project PATH]
 ecos self update [--check] [--dry-run] [--prerelease]
+ecos self update --rollback [--dry-run]
 ```
 
 上述命令均支持 `--format text|json`。默认只选择 3.x 正式发布，`--prerelease` 允许在线选择预发布版。`VERSION` 可带 `v` 前缀。离线安装必须同时给出 ZIP 和 SHA-256，版本必须与包内清单一致。安装目标为 `DIR/VERSION`。相同内容可复用，已有不同内容时拒绝覆盖。
 
-`sdk update` 以注册表 active 为基准，不读取工程 pin。默认沿用 active 正式安装的版本目录父路径，其他情况使用系统默认位置。无 active 时可安装最新版本。成功时默认激活目标，`--no-activate` 保留当前选择。旧版本不会自动删除。更新与检查的 JSON 分别给出 `data.changed` 和 `data.update_available`，无更新也返回成功。
+`sdk update` 以注册表 active 为升级基准，工程 pin 不改变升级目标。默认沿用 active 正式安装的版本目录父路径，其他情况使用系统默认位置。无 active 时可安装最新版本。成功时默认激活目标，`--no-activate` 保留当前选择。旧版本不会自动删除。更新与检查的 JSON 分别给出 `data.changed` 和 `data.update_available`，无更新也返回成功。
 
 SDK 更新的 `data.active_before` 和 `data.active_after` 表示执行前及计划执行后的全局选择。在线 ZIP 的 `archive_size` 以字节计，未知时为 `null`。下载进度只出现在文本模式。传输中断可自动重试，校验和本地写盘失败直接报错。
 
-`--check` 只比较版本。`--dry-run` 预览操作。在线 SDK 预览只请求发布列表，并核对已有同版本安装的本地内容。离线预览还会校验 ZIP 并比对待装文件。受管 CLI 检查与预览优先校验绑定到 ZIP 的独立版本元数据。旧发布缺少该文件时仍校验完整发布包。在这些命令中，只有 `self update` 会替换当前受管 CLI，拒绝从源码或 pip 入口覆盖其他安装。网络失败返回退出码 6。详细操作见[安装指南](install.md)。
+`--check` 比较版本，`--dry-run` 预览操作。默认在线 SDK 预览只请求发布列表，并核对已有同版本安装的本地内容。离线预览还会校验 ZIP 并比对待装文件。受管 CLI 检查与预览优先校验绑定到 ZIP 的独立版本元数据。旧发布缺少该文件时仍校验完整发布包。只有 `self update` 和显式指定 `sdk update --with-cli` 才能升级当前受管 CLI，拒绝从源码或 pip 入口覆盖其他安装。网络失败返回退出码 6。详细操作见[安装指南](install.md)。
+
+仅在 `sdk update --check` 或 `--dry-run` 时可传 `--project PATH`。预览的 `data.project` 为工程实际选择与预期版本，当前目录没有工程时为 `null`，选择出错时为 `unavailable` 并附原因。预览的 `data.cli` 默认保留当前版本。显式 `--with-cli` 时按受管 CLI 的规则验证版本元数据，必要时读取完整 ZIP。联合预览中 `data.cli.compatibility=identity-checked` 表示 CLI 主版本和 schema 已核对。实际升级时才启动新进程验证启动器和私有依赖。联合升级中 `data.update_available` 仍指 SDK，`data.cli.update_available` 独立表示 CLI，`data.changed` 覆盖任一实际变更。实际安装只下载一份 ZIP，`--no-activate` 仅保留 SDK 的全局选择。
+
+`self update` 优先检查本地恢复记录。若存在未完成的安装，检查和预览返回 `state=recovery-pending`、`recovery_pending=true` 及恢复建议。正常检查返回 `rollback_available`。`--rollback` 从本地恢复上一次升级前的 CLI，支持 `--dry-run`，不能与 `--check` 或 `--prerelease` 合用。
 
 ## 5. 工具链命令组
 
@@ -243,6 +248,8 @@ ecos project migrate --rollback [--project PATH] [--dry-run] [--format text|json
 ```
 
 迁移前按目标注册项重新解析工程，包括 Board、Target、组件和清单依赖。仅支持相同 SDK ID 的 3.x 工程和目标。预览不写文件，`data.previous` 和 `data.sdk` 给出变更前后的选择。`data.changed` 表示文件内容是否需要变化。
+
+迁移或回退的 `--dry-run` 还提供 `data.preview`，包括组件解析、所需能力、工具链、板卡 profile 和直接声明的 Kconfig 输入差异、构建目录处理及回退 SDK 状态。缺少旧版时比较结果可能为未知。预览不求值 Kconfig，也不保证固件可构建。
 
 若构建时使用了 SDK 内的 Target CMake 入口，旧的 `build/` 会绑定该 SDK 路径。迁移或回退的预演和执行都会在改写元数据前提示先清理。保留当前 SDK，先用 `ecos clean --project PATH --dry-run` 核对路径，确认后去掉 `--dry-run`，再重试。需要保留产物或无法确认目录归属时，可先把 `build/` 移到其他位置。使用工程根目录 CMake 入口的工程通常无需此步骤。
 

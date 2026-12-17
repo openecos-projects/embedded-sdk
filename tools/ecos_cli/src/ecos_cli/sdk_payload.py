@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import tempfile
 from pathlib import Path
 from typing import Optional
@@ -18,23 +19,41 @@ INSTALL_MARKER = ".ecos-install.json"
 
 
 def _tree_inventory(root: Path) -> dict[str, dict[str, str]]:
+    return measure_tree(root)[0]
+
+
+def measure_tree(root: Path) -> tuple[dict[str, dict[str, str]], int]:
+    """Hash each payload once and count logical file bytes outside the marker."""
     files: dict[str, dict[str, str]] = {}
-    for path in sorted(root.rglob("*")):
-        relative = path.relative_to(root).as_posix()
-        if relative == INSTALL_MARKER:
-            continue
-        if path.is_symlink():
-            resolved = path.resolve(strict=False)
-            if resolved != root and root not in resolved.parents:
-                raise InstallerError(f"SDK installation contains an escaping symlink: {path}")
-            files[relative] = {"kind": "symlink", "target": os.readlink(path)}
-        elif path.is_file():
-            digest = hashlib.sha256()
-            with path.open("rb") as stream:
-                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest.update(chunk)
-            files[relative] = {"kind": "file", "sha256": digest.hexdigest()}
-    return files
+    size = 0
+    directories = [root]
+    while directories:
+        with os.scandir(directories.pop()) as entries:
+            for item in entries:
+                path = Path(item.path)
+                relative = path.relative_to(root).as_posix()
+                if relative == INSTALL_MARKER:
+                    continue
+                info = item.stat(follow_symlinks=False)
+                if stat.S_ISLNK(info.st_mode):
+                    resolved = path.resolve(strict=False)
+                    if resolved != root and root not in resolved.parents:
+                        raise InstallerError(f"SDK installation contains an escaping symlink: {path}")
+                    files[relative] = {"kind": "symlink", "target": os.readlink(path)}
+                elif getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                    raise InstallerError(f"SDK installation contains a reparse point: {path}")
+                elif stat.S_ISDIR(info.st_mode):
+                    directories.append(path)
+                elif stat.S_ISREG(info.st_mode):
+                    digest = hashlib.sha256()
+                    with path.open("rb") as stream:
+                        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                            size += len(chunk)
+                            digest.update(chunk)
+                    files[relative] = {"kind": "file", "sha256": digest.hexdigest()}
+                else:
+                    raise InstallerError(f"SDK installation contains a non-regular file: {path}")
+    return files, size
 
 
 def _inventory_digest(files: dict[str, dict[str, str]]) -> str:

@@ -23,6 +23,7 @@ class InstallerError(RuntimeError):
 
 PACKAGE = Path("lib/ecos/cli/ecos_cli")
 LAUNCH_DESCRIPTOR = Path("share/ecos/cli-launch.json")
+ROLLBACK = Path(".ecos-cli-rollback")
 _VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:(\.dev|a|b|rc|\.post)(\d+))?")
 _PHASE = {".dev": 0, "a": 1, "b": 2, "rc": 3, None: 4, ".post": 5}
 
@@ -68,7 +69,7 @@ def validate_paths(host: Path, files: Sequence[Path]) -> None:
         path = host / relative
         if path.resolve() != path or path.is_symlink():
             raise InstallerError(f"refusing linked host CLI path: {path}")
-        directory = relative in (PACKAGE, PYTHON_DEPENDENCY_RELATIVE_ROOT)
+        directory = relative in (PACKAGE, PYTHON_DEPENDENCY_RELATIVE_ROOT, ROLLBACK)
         if path.exists() and not (path.is_dir() if directory else path.is_file()):
             raise InstallerError(f"unexpected host CLI path: {path}")
 
@@ -124,8 +125,8 @@ def installation_lock(host: Path) -> Iterator[None]:
         raise InstallerError(str(exc)) from exc
 
 
-def _fingerprint(path: Path) -> Optional[str]:
-    """Identify a rename even if the old and new files have identical content."""
+def _fingerprint(path: Path, *, portable: bool = False) -> Optional[str]:
+    """Track renames by inode for recovery, or compare copies for explicit rollback."""
     if not os.path.lexists(path):
         return None
     digest = hashlib.sha256()
@@ -136,7 +137,10 @@ def _fingerprint(path: Path) -> Optional[str]:
         _check_node(item, directory=directory)
         # On Windows the inferred execute bit changes when ecos.cmd is renamed.
         mode = stat.S_IFMT(info.st_mode) if os.name == "nt" else info.st_mode
-        key = (item.relative_to(path).as_posix(), info.st_ino, mode, info.st_size)
+        key = (
+            item.relative_to(path).as_posix(), None if portable else info.st_ino,
+            mode, None if portable and directory else info.st_size,
+        )
         digest.update(json.dumps(key).encode("ascii"))
         if directory:
             for child in sorted(item.iterdir()):
@@ -150,7 +154,9 @@ def _fingerprint(path: Path) -> Optional[str]:
     return digest.hexdigest()
 
 
-def _journal(host: Path, files: Sequence[Path], staged: Path) -> None:
+def _journal(
+    host: Path, files: Sequence[Path], staged: Path, remove: Sequence[Path],
+) -> None:
     # Store backups under numeric slots. Never take a destination from the journal.
     temporary = staged / _PENDING
     temporary.mkdir()
@@ -159,26 +165,32 @@ def _journal(host: Path, files: Sequence[Path], staged: Path) -> None:
         target = host / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         incoming = _fingerprint(staged / relative)
-        if incoming is None:
-            raise InstallerError(f"missing staged CLI path: {relative}")
+        if (incoming is None) != (relative in remove):
+            raise InstallerError(f"unexpected staged CLI path: {relative}")
         entries[relative.as_posix()] = [_fingerprint(target), incoming]
-    record = json.dumps([1, str(host), entries], sort_keys=True).encode("ascii")
+    _write_record(temporary, host, entries)
+    temporary.replace(host / _PENDING)
+
+
+def _write_record(
+    temporary: Path, host: Path, entries: dict[str, list[Optional[str]]], *, snapshot: bool = False,
+) -> None:
+    schema = "snapshot-1" if snapshot else 1
+    record = json.dumps([schema, str(host), entries], sort_keys=True).encode("ascii")
     with (temporary / "journal").open("xb") as stream:
         stream.write(hashlib.sha256(record).hexdigest().encode("ascii") + b"\n" + record)
         stream.flush()
         os.fsync(stream.fileno())
-    temporary.replace(host / _PENDING)
 
 
-def previous_files(host: Path, files: Sequence[Path]) -> dict[Path, Optional[Path]]:
-    """Read the pre-install view for preview and validate all files before restoring any."""
-    pending = host / _PENDING
-    if not os.path.lexists(pending):
-        return {}
-    validate_paths(host, files)
+def _read_record(
+    pending: Path, host: Path, files: Sequence[Path], *, snapshot: bool = False,
+) -> dict[Path, tuple[Optional[str], Optional[str]]]:
+    """Only return slots from the caller's allowlist, never paths taken from disk."""
     _check_node(pending, directory=True)
     journal = pending / "journal"
-    invalid = f"invalid host CLI recovery record: {journal}"
+    action = "rollback" if snapshot else "recovery"
+    invalid = f"invalid host CLI {action} record: {journal}"
     try:
         _check_node(journal, directory=False)
         if journal.stat().st_size > 65536:
@@ -189,31 +201,53 @@ def previous_files(host: Path, files: Sequence[Path]) -> dict[Path, Optional[Pat
         schema, root, entries = json.loads(record)
     except (OSError, ValueError, RecursionError, TypeError) as exc:
         raise InstallerError(invalid) from exc
-    if schema != 1 or root != str(host) or not isinstance(entries, dict):
+    valid_schema = schema == "snapshot-1" if snapshot else (type(schema) is int and schema == 1)
+    if not valid_schema or root != str(host) or not isinstance(entries, dict):
         raise InstallerError(invalid)
     if (
         PYTHON_DEPENDENCY_RELATIVE_ROOT.as_posix() in entries
         and PYTHON_DEPENDENCY_RELATIVE_ROOT not in files
     ):
         files = (*files, PYTHON_DEPENDENCY_RELATIVE_ROOT)
-        validate_paths(host, (PYTHON_DEPENDENCY_RELATIVE_ROOT,))
+    if not snapshot and ROLLBACK.as_posix() in entries and ROLLBACK not in files:
+        files = (*files, ROLLBACK)
+    validate_paths(host, files)
     if set(entries) != {p.as_posix() for p in files}:
         raise InstallerError(invalid)
     allowed = {"journal", *(str(i) for i in range(len(files)))}
     if any(p.name not in allowed for p in pending.iterdir()):
         raise InstallerError(invalid)
 
-    previous: dict[Path, Optional[Path]] = {}
-    for i, relative in enumerate(files):
+    pairs = {}
+    for relative in files:
         pair = entries[relative.as_posix()]
         if not isinstance(pair, list) or len(pair) != 2:
             raise InstallerError(invalid)
         before, incoming = pair
-        if incoming is None or not all(
+        if not all(
             isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
             for v in (before, incoming) if v is not None
         ):
             raise InstallerError(invalid)
+        pairs[relative] = (before, incoming)
+    # Only explicit rollback can remove a path absent before the upgrade.
+    consuming = ROLLBACK in pairs and pairs[ROLLBACK][1] is None
+    for relative, (before, incoming) in pairs.items():
+        if incoming is None and (
+            not consuming or before is None or relative in (PACKAGE, LAUNCH_DESCRIPTOR, Path("bin/ecos"))
+        ):
+            raise InstallerError(invalid)
+    return pairs
+
+
+def previous_files(host: Path, files: Sequence[Path]) -> dict[Path, Optional[Path]]:
+    """Read the pre-install view for preview and validate all files before restoring any."""
+    pending = host / _PENDING
+    if not os.path.lexists(pending):
+        return {}
+    pairs = _read_record(pending, host, files)
+    previous: dict[Path, Optional[Path]] = {}
+    for i, (relative, (before, incoming)) in enumerate(pairs.items()):
         target = host / relative
         backup = pending / str(i)
         saved = _fingerprint(backup)
@@ -247,20 +281,30 @@ def recover(host: Path, files: Sequence[Path]) -> None:
 
 
 @contextmanager
-def publish(host: Path, staged: Path, files: Sequence[Path]) -> Iterator[None]:
+def publish(
+    host: Path, staged: Path, files: Sequence[Path], *,
+    retain_previous: bool = False, remove: Sequence[Path] = (),
+) -> Iterator[None]:
     """The staged directory is temporary. Keep pending backups outside it until commit."""
     validate_paths(host, files)
     validate_paths(staged, files)
-    _journal(host, files, staged)
+    if retain_previous:
+        from .cli_rollback import stage_snapshot
+
+        stage_snapshot(host, staged, files)
+        files = (*files, ROLLBACK)
+    _journal(host, files, staged, remove)
     pending = host / _PENDING
     try:
         for i, relative in enumerate(files):
             target = host / relative
             if target.exists():
                 target.replace(pending / str(i))
-            (staged / relative).replace(target)
+            if relative not in remove:
+                (staged / relative).replace(target)
         yield
+        pending.replace(staged / _PENDING)
     except BaseException:
-        _restore(host, files, staged)
+        if os.path.lexists(pending):
+            _restore(host, files, staged)
         raise
-    pending.replace(staged / _PENDING)

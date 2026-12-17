@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
 from . import __version__
-from . import cli_bootstrap, completion
+from . import cli_bootstrap, cli_health, completion
 from . import dependencies
 from . import host_cli
 from . import managed_tools
@@ -41,7 +41,6 @@ from .shell_setup import (
 from .progress import ConsoleProgress
 from .sdk_registry import (
     SdkRegistrationConflict,
-    SdkRegistrationNotFound,
     SdkRegistry,
     SdkRegistryError,
 )
@@ -381,65 +380,19 @@ def _release_uninstall_plan(
     projects: Sequence[Path] = (), allow_pinned: bool = False,
 ) -> dict[str, Any]:
     from .project_index import project_references
+    from .sdk_inventory import uninstall_constraints, verify_release
 
-    entry = state["sdks"].get(name)
-    if entry is None:
-        raise SdkRegistrationNotFound(f"SDK registration does not exist: {name}")
-    if entry["kind"] != "release" or entry["channel"] != "release":
-        raise InstallerError(f"SDK registration {name!r} is not a release installation")
-    root = Path(entry["root"]).expanduser()
-    if (root.is_symlink() or not root.is_dir() or root.resolve() != root
-            or root.name != entry["sdk_version"] or (root / INSTALL_MARKER).is_symlink()):
-        raise InstallerError(f"SDK release path is missing or unsafe: {root}")
-    for other_name, other_entry in state["sdks"].items():
-        if other_name != name and Path(other_entry["root"]).expanduser().resolve() == root:
-            raise InstallerError(
-                f"SDK release {root} is also registered as {other_name!r}"
-            )
-    try:
-        marker = json.loads((root / INSTALL_MARKER).read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError) as exc:
-        raise InstallerError(f"SDK release has no valid installation marker: {root}") from exc
-    try:
-        files = _tree_inventory(root)
-    except OSError as exc:
-        raise InstallerError(f"cannot inspect SDK release {root}: {exc}") from exc
-    digest = _inventory_digest(files)
-    if (
-        not isinstance(marker, dict)
-        or marker.get("sdk_id") != entry["sdk_id"]
-        or marker.get("sdk_version") != entry["sdk_version"]
-        or marker.get("digest") != digest
-        or marker.get("files") != files
-        or (entry.get("digest") is not None and entry["digest"] != digest)
-    ):
-        raise InstallerError(f"SDK release content has changed; refusing to uninstall: {root}")
-    pinned, rollback, unknown = project_references(registry, name, entry, projects)
-    blockers = []
-    if state["active"] == name:
-        blockers.append("This SDK is active. Run 'ecos sdk use NAME' to switch first.")
-    if not allow_pinned:
-        for reason, paths in (
-            ("Pinned projects", pinned), ("Project rollback requires this SDK", rollback),
-            ("Cannot verify projects", unknown),
-        ):
-            if paths:
-                blockers.append(
-                    f"{reason}: {', '.join(paths)}. Review these projects before "
-                    "using --allow-pinned."
-                )
+    release = verify_release(state, name)
+    references = project_references(registry, name, state["sdks"][name], projects)
+    active = state["active"] == name
     return {
         "name": name,
-        "root": str(root),
+        "root": release["root"],
         "registry": str(registry.path),
-        "digest": digest,
-        "files": len(files),
-        "active": state["active"] == name,
-        "blocked": bool(blockers),
-        "blockers": blockers,
-        "pinned_projects": pinned,
-        "rollback_projects": rollback,
-        "unverified_projects": unknown,
+        "digest": release["digest"],
+        "files": release["files"],
+        "active": active,
+        **uninstall_constraints(active, references, allow_pinned=allow_pinned),
     }
 
 
@@ -593,9 +546,9 @@ def _publish_cli(
             install_launchers(staged, host_root=host)
             files = _cli_paths()
             python_result = None
+            host_cli.validate_paths(host, (PYTHON_DEPENDENCY_RELATIVE_ROOT,))
             if install_python:
                 destination = host / PYTHON_DEPENDENCY_RELATIVE_ROOT
-                host_cli.validate_paths(host, (PYTHON_DEPENDENCY_RELATIVE_ROOT,))
                 if not force and _validate_python_dependencies(destination):
                     python_result = {
                         "state": "reused", "root": str(destination),
@@ -607,8 +560,32 @@ def _publish_cli(
                     )
                     python_result["root"] = str(destination)
                     files += (PYTHON_DEPENDENCY_RELATIVE_ROOT,)
-            with host_cli.publish(host, staged, files):
+            try:
+                if not install_python:
+                    cli_health.check_update_contract(
+                        staged / host_cli.PACKAGE, host, INSTALLED_ECOS_LAUNCHER,
+                    )
+            except InstallerError as exc:
+                raise _bootstrap_error(exc, host) from exc
+            with host_cli.publish(
+                host, staged, files, retain_previous=plan["action"] == "upgrade",
+            ):
+                try:
+                    # The low-level initial copy can precede dependency installation.
+                    cli_health.verify(
+                        host, plan["incoming_version"],
+                        check_python=install_python or plan["action"] != "install",
+                    )
+                except InstallerError as exc:
+                    raise _bootstrap_error(exc, host) from exc
                 yield python_result
+
+
+def _bootstrap_error(exc: InstallerError, host: Path) -> InstallerError:
+    return InstallerError(
+        f'{exc}. From the new SDK package run '
+        f'python tools/install.py --cli-only --host-prefix "{host}"'
+    )
 
 
 def install_host_cli(
@@ -661,40 +638,11 @@ def install_completion_files(prefix: Path) -> dict[str, str]:
 
 
 def _python_dependency_identity() -> dict[str, Any]:
-    return {
-        "schema_version": 1,
-        "python_executable": str(Path(sys.executable).resolve()),
-        "python_version": f"{sys.version_info.major}.{sys.version_info.minor}",
-        "packages": list(PYTHON_DEPENDENCIES),
-    }
+    return cli_health.python_dependency_identity(PYTHON_DEPENDENCIES)
 
 
 def _validate_python_dependencies(root: Path) -> bool:
-    marker_path = root / PYTHON_DEPENDENCY_MARKER
-    try:
-        marker = json.loads(marker_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return False
-    if marker != _python_dependency_identity():
-        return False
-    command = (
-        "import sys; "
-        "sys.path.insert(0, sys.argv[1]); "
-        "import kconfiglib, menuconfig, serial, yaml, jsonschema; "
-        "raise SystemExit(0 if "
-        "yaml.__version__ == '6.0.3' and serial.__version__ == '3.5' else 1)"
-    )
-    try:
-        result = subprocess.run(
-            [sys.executable, "-I", "-c", command, str(root)],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return result.returncode == 0
+    return cli_health.valid_dependencies(root, PYTHON_DEPENDENCIES)
 
 
 def _install_python_packages(destination: Path) -> None:

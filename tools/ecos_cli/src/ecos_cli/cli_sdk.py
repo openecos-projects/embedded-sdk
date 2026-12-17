@@ -39,6 +39,12 @@ def create_sdk_parser() -> argparse.ArgumentParser:
     install.add_argument("--sha256", help="expected SHA-256 of the local archive")
     update = commands.add_parser("update", help="update the global SDK to a newer release")
     update.add_argument("--check", action="store_true", help="check without installing")
+    update.add_argument(
+        "--with-cli", action="store_true", help="also upgrade the managed CLI from this release"
+    )
+    update.add_argument(
+        "--project", type=Path, help="show effective project selection during --check or --dry-run"
+    )
     for command in (available, install, update):
         command.add_argument("--prerelease", action="store_true", help="include prereleases")
     for command in (install, update):
@@ -53,7 +59,14 @@ def create_sdk_parser() -> argparse.ArgumentParser:
     register.add_argument("--activate", action="store_true")
     register.add_argument("--replace", action="store_true")
 
-    commands.add_parser("list", help="list registered SDKs")
+    listing = commands.add_parser("list", help="list registered SDKs")
+    listing.add_argument(
+        "--details", action="store_true", help="include release sizes and known project references"
+    )
+    listing.add_argument(
+        "--project", action="append", type=Path, default=[], metavar="PATH",
+        help="include an additional project when checking references with --details (repeatable)",
+    )
 
     current = commands.add_parser("current", help="resolve the SDK selected for a project")
     current.add_argument("--project", type=Path, default=Path.cwd())
@@ -113,6 +126,16 @@ def _print_sdk_data(command: str, data: dict[str, Any], console: ConsoleProgress
             )
             if entry["error"]:
                 console.warning(entry["error"])
+            if "size_bytes" in entry:
+                size = entry["size_bytes"]
+                usage = format_bytes(size) if size is not None else "not measured"
+                removal = "blocked" if entry["blocked"] else "eligible"
+                console.info(f"  Size: {usage} | Uninstall: {removal}")
+                for message in entry["blockers"]:
+                    if message != entry["error"]:
+                        console.warning(message)
+        if data.get("entries") and "size_bytes" in data["entries"][0]:
+            console.info("Only known projects checked. Include moved or older projects with --project.")
         return
     if command == "current":
         console.info(f"SDK: {data['sdk_id']} {data['sdk_version']}")
@@ -155,6 +178,10 @@ def run_sdk(argv: Sequence[str], *, global_sdk: Optional[str] = None) -> int:
     parser = create_sdk_parser()
     try:
         args = parser.parse_args(list(argv))
+        if args.sdk_command == "list" and args.project and not args.details:
+            raise UsageError("sdk list --project requires --details")
+        if args.sdk_command == "update" and args.project and not (args.check or args.dry_run):
+            raise UsageError("--project only shows selection during --check or --dry-run")
     except UsageError as exc:
         return usage_error(
             subcommand_name("sdk", argv), argv, exc,
@@ -175,7 +202,12 @@ def run_sdk(argv: Sequence[str], *, global_sdk: Optional[str] = None) -> int:
                 replace=args.replace,
             )
         elif args.sdk_command == "list":
-            data = registry.doctor()
+            if args.details:
+                from .sdk_inventory import inspect_versions
+
+                data = inspect_versions(registry, projects=args.project)
+            else:
+                data = registry.doctor()
         elif args.sdk_command == "current":
             context = SdkResolver(
                 registry,
@@ -233,11 +265,16 @@ def run_self(argv: Sequence[str]) -> int:
     commands = parser.add_subparsers(dest="self_command", required=True)
     update = commands.add_parser("update", help="update the managed CLI independently of SDKs")
     update.add_argument("--check", action="store_true")
+    update.add_argument(
+        "--rollback", action="store_true", help="restore the previous managed CLI without a download"
+    )
     update.add_argument("--dry-run", action="store_true")
     update.add_argument("--prerelease", action="store_true")
     add_output_format(update)
     try:
         args = parser.parse_args(list(argv))
+        if args.rollback and (args.prerelease or args.check):
+            raise UsageError("--rollback accepts --dry-run but not --check or --prerelease")
     except UsageError as exc:
         return usage_error(subcommand_name("self", argv), argv, exc)
     return _run_release_command("self.update", args)
@@ -254,7 +291,8 @@ def _run_release_command(
     try:
         if command == "self.update":
             data = sdk_updates.update_cli(
-                check=args.check, dry_run=args.dry_run, prerelease=args.prerelease, progress=progress,
+                check=args.check, dry_run=args.dry_run, prerelease=args.prerelease,
+                rollback=args.rollback, progress=progress,
             )
         elif command == "sdk.available":
             data = sdk_updates.available(prerelease=args.prerelease)
@@ -271,6 +309,7 @@ def _run_release_command(
                 prerelease=args.prerelease, dry_run=args.dry_run,
                 check=getattr(args, "check", False),
                 archive=getattr(args, "archive", None), sha256=getattr(args, "sha256", None),
+                with_cli=getattr(args, "with_cli", False), project=getattr(args, "project", None),
                 progress=progress,
             )
     except release_source.ReleaseNetworkError as exc:
@@ -296,7 +335,29 @@ def _run_release_command(
         else:
             if data.get("current_version"):
                 console.info(f"Installed version: {data['current_version']}")
+            if data.get("recovery_pending"):
+                console.warning(data["suggestion"])
+                return int(ExitCode.OK)
             console.info(f"Release: {data['version']}  {data['state']}")
+            if "cli" in data:
+                cli = data["cli"]
+                target = f" -> {cli['version']}" if cli["action"] == "upgrade" else ""
+                console.info(f"CLI: {cli['current_version']}{target} ({cli['action']})")
+                if cli.get("compatibility") == "identity-checked":
+                    console.info("CLI major version and schema match. Runtime checks run during upgrade.")
+                if cli.get("rollback_available"):
+                    console.info("Previous CLI available: ecos self update --rollback --dry-run")
+            project = data.get("project")
+            if project:
+                if project["state"] == "unavailable":
+                    console.warning(f"Project selection unavailable: {project['reason']}")
+                else:
+                    console.info(
+                        f"Project SDK: {project['version']} -> {project['version_after']} "
+                        f"({project['source']})"
+                    )
+            if data.get("rollback_available"):
+                console.info("Previous CLI available: ecos self update --rollback --dry-run")
             if data.get("archive_size"):
                 console.info(f"Release ZIP: {format_bytes(data['archive_size'])}")
             if data.get("root"):
@@ -306,7 +367,10 @@ def _run_release_command(
                     console.info(f"Active SDK would change from {data['active'] or 'none'} to {data['active_after']}")
                 else:
                     console.info(f"Active SDK: {data['active'] or 'none'}")
-                console.info("Project pins and the shared CLI are unchanged.")
+                if getattr(args, "with_cli", False):
+                    console.info("Project pins are unchanged.")
+                else:
+                    console.info("Project pins and the shared CLI are unchanged.")
             else:
                 console.info("SDK registrations and project pins are unchanged.")
     return int(ExitCode.OK)

@@ -134,43 +134,60 @@ def _selection(root: Path) -> Optional[dict[str, Any]]:
     return None
 
 
-def project_references(
-    registry: SdkRegistry, name: str, entry: dict[str, Any], projects: Sequence[Path]
-) -> tuple[list[str], list[str], list[str]]:
-    """Consult live files at indexed paths and find enclosing projects for older SDKs."""
-    indexed = _load(_index_path(registry))
-    pinned: set[str] = set()
-    rollback: set[str] = set()
-    unverified: set[str] = set()
+class ProjectReferences:
+    """Live selections and rollback requirements for one read-only operation."""
 
-    def matches(pin: Optional[dict[str, Any]]) -> bool:
-        return (
-            pin is not None and pin["registration"] in (name, None)
-            and pin["sdk_id"] == entry["sdk_id"]
-            and pin["sdk_version"] == entry["sdk_version"]
-        )
+    def __init__(self) -> None:
+        self.pinned: dict[str, dict[str, Any]] = {}
+        self.rollback: dict[str, dict[str, Any]] = {}
+        self.unverified: set[str] = set()
+
+    def matching(
+        self, name: str, entry: dict[str, Any]
+    ) -> tuple[list[str], list[str], list[str]]:
+        def paths(selections: dict[str, dict[str, Any]]) -> list[str]:
+            return sorted(
+                path for path, pin in selections.items()
+                if pin["registration"] in (name, None)
+                and pin["sdk_id"] == entry["sdk_id"]
+                and pin["sdk_version"] == entry["sdk_version"]
+            )
+
+        return paths(self.pinned), paths(self.rollback), sorted(self.unverified)
+
+
+def inspect_projects(registry: SdkRegistry, projects: Sequence[Path]) -> ProjectReferences:
+    """Read each known project once, including parents of explicit project paths."""
+    indexed = _load(_index_path(registry))
+    refs = ProjectReferences()
+    visited: dict[Path, bool] = {}
 
     def inspect(root: Path) -> bool:
+        if root not in visited:
+            visited[root] = read_selection(root)
+        return visited[root]
+
+    def read_selection(root: Path) -> bool:
         # Avoid probing remote shares from an index while holding the registry lock.
         if root.drive.startswith("\\\\"):
-            unverified.add(str(root))
+            refs.unverified.add(str(root))
             return True
         try:
             pin = _selection(root)
             if pin is None:
                 return False
-            if matches(pin):
-                pinned.add(str(root))
+            refs.pinned[str(root)] = pin
             if _regular_file(root / ".ecos/migration-backup.json"):
                 from .migration_state import ProjectError, rollback_reference
 
                 try:
-                    if matches(rollback_reference(root)):
-                        rollback.add(str(root))
+                    previous = rollback_reference(root)
+                    if previous is not None:
+                        refs.rollback[str(root)] = previous
                 except ProjectError:
-                    unverified.add(str(root))
+                    refs.unverified.add(str(root))
         except (OSError, SdkResolutionError, ValueError, RecursionError):
-            unverified.add(str(root))
+            refs.unverified.add(str(root))
         return True
 
     # An indexed path may have been moved, deleted or repinned. Never substitute
@@ -187,4 +204,10 @@ def project_references(
             raise SdkRegistryError(f"project directory does not exist: {start}")
         if not any(inspect(root) for root in (start, *start.parents)) and position:
             raise SdkRegistryError(f"no SDK pin or project metadata found at {start}")
-    return sorted(pinned), sorted(rollback), sorted(unverified)
+    return refs
+
+
+def project_references(
+    registry: SdkRegistry, name: str, entry: dict[str, Any], projects: Sequence[Path]
+) -> tuple[list[str], list[str], list[str]]:
+    return inspect_projects(registry, projects).matching(name, entry)

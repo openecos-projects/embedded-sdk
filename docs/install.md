@@ -261,11 +261,27 @@ ecos sdk update
 ecos sdk current --project /path/to/project
 ```
 
-`sdk update` 比较全局 active 与最新的 3.x 正式包，只向前更新。没有 active 时可安装最新正式包。若 active 已是 3.2 开发版，较低的 3.1.1 不会触发更新。需要指定版本可用 `sdk install VERSION`。默认激活新注册项，可加 `--no-activate`。用 `sdk use NAME` 切回仍已注册的旧版本。更新不改工程 pin，也不安装或替换共享 CLI、Python 依赖和交叉工具链。
+`sdk update` 比较全局 active 与最新的 3.x 正式包，只向前更新。没有 active 时可安装最新正式包。若 active 已是 3.2 开发版，较低的 3.1.1 不会触发更新。需要指定版本可用 `sdk install VERSION`。默认激活新注册项，可加 `--no-activate`。用 `sdk use NAME` 切回仍已注册的旧版本。默认更新不改工程 pin，也不安装或替换共享 CLI、Python 依赖和交叉工具链。
 
-预览中 `active_before` 和 `active_after` 表示安装前后全局选择，`archive_size` 为可用时的 ZIP 字节数。文本模式显示进度，JSON 模式只输出结构化结果。可重试的网络中断最多尝试三次，每次重新下载。摘要失败或磁盘空间不足时停止。解决问题后重跑原命令即可复用内容一致的已安装 SDK。
+预览中 `active_before` 和 `active_after` 表示安装前后全局选择，`archive_size` 为可用时的 ZIP 字节数。文本模式显示进度，JSON 模式只输出结构化结果。可重试的网络中断最多尝试三次。同一命令内，已知总长度的 ZIP 可以续传。服务器忽略 Range 时重新下载整包，分段范围不符时停止。不会跨命令保留下载片段。摘要失败或磁盘空间不足时停止。解决问题后重跑原命令即可复用内容一致的已安装 SDK。
 
 默认使用官方 GitHub Releases 的 ZIP 和 `SHA256SUMS`，校验内容完整性，两者来自同一发布源，尚无独立签名验证。在线预览会查询发布列表。离线时从可信渠道取得 ZIP 和对应的 64 位十六进制 SHA-256，使用 `ecos sdk install 3.1.1 --archive /path/to/package.zip --sha256 HEX`，将 `HEX` 替换为真实摘要。已有同版本安装时，在线预览会校验现有目录与安装清单是否一致。离线预览会在临时目录中校验包，并根据正式安装的文件选择规则比对已有目录。
+
+### 同时升级 SDK 和受管 CLI
+
+从 3.1.1 或 RC1 首次切换到含这些选项的 CLI 时，先按页首步骤从新包执行 `--cli-only`，以便更新启动器与私有 Python 依赖。以下命令适用于已支持 `--with-cli` 的受管 CLI。
+
+```bash
+ecos sdk update --check --with-cli --project /path/to/project
+ecos sdk update --dry-run --with-cli --format json
+ecos sdk update --with-cli
+```
+
+预览时检查默认 SDK、当前 CLI 和指定工程的实际选择，省略 `--project` 时检查当前目录。预览不写入工程。工程绑定不会随全局版本改变，未绑定工程可能跟随默认版本。要验证工程兼容性，请另做迁移预览。
+
+实际执行复用一次下载并通过校验的 ZIP。SDK 与 CLI 分别比较版本，只升级需要更新的部分。`--no-activate` 保留默认 SDK，加了 `--with-cli` 时仍允许升级 CLI。若新 CLI 依赖或启动器要求变化，请从新包运行 `tools/install.py --cli-only`。升级过程会在独立进程验证入口、版本和私有依赖。健康检查或注册写入失败时恢复原 CLI 并撤销本次新增的未注册 SDK。
+
+可选环境变量 `ECOS_SDK_MIRROR` 指定 HTTPS 镜像根地址。例如设为 `https://mirror.example.org/ecos` 时，ZIP 路径为 `/ecos/vVERSION/ecos-embedded-sdk-VERSION.zip`。请替换为实际提供相同文件的镜像，不要在地址中放入凭据、查询参数或片段。镜像只允许同源 HTTPS 重定向。版本列表、CLI 元数据和摘要仍从 GitHub 官方仓库获取。离线环境请使用上文的本地 ZIP 和摘要。
 
 ### 升级一个工程或撤销迁移
 
@@ -274,6 +290,8 @@ ecos project migrate 3.1.1 --project /path/to/project --dry-run
 ecos project migrate 3.1.1 --project /path/to/project
 ecos validate --project /path/to/project
 ```
+
+迁移预览会列出组件、工具链要求、板卡 profile 与直接声明的 Kconfig 输入变化，以及旧 SDK 是否仍可解析。预览不执行配置脚本或编译。
 
 如果工程使用 SDK 内的 CMake 入口，切换和回退前可能需要清理旧构建目录。遇到提示时，先在当前 SDK 下运行 `ecos clean --project /path/to/project --dry-run` 核对路径，再去掉 `--dry-run` 执行，或另存整个 `build/` 目录后重试。
 
@@ -287,7 +305,17 @@ ecos self update --dry-run
 ecos self update
 ```
 
-检查与预览优先下载 `SHA256SUMS` 和 `.cli.json`，核对元数据及对应 ZIP 的摘要记录。旧版发布缺少 `.cli.json` 时下载完整归档。已有元数据校验失败时停止。实际升级始终下载并校验完整 ZIP，重新检查 CLI 版本和兼容性。只升级当前运行的受管 CLI，保留 SDK 注册和工程选择。源码入口和 pip 安装不支持原地自更新。兼容边界与后续格式变更见 [v4 开发计划](v4-development-plan.md)。
+检查与预览优先下载 `SHA256SUMS` 和 `.cli.json`，核对元数据及对应 ZIP 的摘要记录。旧版发布缺少 `.cli.json` 时下载完整归档。已有元数据校验失败时停止。实际升级始终下载并校验完整 ZIP，重新检查 CLI 版本和兼容性。只升级当前运行的受管 CLI，保留 SDK 注册和工程选择。源码入口和 pip 安装不支持原地自更新。
+
+检查时如报告 `recovery-pending`，优先按提示使用原主机目录和新包的 `--cli-only` 修复中断的安装。若启动器已经不可用，直接按页首步骤恢复。成功升级后可离线恢复保留的上一版 CLI。
+
+```bash
+ecos self update --rollback --dry-run
+ecos self update --rollback
+ecos --version
+```
+
+只保留最近一次升级的回退副本，位于主机前缀的 `.ecos-cli-rollback`，成功回退后消耗。当前文件或备份被改动时会拒绝覆盖。此操作不切换默认 SDK、不改工程，也不恢复独立安装的编译器。要切换全局 SDK 使用 `ecos sdk use NAME`，要撤销工程迁移使用 `ecos project migrate --rollback`。兼容边界与后续格式变更见 [v4 开发计划](v4-development-plan.md)。
 
 ## 6. Shell 与补全
 
@@ -328,7 +356,7 @@ ecos toolchain status --format json
 ecos doctor --project /path/to/project --format json
 ```
 
-移除正式版本前先用 `ecos sdk list` 确认状态。若目标是 active，先用 `ecos sdk use NAME` 选择要保留的版本。运行预览并确认 `data.blocked` 为假后再卸载。
+移除正式版本前先用 `ecos sdk list --details` 检查受管文件逻辑大小、工程引用和卸载限制。源码目录或无法验证的版本不统计大小。旧工程和移动过的工程可追加 `--project PATH`，支持多次指定。若目标是 active，先用 `ecos sdk use NAME` 选择要保留的版本。运行预览并确认 `data.blocked` 为假后再卸载。
 
 ```bash
 ecos sdk uninstall 3.1.1 --dry-run --format json

@@ -74,6 +74,139 @@ class SdkUpdateTest(unittest.TestCase):
         self.assertEqual(payload["status"], "ok" if status == ExitCode.OK else "error")
         return payload["data"] if status == ExitCode.OK else payload["diagnostics"][0]
 
+    def managed(self, version="3.0.0"):
+        installer.install_host_cli(self.sources[version], self.host)
+        return patch.object(
+            sdk_updates, "__file__", str(self.host / "lib/ecos/cli/ecos_cli/sdk_updates.py")
+        )
+
+    def test_joint_update_downloads_once_and_rollback_is_cli_only(self):
+        self.invoke("sdk", "install", "3.0.0", "--prefix", self.base)
+        self.download.reset_mock()
+        with self.managed(), patch.object(
+            release_source, "cli_metadata", return_value=("3.1.1", "1.0")
+        ):
+            plan = self.invoke("sdk", "update", "--with-cli", "--dry-run")
+            self.assertEqual(plan["cli"]["action"], "upgrade")
+            self.assertEqual(plan["cli"]["compatibility"], "identity-checked")
+            self.assertFalse(plan["cli"]["rollback_available"])
+            self.assertFalse(plan["cli"]["changed"])
+            self.download.assert_not_called()
+            result = self.invoke("sdk", "update", "--with-cli")
+            self.assertEqual(result["active"], "3.1.1")
+            self.assertTrue(result["cli"]["changed"])
+            self.download.assert_called_once()
+            self.assertEqual(installer.installed_cli_version(self.host), "3.1.1")
+            registry = self.registry.read_bytes()
+            self.catalog.reset_mock()
+            self.catalog.side_effect = AssertionError("rollback must be local")
+            preview = self.invoke("self", "update", "--rollback", "--dry-run")
+            self.assertEqual(preview["version"], "3.0.0")
+            self.assertFalse(preview["changed"])
+            self.assertEqual(installer.installed_cli_version(self.host), "3.1.1")
+            self.assertTrue(self.invoke("self", "update", "--rollback")["changed"])
+            self.assertEqual(installer.installed_cli_version(self.host), "3.0.0")
+            self.assertEqual(self.registry.read_bytes(), registry)
+            self.invoke("self", "update", "--rollback", status=ExitCode.CONFIG)
+            self.catalog.assert_not_called()
+
+    def test_failed_launcher_check_leaves_no_new_sdk_or_cli(self):
+        self.invoke("sdk", "install", "3.0.0", "--prefix", self.base)
+        before = self.registry.read_bytes()
+        with self.managed():
+            entry = self.sources["3.1.1"] / "tools/ecos_cli/src/ecos_cli/cli.py"
+            entry.write_text("def main(): return 4\n", encoding="utf-8")
+            error = self.invoke("sdk", "update", "--with-cli", status=ExitCode.CONFIG)
+            self.assertIn("--cli-only", error["message"])
+        self.assertEqual(installer.installed_cli_version(self.host), "3.0.0")
+        self.assertEqual(self.registry.read_bytes(), before)
+        self.assertFalse((self.base / "3.1.1").exists())
+
+    def test_joint_update_rolls_back_both_when_registry_commit_fails(self):
+        self.invoke("sdk", "install", "3.0.0", "--prefix", self.base)
+        before = self.registry.read_bytes()
+        with self.managed(), patch.object(SdkRegistry, "_write", side_effect=OSError("disk full")):
+            self.invoke("sdk", "update", "--with-cli", status=ExitCode.CONFIG)
+        self.assertEqual(installer.installed_cli_version(self.host), "3.0.0")
+        self.assertEqual(self.registry.read_bytes(), before)
+        self.assertFalse((self.host / ".ecos-cli-rollback").exists())
+        self.assertFalse((self.base / "3.1.1").exists())
+
+    def test_joint_update_rejects_unmanaged_before_network_and_never_downgrades(self):
+        self.invoke("sdk", "update", "--with-cli", status=ExitCode.CONFIG)
+        self.catalog.assert_not_called()
+        with self.managed("3.1.1"):
+            self.catalog.return_value = self.catalog.return_value[1:]
+            data = self.invoke("sdk", "update", "--prefix", self.base, "--with-cli", "--no-activate")
+            self.assertIsNone(data["active"])
+            self.assertEqual(data["cli"]["action"], "keep")
+            self.assertEqual(installer.installed_cli_version(self.host), "3.1.1")
+
+    def test_joint_update_can_upgrade_cli_alone_when_sdk_is_current(self):
+        self.invoke("sdk", "install", "3.1.1", "--prefix", self.base)
+        self.download.reset_mock()
+        before = self.registry.read_bytes()
+        with self.managed():
+            data = self.invoke("sdk", "update", "--with-cli")
+        self.assertFalse(data["update_available"])
+        self.assertTrue(data["cli"]["changed"])
+        self.assertTrue(data["changed"])
+        self.assertEqual(self.registry.read_bytes(), before)
+        self.download.assert_called_once()
+
+    def test_pending_recovery_takes_priority_over_offline_feed(self):
+        from ecos_cli import host_cli
+
+        with self.managed(), patch.object(
+            host_cli, "previous_files", return_value={host_cli.PACKAGE: self.host / host_cli.PACKAGE}
+        ):
+            for option in ("--check", "--dry-run"):
+                result = self.invoke("self", "update", option)
+                self.assertTrue(result["recovery_pending"])
+                self.assertEqual(result["state"], "recovery-pending")
+                self.assertIn("--cli-only", result["suggestion"])
+                self.assertFalse(result["changed"])
+            self.invoke("self", "update", status=ExitCode.CONFIG)
+            self.invoke("sdk", "update", "--with-cli", status=ExitCode.CONFIG)
+        self.catalog.assert_not_called()
+        self.download.assert_not_called()
+
+    def test_preview_distinguishes_pins_global_and_unavailable_projects(self):
+        self.invoke("sdk", "install", "3.0.0", "--prefix", self.base)
+        self.download.reset_mock()
+        root = self.root / "project"
+        (root / ".ecos").mkdir(parents=True)
+        (root / ".ecos/project.yml").write_text("{}", encoding="utf-8")
+        args = ("sdk", "update", "--check", "--project", root)
+        data = self.invoke(*args)
+        self.assertFalse(data["project"]["pinned"])
+        self.assertEqual(data["project"]["version_after"], "3.1.1")
+        self.assertEqual(data["cli"]["action"], "keep")
+        pin = root / ".ecos/sdk.json"
+        pin.write_text(json.dumps({
+            "schema_version": 1, "registration": "3.0.0", "sdk_id": "ecos-embedded-sdk",
+            "sdk_version": "3.0.0",
+        }), encoding="utf-8")
+        before = pin.read_bytes()
+        data = self.invoke(*args)
+        self.assertTrue(data["project"]["pinned"])
+        self.assertEqual(data["project"]["version_after"], "3.0.0")
+        self.assertEqual(data["active_after"], "3.1.1")
+        self.assertEqual(pin.read_bytes(), before)
+        pin.write_bytes(b"invalid")
+        self.assertEqual(self.invoke(*args)["project"]["state"], "unavailable")
+        self.download.assert_not_called()
+
+    def test_invalid_update_combinations_do_not_contact_network(self):
+        for args in (
+            ("sdk", "update", "--project", self.root),
+            ("sdk", "list", "--project", self.root),
+            ("self", "update", "--rollback", "--check"),
+            ("self", "update", "--rollback", "--prerelease"),
+        ):
+            self.invoke(*args, status=ExitCode.USAGE)
+        self.catalog.assert_not_called()
+
     def test_side_by_side_and_global_update_preserve_host_and_existing_releases(self):
         available = self.invoke("sdk", "available")
         self.assertEqual([v["version"] for v in available["releases"]], ["3.1.1", "3.0.0"])

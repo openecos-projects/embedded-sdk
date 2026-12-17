@@ -68,7 +68,11 @@ def create_sdk_fixture(
     (fake_cli / "__init__.py").write_text(
         '__version__ = "3.0.0.dev0"\n__schema_version__ = "1.0"\n', encoding="utf-8"
     )
-    (fake_cli / "cli.py").write_text("def main():\n    return 0\n", encoding="utf-8")
+    (fake_cli / "cli.py").write_text(
+        'import sys\nfrom . import __version__\n\n'
+        'def main():\n    if "--version" in sys.argv:\n        print(f"ecos {__version__}")\n'
+        '    return 0\n', encoding="utf-8",
+    )
     manifest = {
         "schema_version": 1,
         "sdk_id": "ecos-embedded-sdk",
@@ -962,6 +966,14 @@ class SdkInstallerTest(unittest.TestCase):
                 (destination / "kconfiglib.py").write_text("", encoding="utf-8")
                 (destination / "menuconfig.py").write_text("", encoding="utf-8")
                 (destination / "jsonschema.py").write_text("", encoding="utf-8")
+                for pin in installer.PYTHON_DEPENDENCIES:
+                    name, version = pin.split(";")[0].split("==")
+                    metadata = destination / f"{name.replace('-', '_')}-{version}.dist-info"
+                    metadata.mkdir()
+                    (metadata / "METADATA").write_text(
+                        f"Name: {name}\nVersion: {version}\n", encoding="utf-8",
+                    )
+                (destination / "curses.py").write_text("", encoding="utf-8")
                 serial_package = destination / "serial"
                 serial_package.mkdir()
                 (serial_package / "__init__.py").write_text(

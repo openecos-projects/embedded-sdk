@@ -68,7 +68,7 @@ _ecos_complete() {{
     elif [[ "$cmd" == "self" && $COMP_CWORD -eq 2 ]]; then
         candidates="update"
     elif [[ "$cmd" == "self" && "$cur" == -* ]]; then
-        candidates="--check --dry-run --prerelease --format --help"
+        candidates="--check --dry-run --rollback --prerelease --format --help"
     elif [[ "$cmd" == "sdk" && $COMP_CWORD -eq 2 ]]; then
         candidates="{sdks}"
     elif [[ "$cmd" == "project" && $COMP_CWORD -eq 2 ]]; then
@@ -113,8 +113,9 @@ _ecos_complete() {{
         case "$sub" in
             available) candidates="--prerelease --format --help" ;;
             install) candidates="--archive --sha256 --prefix --no-activate --dry-run --prerelease --format --help" ;;
-            update) candidates="--check --dry-run --prefix --no-activate --prerelease --format --help" ;;
+            update) candidates="--check --dry-run --with-cli --project --prefix --no-activate --prerelease --format --help" ;;
             register) candidates="--name --kind --activate --replace --format --help" ;;
+            list) candidates="--details --project --format --help" ;;
             current) candidates="--project --sdk --format --help" ;;
             pin) candidates="--project --format --help" ;;
             uninstall) candidates="--project --allow-pinned --dry-run --format --help" ;;
@@ -156,7 +157,7 @@ _ecos() {{
     elif [[ "$words[2]" == "self" && $CURRENT -eq 3 ]]; then
         candidates=(update)
     elif [[ "$words[2]" == "self" && "$PREFIX" == -* ]]; then
-        candidates=(--check --dry-run --prerelease --format --help)
+        candidates=(--check --dry-run --rollback --prerelease --format --help)
     elif [[ "$words[2]" == "sdk" && $CURRENT -eq 3 ]]; then
         candidates=({sdks})
     elif [[ "$words[2]" == "project" && $CURRENT -eq 3 ]]; then
@@ -201,8 +202,9 @@ _ecos() {{
         case "$words[3]" in
             available) candidates=(--prerelease --format --help) ;;
             install) candidates=(--archive --sha256 --prefix --no-activate --dry-run --prerelease --format --help) ;;
-            update) candidates=(--check --dry-run --prefix --no-activate --prerelease --format --help) ;;
+            update) candidates=(--check --dry-run --with-cli --project --prefix --no-activate --prerelease --format --help) ;;
             register) candidates=(--name --kind --activate --replace --format --help) ;;
+            list) candidates=(--details --project --format --help) ;;
             current) candidates=(--project --sdk --format --help) ;;
             pin) candidates=(--project --format --help) ;;
             uninstall) candidates=(--project --allow-pinned --dry-run --format --help) ;;
@@ -268,6 +270,10 @@ complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcomm
 complete -c ecos -f -n '__fish_seen_subcommand_from sdk self; and __fish_seen_subcommand_from available update install' -l prerelease
 complete -c ecos -f -n '__fish_seen_subcommand_from sdk self; and __fish_seen_subcommand_from install update' -l dry-run
 complete -c ecos -f -n '__fish_seen_subcommand_from update' -l check
+complete -c ecos -f -n '__fish_seen_subcommand_from self; and __fish_seen_subcommand_from update' -l rollback
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcommand_from update' -l with-cli
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcommand_from list' -l details
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcommand_from update list' -l project -r
 complete -c ecos -f -n '__fish_seen_subcommand_from migrate' -l rollback
 {project_lines}
 {resource_lines}
@@ -350,7 +356,7 @@ Register-ArgumentCompleter -Native -CommandName ecos -ScriptBlock {{
     }} elseif ($command -eq 'self' -and $words.Count -le 3) {{
         $candidates = @('update')
     }} elseif ($command -eq 'self' -and $wordToComplete.StartsWith('-')) {{
-        $candidates = @('--check', '--dry-run', '--prerelease', '--format', '--help')
+        $candidates = @('--check', '--dry-run', '--rollback', '--prerelease', '--format', '--help')
     }} elseif ($command -eq 'sdk' -and $words.Count -le 3) {{
         $candidates = @({sdks})
     }} elseif ($command -eq 'project' -and $words.Count -le 3) {{
@@ -393,8 +399,9 @@ Register-ArgumentCompleter -Native -CommandName ecos -ScriptBlock {{
         $candidates = switch ($subcommand) {{
             'available' {{ '--prerelease', '--format', '--help' }}
             'install' {{ '--archive', '--sha256', '--prefix', '--no-activate', '--dry-run', '--prerelease', '--format', '--help' }}
-            'update' {{ '--check', '--dry-run', '--prefix', '--no-activate', '--prerelease', '--format', '--help' }}
+            'update' {{ '--check', '--dry-run', '--with-cli', '--project', '--prefix', '--no-activate', '--prerelease', '--format', '--help' }}
             'register' {{ '--name', '--kind', '--activate', '--replace', '--format', '--help' }}
+            'list' {{ '--details', '--project', '--format', '--help' }}
             'current' {{ '--project', '--sdk', '--format', '--help' }}
             'pin' {{ '--project', '--format', '--help' }}
             'uninstall' {{ '--project', '--allow-pinned', '--dry-run', '--format', '--help' }}

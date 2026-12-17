@@ -453,7 +453,10 @@ class SdkRegistry:
         )
 
     def doctor(self) -> dict[str, Any]:
-        registry = self.load()
+        return self.inspect_registry(self.load())
+
+    def inspect_registry(self, registry: dict[str, Any]) -> dict[str, Any]:
+        """Check paths against one caller-supplied registry snapshot."""
         entries = []
         for name, entry in registry["sdks"].items():
             state = "valid"
