@@ -1,0 +1,138 @@
+schema: 1
+id: cl1-2606
+name: CL1-2606
+arch: riscv
+description: Single-hart CL1 CX55 ASIC with two 64 KiB SRAM banks.
+cpu:
+  march: rv32imc_zicsr_zifencei
+  abi: ilp32
+toolchain:
+  prefix: riscv-none-elf-
+  triple: riscv-none-elf
+memory:
+  flash:
+    origin: 0x20000000
+    size: 16M
+  isram:
+    origin: 0x01000000
+    size: 64K
+  dsram:
+    origin: 0x01800000
+    size: 64K
+build:
+  cmake: CMakeLists.txt
+  toolchain_file: toolchain.cmake
+  kconfig: Kconfig
+  linker_script: linker/sections.lds
+  startup: startup/start.S
+  sources:
+    - startup/start.S
+    - startup/early_init.c
+  include_dirs:
+    - include
+  capability_sources:
+    cl1-2606-i2s:
+      - hal/i2s/i2s.c
+    dma:
+      - hal/dma/dma.c
+      - hal/interrupt/interrupt.c
+      - hal/interrupt/trap.S
+    cl1-2606-mshc:
+      - hal/mshc/mshc.c
+    clint:
+      - hal/clint/clint.c
+    gpio:
+      - hal/gpio/gpio.c
+    gpio-interrupt:
+      - hal/gpio/gpio_interrupt.c
+      - hal/interrupt/interrupt.c
+      - hal/interrupt/trap.S
+    i2c:
+      - hal/i2c/i2c.c
+    interrupt:
+      - hal/interrupt/interrupt.c
+      - hal/interrupt/trap.S
+    qspi:
+      - hal/qspi/qspi.c
+    spi:
+      - hal/qspi/qspi.c
+    rcu:
+      - hal/rcu/rcu.c
+    rcu-pll:
+      - hal/rcu/rcu.c
+    timer:
+      - hal/timer/timer.c
+    timer-interrupt:
+      - hal/timer/timer_interrupt.c
+      - hal/timer/timer.c
+      - hal/interrupt/interrupt.c
+      - hal/interrupt/trap.S
+    uart:
+      - hal/uart/uart.c
+    sdram:
+      - hal/sdram/sdram.c
+  capability_include_dirs:
+    cl1-2606-i2s:
+      - hal/i2s/include
+    dma:
+      - ../../../hal/dma/include
+      - ../../../hal/interrupt/include
+    cl1-2606-mshc:
+      - hal/mshc/include
+    clint:
+      - ../../../hal/clint/include
+    gpio:
+      - ../../../hal/gpio/include
+    gpio-interrupt:
+      - ../../../hal/interrupt/include
+      - ../../../hal/gpio/include
+      - ../../../hal/gpio_interrupt/include
+    i2c:
+      - ../../../hal/i2c/include
+    interrupt:
+      - ../../../hal/interrupt/include
+    qspi:
+      - ../../../hal/qspi/include
+      - ../../../hal/spi/include
+    spi:
+      - ../../../hal/spi/include
+      - ../../../hal/qspi/include
+    rcu:
+      - ../../../hal/rcu/include
+    rcu-pll:
+      - ../../../hal/rcu/include
+    timer:
+      - ../../../hal/timer/include
+    timer-interrupt:
+      - ../../../hal/interrupt/include
+      - ../../../hal/timer/include
+    uart:
+      - ../../../hal/uart/include
+    sdram:
+      - ../../../hal/sdram/include
+  outputs:
+    - elf
+    - bin
+    - hex
+    - txt
+    - map
+    - size
+    - compile_commands
+capabilities:
+  - dma
+  - cl1-2606-i2s
+  - cl1-2606-mshc
+  - clint
+  - uart
+  - gpio
+  - gpio-interrupt
+  - interrupt
+  - plic
+  - i2c
+  - qspi
+  - spi
+  - rcu
+  - rcu-pll
+  - timer
+  - timer-interrupt
+  - sdram

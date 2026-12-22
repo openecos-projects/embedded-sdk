@@ -1,0 +1,17 @@
+schema: 1
+name: cl1-2606-rtl-smoke
+sources:
+  - smoke.c
+components:
+  - hal-uart
+  - hal-clint
+  - hal-gpio-interrupt
+  - hal-i2c
+  - driver-qspi
+  - hal-rcu
+  - hal-sdram
+  - hal-timer
+  - heap
+requires:
+  - timer-interrupt
+  - rcu-pll
