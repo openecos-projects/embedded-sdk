@@ -3,10 +3,6 @@ config SOC_CL1_2512
     default y
 
 menu "Peripheral Drivers"
-    config DRIVER_SYS_UART
-        bool "SYS_UART Driver Support"
-        default y
-
     config DRIVER_GPIO
         bool "GPIO Driver Support"
         default y
