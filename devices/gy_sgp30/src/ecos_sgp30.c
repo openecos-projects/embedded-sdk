@@ -17,6 +17,10 @@
 #define SGP30_CMD_SET_BASELINE 0x201Eu
 #define SGP30_CMD_GET_SERIAL_ID 0x3682u
 
+#define SGP30_CMD_GET_FEATURE_SET 0x202Fu
+#define SGP30_CMD_SET_HUMIDITY 0x2061u
+#define SGP30_CMD_MEASURE_TEST 0x2032u
+#define SGP30_TEST_DELAY_MS 220u
 #define SGP30_GENERIC_DELAY_MS 10u
 #define SGP30_MEASURE_DELAY_MS 12u
 
@@ -56,12 +60,7 @@ static ecos_err_t sgp30_read_command(ecos_sgp30_t *sensor,
                                      uint8_t *data,
                                      size_t size)
 {
-    uint8_t buffer[2] = {
-        (uint8_t)(command >> 8), (uint8_t)(command & 0xFFu)
-    };
-
-    SGP30_TRY(ecos_i2c_write(sensor->config.i2c, sensor->config.address,
-                             buffer, sizeof(buffer)));
+    SGP30_TRY(sgp30_write_command(sensor, command));
     SGP30_TRY(ecos_timer_delay_ms(ECOS_TIMER_DEFAULT, delay_ms));
     return ecos_i2c_read(sensor->config.i2c, sensor->config.address,
                          data, size);
@@ -84,6 +83,7 @@ ecos_err_t ecos_sgp30_init(ecos_sgp30_t *sensor,
     if (sensor == NULL || config == NULL)
         return ECOS_ERR_INVALID_ARGUMENT;
 
+    sensor->initialized = 0u;
     probe_result = ecos_i2c_probe(config->i2c, config->address);
     if (probe_result < 0)
         return (ecos_err_t)probe_result;
@@ -91,8 +91,10 @@ ecos_err_t ecos_sgp30_init(ecos_sgp30_t *sensor,
         return ECOS_ERR_NOT_FOUND;
 
     sensor->config = *config;
+    SGP30_TRY(sgp30_write_command(sensor, SGP30_CMD_INIT_AIR_QUALITY));
+    SGP30_TRY(ecos_timer_delay_ms(ECOS_TIMER_DEFAULT, SGP30_GENERIC_DELAY_MS));
     sensor->initialized = 1u;
-    return sgp30_write_command(sensor, SGP30_CMD_INIT_AIR_QUALITY);
+    return ECOS_OK;
 }
 
 ecos_err_t ecos_sgp30_deinit(ecos_sgp30_t *sensor)
@@ -102,6 +104,48 @@ ecos_err_t ecos_sgp30_deinit(ecos_sgp30_t *sensor)
 
     sensor->initialized = 0u;
     return ECOS_OK;
+}
+
+static ecos_err_t sgp30_read_word(ecos_sgp30_t *sensor, uint16_t command,
+                                  uint32_t delay_ms, uint16_t *value)
+{
+    uint8_t frame[3];
+
+    SGP30_TRY(sgp30_check_ready(sensor));
+    if (value == NULL)
+        return ECOS_ERR_INVALID_ARGUMENT;
+    SGP30_TRY(sgp30_read_command(sensor, command, delay_ms, frame, sizeof(frame)));
+    if (sgp30_crc8(frame, 2u) != frame[2])
+        return ECOS_ERR_IO;
+    *value = ((uint16_t)frame[0] << 8) | frame[1];
+    return ECOS_OK;
+}
+
+ecos_err_t ecos_sgp30_read_feature_set(ecos_sgp30_t *sensor, uint16_t *feature_set)
+{
+    return sgp30_read_word(sensor, SGP30_CMD_GET_FEATURE_SET,
+                           SGP30_GENERIC_DELAY_MS, feature_set);
+}
+
+ecos_err_t ecos_sgp30_measure_test(ecos_sgp30_t *sensor, uint16_t *test_result)
+{
+    return sgp30_read_word(sensor, SGP30_CMD_MEASURE_TEST,
+                           SGP30_TEST_DELAY_MS, test_result);
+}
+
+ecos_err_t ecos_sgp30_set_humidity(ecos_sgp30_t *sensor, uint16_t humidity)
+{
+    uint8_t frame[5];
+
+    SGP30_TRY(sgp30_check_ready(sensor));
+    frame[0] = (uint8_t)(SGP30_CMD_SET_HUMIDITY >> 8);
+    frame[1] = (uint8_t)SGP30_CMD_SET_HUMIDITY;
+    frame[2] = (uint8_t)(humidity >> 8);
+    frame[3] = (uint8_t)humidity;
+    frame[4] = sgp30_crc8(&frame[2], 2u);
+    SGP30_TRY(ecos_i2c_write(sensor->config.i2c, sensor->config.address,
+                             frame, sizeof(frame)));
+    return ecos_timer_delay_ms(ECOS_TIMER_DEFAULT, SGP30_GENERIC_DELAY_MS);
 }
 
 ecos_err_t ecos_sgp30_read_serial_id(ecos_sgp30_t *sensor,

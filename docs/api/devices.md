@@ -197,6 +197,9 @@ typedef struct {
 
 ecos_err_t ecos_sgp30_init(ecos_sgp30_t *sensor, const ecos_sgp30_config_t *config);
 ecos_err_t ecos_sgp30_deinit(ecos_sgp30_t *sensor);
+ecos_err_t ecos_sgp30_read_feature_set(ecos_sgp30_t *sensor, uint16_t *feature_set);
+ecos_err_t ecos_sgp30_set_humidity(ecos_sgp30_t *sensor, uint16_t humidity);
+ecos_err_t ecos_sgp30_measure_test(ecos_sgp30_t *sensor, uint16_t *test_result);
 ecos_err_t ecos_sgp30_read_serial_id(ecos_sgp30_t *sensor, uint64_t *serial_id);
 ecos_err_t ecos_sgp30_measure_air_quality(ecos_sgp30_t *sensor,
                                           ecos_sgp30_air_quality_t *air_quality);
@@ -209,6 +212,10 @@ ecos_err_t ecos_sgp30_set_baseline(ecos_sgp30_t *sensor,
 - `init` 会 probe 设备并启动 IAQ 测量；芯片启动后**前 15 秒返回默认值**
   （400 ppm / 0 ppb），属正常现象。
 - 基线（baseline）可用于掉电保存/恢复，缩短再次上电的稳定时间。
+
+初始化成功前会等待 10 ms。湿度补偿使用绝对湿度（g/m³）的无符号 8.8 定点值，
+例如 15.5 g/m³ 传 `0x0F80`，传零关闭补偿。自检阻塞 220 ms，返回 `ECOS_OK`
+说明成功读到 CRC 正确的结果，结果值 `0xD400` 才表示自检通过。
 
 ## PCF8563（I2C RTC）
 
@@ -277,6 +284,10 @@ ecos_err_t ecos_st7735_init(ecos_st7735_t *display, const ecos_st7735_config_t *
 ecos_err_t ecos_st7735_deinit(ecos_st7735_t *display);
 ecos_err_t ecos_st7735_set_window(ecos_st7735_t *display, uint16_t x, uint16_t y,
                                   uint16_t width, uint16_t height);
+ecos_err_t ecos_st7735_write_pixels(ecos_st7735_t *display, const uint32_t *data,
+                                    uint32_t count);
+ecos_err_t ecos_st7735_draw_bitmap(ecos_st7735_t *display, uint16_t x, uint16_t y,
+                                   uint16_t width, uint16_t height, const uint32_t *data);
 ecos_err_t ecos_st7735_fill(ecos_st7735_t *display, uint16_t x, uint16_t y,
                             uint16_t width, uint16_t height, uint32_t color);
 ```
@@ -304,11 +315,25 @@ ecos_err_t ecos_st7789_init(ecos_st7789_t *display, const ecos_st7789_config_t *
 ecos_err_t ecos_st7789_deinit(ecos_st7789_t *display);
 ecos_err_t ecos_st7789_set_window(ecos_st7789_t *display, uint16_t x, uint16_t y,
                                   uint16_t width, uint16_t height);
+ecos_err_t ecos_st7789_write_pixels(ecos_st7789_t *display, const uint32_t *data,
+                                    uint32_t count);
+ecos_err_t ecos_st7789_draw_bitmap(ecos_st7789_t *display, uint16_t x, uint16_t y,
+                                   uint16_t width, uint16_t height, const uint32_t *data);
 ecos_err_t ecos_st7789_fill(ecos_st7789_t *display, uint16_t x, uint16_t y,
                             uint16_t width, uint16_t height, uint32_t color);
 ```
 
 `color` 同样是两个打包的 RGB565 像素，高 16 位先发。
+
+两款屏幕的旧 `fill_img` 迁移到 `draw_bitmap`。输入为逐行打包的 RGB565，
+每行占 `(width + 1) / 2` 个 `uint32_t`，高半字先发，奇数宽时忽略行尾低半字。
+分块刷新时先用 `set_window` 设置窗口，再调用 `write_pixels`。`count` 是像素数，
+调用方需保证缓冲区足够并控制写入量不超过窗口。示例在已初始化的 ST7735 上画三个像素。
+
+```c
+const uint32_t rgb[] = {0xF80007E0u, 0x001F0000u};
+ecos_err_t result = ecos_st7735_draw_bitmap(&display, 0, 0, 3, 1, rgb);
+```
 
 显示资源按面板型号选择：ST7735 使用 `display`，ST7789 使用 `display-st7789`。
 未接到可控 GPIO 的 RST/BLK 端口取 `ECOS_GPIO_PORT_COUNT`；驱动会跳过该端口，
@@ -370,4 +395,3 @@ ecos_err_t ecos_tm1650_show_number(ecos_tm1650_t *display, uint16_t value,
   并发访问同一句柄（SDK 为单线程裸机模型）。
 - 显示与模组类驱动（ST7735/ST7789/ESP01S）内部会初始化其依赖的总线/引脚；
   与其共用一个控制器实例时要避免重复初始化。
-- 兼容旧行为的内部头文件不属于本页 API；新应用请用 `ecos/device/st7735.h`。

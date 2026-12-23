@@ -43,6 +43,12 @@ ecos_err_t ecos_sgp30_init(ecos_sgp30_t *sensor,
                            const ecos_sgp30_config_t *config);
 ecos_err_t ecos_sgp30_deinit(ecos_sgp30_t *sensor);
 
+ecos_err_t ecos_sgp30_read_feature_set(ecos_sgp30_t *sensor, uint16_t *feature_set);
+/* Absolute humidity in g/m^3, unsigned 8.8 fixed point. Zero disables compensation. */
+ecos_err_t ecos_sgp30_set_humidity(ecos_sgp30_t *sensor, uint16_t humidity);
+/* Blocks for 220 ms. A valid response of 0xD400 indicates success. */
+ecos_err_t ecos_sgp30_measure_test(ecos_sgp30_t *sensor, uint16_t *test_result);
+
 ecos_err_t ecos_sgp30_read_serial_id(ecos_sgp30_t *sensor,
                                      uint64_t *serial_id);
 ecos_err_t ecos_sgp30_measure_air_quality(ecos_sgp30_t *sensor,

@@ -120,6 +120,10 @@ ecos_err_t ecos_qspi_write_32x32_cs(ecos_qspi_id_t qspi,
                                     uint32_t data31, uint32_t data32,
                                     ecos_qspi_cs_t cs);
 
+/* Synchronous word stream. CS can toggle between bursts. */
+ecos_err_t ecos_qspi_write_words_cs(ecos_qspi_id_t qspi, const uint32_t *data,
+                                    size_t words, ecos_qspi_cs_t cs);
+
 /* Command/address transactions use the target's default CS0 line. */
 ecos_err_t ecos_qspi_send_cmd(ecos_qspi_id_t qspi,
                               uint8_t command, uint8_t command_bits,

@@ -230,6 +230,37 @@ ecos_err_t ecos_st7789_set_window(ecos_st7789_t *display,
     return st7789_command(display, 0x2Cu);
 }
 
+ecos_err_t ecos_st7789_write_pixels(ecos_st7789_t *display, const uint32_t *data,
+                                    uint32_t count)
+{
+    if (display == NULL || data == NULL || count == 0u)
+        return ECOS_ERR_INVALID_ARGUMENT;
+    if (!display->initialized)
+        return ECOS_ERR_NOT_INITIALIZED;
+    ST7789_TRY(ecos_gpio_set_level(display->config.dc_port, display->config.dc_pin,
+                                    ECOS_GPIO_LEVEL_HIGH));
+    if (count >= 2u)
+        ST7789_TRY(ecos_qspi_write_words_cs(display->config.qspi, data, count / 2u,
+                                             display->config.chip_select));
+    if (count & 1u)
+        return ecos_qspi_write_16_cs(display->config.qspi, (uint16_t)(data[count / 2u] >> 16),
+                                      display->config.chip_select);
+    return ECOS_OK;
+}
+
+ecos_err_t ecos_st7789_draw_bitmap(ecos_st7789_t *display, uint16_t x, uint16_t y,
+                                   uint16_t width, uint16_t height, const uint32_t *data)
+{
+    if (data == NULL)
+        return ECOS_ERR_INVALID_ARGUMENT;
+    ST7789_TRY(ecos_st7789_set_window(display, x, y, width, height));
+    for (uint16_t row = 0; row < height; ++row) {
+        ST7789_TRY(ecos_st7789_write_pixels(display, data, width));
+        data += (width + 1u) / 2u;
+    }
+    return ECOS_OK;
+}
+
 ecos_err_t ecos_st7789_fill(ecos_st7789_t *display,
                             uint16_t x,
                             uint16_t y,

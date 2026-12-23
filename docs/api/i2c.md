@@ -88,5 +88,3 @@ int main(void)
 - `probe` 的 0（NACK）是正常结果不是错误；只有负数才表示总线故障。
 - 挂接设备驱动（AHT20、EEPROM 等）前必须先 `ecos_i2c_init` 同一实例，
   见 [devices.md](devices.md)。
-- 不要与 2.x 遗留头文件 `hal/i2c/hal_i2c.h` 混用：其 `hal_i2c_config_t` 与新契约
-  `ecos/hal/i2c.h` 中的同名类型冲突（见 [README.md](README.md) 的遗留警告）。

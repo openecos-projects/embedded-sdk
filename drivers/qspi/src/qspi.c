@@ -267,6 +267,34 @@ ecos_err_t ecos_qspi_write_32x32_cs(ecos_qspi_id_t qspi,
     ));
 }
 
+ecos_err_t ecos_qspi_write_words_cs(ecos_qspi_id_t qspi, const uint32_t *data,
+                                    size_t words, ecos_qspi_cs_t cs)
+{
+    ecos_err_t result;
+
+    if (data == NULL || words == 0u)
+        return ECOS_ERR_INVALID_ARGUMENT;
+    while (words >= 32u) {
+        result = ecos_qspi_write_32x32_cs(
+            qspi, data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7],
+            data[8], data[9], data[10], data[11], data[12], data[13], data[14], data[15],
+            data[16], data[17], data[18], data[19], data[20], data[21], data[22], data[23],
+            data[24], data[25], data[26], data[27], data[28], data[29], data[30], data[31], cs
+        );
+        if (result != ECOS_OK)
+            return result;
+        data += 32;
+        words -= 32u;
+    }
+    while (words != 0u) {
+        result = ecos_qspi_write_32_cs(qspi, *data++, cs);
+        if (result != ECOS_OK)
+            return result;
+        --words;
+    }
+    return ECOS_OK;
+}
+
 ecos_err_t ecos_qspi_send_cmd(ecos_qspi_id_t qspi,
                               uint8_t command, uint8_t command_bits,
                               uint32_t address, uint8_t address_bits)

@@ -83,6 +83,16 @@ ecos_qspi_write_32x32_cs(...)   /* 32 个数据字 + cs */
 - `write_32xN` — 一次 CS 断言内顺序写 N 个 32 位字（x16/x32 为 16/32 个独立的
   `uint32_t` 实参），用于打包像素流的批量下发。
 
+## 批量写入
+
+```c
+ecos_err_t ecos_qspi_write_words_cs(ecos_qspi_id_t qspi, const uint32_t *data,
+                                    size_t words, ecos_qspi_cs_t cs);
+```
+
+`words` 为非零的 32 位字数。按 32 字一组同步发送，剩余数据按单字发送。
+每组之间片选可能释放。遇到错误立即返回，已发送的数据不会回滚。
+
 ## 命令/地址事务（固定使用 CS0）
 
 SPI-Flash 风格的三段式事务，供 sfud 等组件使用：

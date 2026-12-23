@@ -298,11 +298,10 @@ def _board_resources_header(
     else:
         lines.extend(
             [
-                '#include "ecos/driver/i2c.h"',
                 "",
                 "#define ECOS_BOARD_HAS_I2C_BUS 1",
-                "#define ECOS_BOARD_I2C_BUS_CONTROLLER "
-                f"((ecos_i2c_id_t){i2c_bus['controller']}u)",
+                # GPIO-only BSP components also consume this shared header.
+                f"#define ECOS_BOARD_I2C_BUS_CONTROLLER {i2c_bus['controller']}u",
                 "#define ECOS_BOARD_I2C_BUS_CLOCK_DIVIDER "
                 f"{i2c_bus['clock_divider']}u",
             ]

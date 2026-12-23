@@ -49,6 +49,13 @@ ecos_err_t ecos_st7735_set_window(ecos_st7735_t *display,
                                   uint16_t width,
                                   uint16_t height);
 
+/* Stream packed RGB565 pixels to the active window, high half first. */
+ecos_err_t ecos_st7735_write_pixels(ecos_st7735_t *display, const uint32_t *data,
+                                    uint32_t count);
+/* Each row occupies ceil(width / 2) words. Ignore the last low half for odd widths. */
+ecos_err_t ecos_st7735_draw_bitmap(ecos_st7735_t *display, uint16_t x, uint16_t y,
+                                   uint16_t width, uint16_t height, const uint32_t *data);
+
 /* Color is two packed RGB565 pixels, high half sent first. */
 ecos_err_t ecos_st7735_fill(ecos_st7735_t *display,
                             uint16_t x,
