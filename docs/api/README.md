@@ -20,6 +20,8 @@
 
 ## 分层架构
 
+[架构指南](../architecture/README.md) 说明了软件调用、组件解析与硬件能力之间的关系。应用可以直接使用 Driver。可选 AM 环境的入口与支持范围见[运行环境](../architecture/environment.md)。
+
 ```
 Application（用户应用）
     ↓ 只能调用以下公共层

@@ -2,9 +2,9 @@
 
 English | [中文](README.md)
 
-**ECOS Embedded SDK** is a production-grade, modular bare-metal firmware development kit tailored for the StarrySky series of RISC-V chips and microcontrollers (such as `StarrySkyC1`, `StarrySkyC2`, `StarrySkyL3`, `StarrySkyL3_1`).
+**ECOS Embedded SDK** supports the ECOS hardware ecosystem, with a focus on RISC-V SoCs and StarrySky boards. The CLI resolves each project's drivers and chip backends, then builds the firmware with Kconfig, CMake, Ninja and the xPack toolchain.
 
-Built around the new **HAL V2** hardware abstraction layer, this SDK utilizes Kconfig for graphical configuration and the CMake/Ninja build system, aiming to provide an efficient and secure embedded development experience.
+See the [architecture guide](docs/architecture/README.md), [Board and Target mapping](docs/architecture/board-target.md) and [boardless CL1-2606 examples](components/soc/cl1-2606/README.md). Source checkouts can optionally initialize the [Abstract Machine submodule](environments/README.md). Native projects build without it.
 
 The `4.0-dev` branch uses SDK `4.0.0-dev.0` and CLI `4.0.0.dev0`.
 
@@ -17,14 +17,14 @@ SDK `3.1.1` introduced experimental CH32V103 support. This release includes the 
 2. [Directory Structure](#2-directory-structure)
 3. [Environment Dependencies and Installation](#3-environment-dependencies-and-installation)
 4. [Standard Development and Testing Workflow (Must Read)](#4-standard-development-and-testing-workflow-must-read)
-5. [HAL V2 API Migration Guide](#5-hal-v2-api-migration-guide)
+5. [Public Driver APIs](#5-public-driver-apis)
 6. [Third-Party Component Support](#6-third-party-component-support)
 7. [Acknowledgements](#7-acknowledgements)
 
 ---
 
 ### 1. Core Architecture and Features
-- **HAL V2 Hardware Abstraction Layer**: Abandons legacy APIs that directly read/write low-level registers (e.g., `REG_UART_0_RX`) and use magic number configurations. It adopts a comprehensive set of standardized `hal_*` interfaces, supporting unified GPIO MUX (multiplexing) and FCFG (function) configurations.
+- Applications use public `ecos/driver/*`, `ecos/bsp/*` and `ecos/device/*` headers. The SDK uses `ecos/hal/*` internally to connect drivers to Target backends.
 - **Modular Build with Kconfig**: Integrates a Linux kernel-style Kconfig tool. Peripheral drivers and optional components are selected by project requirements; Core Runtime and the minimal libc subset are included by default.
 - **Strictly Separated Source Tree**: Provides the Python `ecos project create` tool, allowing users to create independent project directories **anywhere in the OS** for development, eliminating source code pollution caused by editing the SDK source tree directly.
 - **XIP (Execute-In-Place) Support**: Supports executing code directly from Flash. Combined with `ld` linker script optimizations for memory mapping, it significantly saves SRAM space.
@@ -35,14 +35,13 @@ SDK `3.1.1` introduced experimental CH32V103 support. This release includes the 
 ### 2. Directory Structure
 ```text
 ecos/embedded-sdk/
-├── boards/          # Board Support Package (BSP), including pin definitions, clock configs, and linker scripts
-│   ├── StarrySkyC1/
-│   ├── StarrySkyC2/
-│   ├── StarrySkyL3/
-│   └── StarrySkyL3_1/
-├── components/     # Core Runtime, middleware, and static libraries (e.g., libc, libgcc)
-├── devices/        # External device driver components (e.g., st7735, st7789, sgp30, pcf8563)
-├── hal/            # Core Hardware Abstraction Layer V2 interface definitions (hal_uart, hal_timer, hal_gpio, etc.)
+├── boards/         # Board resources and BSP implementations
+├── components/     # Runtime, middleware and libraries
+│   └── soc/        # Target manifests, startup, linker scripts and HAL backends
+├── drivers/        # Public peripheral APIs
+├── devices/        # External device drivers
+├── environments/   # Optional source modules such as Abstract Machine
+├── hal/            # Internal hardware contracts
 ├── examples/       # Official bare-metal applications
 └── tools/          # Python installer/CLI, toolchain manifests, and build helpers
 ```
@@ -185,8 +184,8 @@ Windows usage and the optional read-only project checker.
 
 ---
 
-### 5. HAL V2 API Migration Guide
-The SDK has completely deprecated the low-level register direct operation code from the legacy (C1/C2) era. When writing new code or migrating old projects, please strictly follow these interface mapping relationships:
+### 5. Public Driver APIs
+Use these public interfaces when writing or migrating applications.
 
 - **UART initialization** — Call `bsp_console_init()` and check its return value before writing to stdout or logging. Use `ecos/driver/uart.h` for raw byte transfers.
 - **I2C** — Initialize the bus with `ecos_i2c_init()` from `ecos/driver/i2c.h`.

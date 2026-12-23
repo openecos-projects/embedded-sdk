@@ -2,7 +2,12 @@
 
 [SDK 开发与维护路线图](images/sdk-roadmap.svg) 按日历时间展示各版本的开发记录与维护计划。图中的历史起点分别取自 [1.0 仓库初始化](https://github.com/openecos-projects/embedded-sdk/commit/b290fa4)、[2.0 HAL 首次提交](https://github.com/openecos-projects/embedded-sdk/commit/f9db1ba)、[3.0 Python CLI](https://github.com/openecos-projects/embedded-sdk/commit/aca557f) 和 [3.1 的 CH32V103 适配](https://github.com/openecos-projects/embedded-sdk/commit/ccde44a)。3.2 从 `v3.1.1` 建立开发分支，预计于 2027 年 6 月发布；3.1 计划维护至 3.2 正式发布。
 
-面向应用的公共文档：
+## 4.0 开发入口
+
+- [架构与依赖](architecture/README.md) — 软件分层、构建依赖、硬件资源及运行环境
+- [Board 与 Target 对照表](architecture/board-target.md) — 当前板卡和无板卡芯片
+- [CL1-2606](../components/soc/cl1-2606/README.md) — Flash XIP、ISRAM、时钟及无板卡测试
+- [可选 AM 环境](../environments/README.md) — 初始化公开子模块并构建 `am-hello`
 
 - [StarrySky L4 共享 HAL、启动与链接布局](../components/soc/ysyx-2512-common/README.md) — 外设后端、两级引导、Flash 镜像、PSRAM 和栈堆边界
 - [StarrySky L5 / YSYX-9](../components/soc/ysyx-2611/README.md) — `ysyx-2611` 轮询 Target、板级资源与 RTL 仿真

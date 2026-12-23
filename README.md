@@ -2,9 +2,9 @@
 
 [English](README_EN.md) | 中文
 
-**ECOS 嵌入式 SDK** 目前是专为ECOS 芯片及Starry Sky板卡（如 `StarrySkyC1`, `StarrySkyC2`, `StarrySkyL3`, `StarrySkyL3_1`）打造的开发套件，未来也会考虑兼容市面上的RV芯片。
+**ECOS 嵌入式 SDK** 面向 ECOS 硬件生态，主要支持 RISC-V 芯片和 StarrySky 开发板，也支持第三方芯片适配。4.x 应用通过公共 Driver、BSP 和 Device 接口使用硬件，CLI 根据工程需求选择 Target 后端，用 Kconfig、CMake、Ninja 和 xPack 工具链构建固件。
 
-SDK 3.0 引入了Driver和BSP层，将SoC和板卡定义分离开，方便用户更加自由的进行配置。采用python构建kconfig 图形化配置与 CMake/Ninja 构建系统，致力于提供高效、安全的嵌入式开发体验。同时替换默认工具链为Xpack 多平台交叉编译工具链，使得SDK可以在多平台进行工作（目前主要支持Windows和Linux）
+参阅 [4.0 架构](docs/architecture/README.md)、[Board 与 Target 对照表](docs/architecture/board-target.md)及 [CL1-2606 无板卡开发](components/soc/cl1-2606/README.md)。源码用户可以按需初始化 [Abstract Machine 子模块](environments/README.md)，普通工程无需下载 AM。
 
 当前分支 `4.0-dev` 使用 SDK `4.0.0-dev.0` 和 CLI `4.0.0.dev0`。
 
@@ -192,6 +192,7 @@ Core Runtime 和 libc 子集是 SDK 4.x 工程的默认组件。Core Runtime 提
 
 - `main`：默认分支
 - `1.0`、`2.0`、`3.0`、`3.1`：各次版本系列的维护分支
+- `3.2-dev`：3.2 开发分支
 - `4.0-dev`：SDK 4.0 功能开发分支
 - `starryskypi`：StarrySkyPi 产品线分支
 

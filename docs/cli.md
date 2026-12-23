@@ -218,6 +218,8 @@ ecos project list [--format text|json]
 列表从 SDK 的 Example、Component、Board 和 Target 清单实时解析兼容关系。清单损坏或
 Example 名称重名时命令明确失败，不生成临时工程或 `.ecos` 派生文件。
 
+源码工作区也会发现 `environments/<名称>/examples/` 下的示例。按照 [AM 使用说明](../environments/README.md) 初始化子模块后，使用 `ecos component describe am-runtime` 查看组件，使用 `ecos project create am-hello --board starrysky-l4-c2` 创建应用。未拉取子模块时，`am-hello` 不在列表中。发布归档不含 AM 源码。
+
 工程创建的正式接口为：
 
 ```bash

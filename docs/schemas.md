@@ -150,7 +150,8 @@ sources:
 | --- | --- |
 | `schema_version`, `sdk_id`, `sdk_version`, `channel` | 必填；清单格式、SDK 身份、版本和开发/发布通道。 |
 | `cli_compatibility` | 必填；可使用的 CLI 主版本和机器接口 schema 版本。 |
-| `layout` | 必填；八类 SDK 资源根路径。 |
+| `layout` | 八类必填资源根路径，允许声明其他资源目录。 |
+| `layout.environments` | 可选。声明后该目录必须存在。各子目录可提供 Component 清单和 `examples/` 示例，名称在 SDK 内全局解析。 |
 | `toolchain` | 必填；默认锁定的工具链 ID 和 Release。 |
 | `build.core_components` | 可选；每个工程默认加入的构建单元 ID。 |
 | `build.kconfig` | 可选；4.0 工程共享的构建 Kconfig 文件，相对 SDK 根目录；声明后必须存在且进入发布包。 |
