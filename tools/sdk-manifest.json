@@ -58,6 +58,7 @@
       "components/letter-shell/tests",
       "components/libc/tests",
       "components/soc/ch32v103/tests",
+      "components/soc/cl1-2606/tests",
       "components/soc/legacy-common/tests",
       "components/soc/ysyx-2611/tests",
       "components/soft_spi/tests",

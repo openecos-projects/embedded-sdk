@@ -1,0 +1,7 @@
+schema: 1
+id: cl1-2606-mshc
+name: CL1-2606 SD memory and SDIO host
+cmake_target: ecos::cl1_2606::mshc
+include_dirs: [include]
+dependencies: [core-runtime]
+requires: [cl1-2606-mshc]

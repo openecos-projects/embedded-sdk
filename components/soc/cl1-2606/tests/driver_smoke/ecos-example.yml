@@ -1,0 +1,10 @@
+schema: 1
+name: cl1-2606-driver-smoke
+sources:
+  - main.c
+components:
+  - driver-uart
+  - driver-clint
+  - driver-rcu
+  - driver-timer-interrupt
+  - driver-interrupt

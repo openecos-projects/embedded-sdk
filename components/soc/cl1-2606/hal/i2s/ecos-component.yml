@@ -1,0 +1,7 @@
+schema: 1
+id: cl1-2606-i2s
+name: CL1-2606 stereo I2S
+cmake_target: ecos::cl1_2606::i2s
+include_dirs: [include]
+dependencies: [core-runtime]
+requires: [cl1-2606-i2s]

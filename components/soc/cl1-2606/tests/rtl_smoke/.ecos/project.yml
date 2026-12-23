@@ -1,0 +1,10 @@
+schema: 2
+name: "soc_smoke"
+example: "cl1-2606-rtl-smoke"
+board: null
+target: "cl1-2606"
+profile: null
+sdk:
+  id: "ecos-embedded-sdk"
+  version: "3.2.0-dev.0"
+  registration: null
