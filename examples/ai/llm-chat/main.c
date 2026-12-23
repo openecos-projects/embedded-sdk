@@ -66,12 +66,6 @@ static uint32_t measure_loop_ms(void)
     return (uint32_t)((read_mtime() - start) / (MTIME_HZ / 1000u));
 }
 
-static void halt(void)
-{
-    for (;;)
-        __asm__ volatile("nop");
-}
-
 static void console_puts(const char *text)
 {
     size_t length = 0u;

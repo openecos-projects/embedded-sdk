@@ -1,4 +1,4 @@
-"""Exercise the freestanding formatter with both RISC-V variadic calling conventions."""
+"""Run freestanding runtime and shell ABI checks on RISC-V ELFs."""
 import importlib.util
 import subprocess
 import sys
@@ -14,7 +14,7 @@ from ecos_cli import toolchain
 @unittest.skipUnless(importlib.util.find_spec("unicorn") and importlib.util.find_spec("elftools"),
                      "requires Unicorn and pyelftools")
 class RiscVStdioTest(unittest.TestCase):
-    def test_stdio_on_rv32(self):
+    def test_runtime_abis(self):
         status = toolchain.compatible_installation_status(
             toolchain.load_manifest(), toolchain.default_prefix(), toolchain.detect_host(),
             legacy_roots=(toolchain.legacy_prefix(),),
@@ -23,31 +23,41 @@ class RiscVStdioTest(unittest.TestCase):
             self.skipTest("requires managed RISC-V GCC")
         workspace = SDK / "testdir"
         workspace.mkdir(exist_ok=True)
-        for arch, abi in (("rv32e", "ilp32e"), ("rv32imc", "ilp32")):
-            with self.subTest(arch=arch), tempfile.TemporaryDirectory(dir=workspace) as tmp:
-                elf = Path(tmp) / "stdio.elf"
-                subprocess.run([
-                    status["compiler"]["path"], f"-march={arch}", f"-mabi={abi}", "-Os",
-                    "-Wall", "-Wextra", "-Werror", "-ffreestanding", "-nostdlib",
-                    "-Wl,--no-relax,-e,main,-Ttext=0x10000,-Tdata=0x30000,-z,separate-code",
-                    "-Icomponents/libc/include", "components/libc/src/stdio.c",
-                    "components/libc/src/stdio_port.c", "components/libc/src/string.c",
-                    "components/libc/tests/test_stdio.c", "components/libgcc/src/div.S",
-                    "components/libgcc/src/mulsi3.c", "-o", str(elf),
-                ], cwd=SDK, check=True)
-                self.run_elf(elf)
+        tests = {
+            "stdio": ["components/libc/tests/test_stdio.c", "components/libc/src/stdio.c",
+                      "components/libc/src/stdio_port.c"],
+            "string": ["components/libc/tests/test_string.c"],
+            "math": ["components/libgcc/tests/test_math.c"],
+            "dispatch": ["components/letter-shell/tests/test_dispatch.c",
+                         "components/letter-shell/src/shell_ext.c"],
+        }
+        for arch, abi in (("rv32e", "ilp32e"), ("rv32i", "ilp32"), ("rv32imc", "ilp32"), ("rv64i", "lp64")):
+            for name, sources in tests.items():
+                with self.subTest(arch=arch, test=name), tempfile.TemporaryDirectory(dir=workspace) as tmp:
+                    elf = Path(tmp) / f"{name}.elf"
+                    subprocess.run([
+                        status["compiler"]["path"], f"-march={arch}", f"-mabi={abi}", "-Os",
+                        "-Wall", "-Wextra", "-Werror", "-ffreestanding", "-nostdlib",
+                        "-Wl,--no-relax,-e,main,-Ttext=0x10000,-Tdata=0x30000,-z,separate-code",
+                        "-Icomponents/libc/include", "-Icomponents/core/include", "-Iboards/include",
+                        "-Icomponents/letter-shell/include", *sources, "components/libc/src/string.c",
+                        "components/libgcc/src/div.S", "components/libgcc/src/mulsi3.c",
+                        "components/libgcc/src/muldi3.S", "components/libgcc/src/lshrdi3.c",
+                        "-o", str(elf),
+                    ], cwd=SDK, check=True)
+                    self.run_elf(elf)
 
     def run_elf(self, path):
         from elftools.elf.elffile import ELFFile
-        from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32
+        from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_MODE_RISCV64
         from unicorn.riscv_const import (
             UC_RISCV_REG_A0, UC_RISCV_REG_PC, UC_RISCV_REG_RA, UC_RISCV_REG_SP,
         )
 
-        cpu = Uc(UC_ARCH_RISCV, UC_MODE_RISCV32)
-        cpu.mem_map(0x1000, 0x7f000)
         with path.open("rb") as stream:
             elf = ELFFile(stream)
+            cpu = Uc(UC_ARCH_RISCV, UC_MODE_RISCV64 if elf.elfclass == 64 else UC_MODE_RISCV32)
+            cpu.mem_map(0x1000, 0x7f000)
             for segment in elf.iter_segments(type="PT_LOAD"):
                 if segment["p_filesz"]:
                     cpu.mem_write(segment["p_vaddr"], segment.data())
@@ -57,4 +67,4 @@ class RiscVStdioTest(unittest.TestCase):
             cpu.emu_start(elf["e_entry"], 0x1000, count=2_000_000)
         self.assertEqual(cpu.reg_read(UC_RISCV_REG_PC), 0x1000, "main did not return")
         line = cpu.reg_read(UC_RISCV_REG_A0)
-        self.assertEqual(line, 0, f"test_stdio.c failed at line {line}")
+        self.assertEqual(line, 0, f"test_{path.stem}.c failed at line {line}")

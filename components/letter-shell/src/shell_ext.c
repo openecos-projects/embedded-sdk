@@ -645,10 +645,40 @@ int shellGetArrayParamSize(void *param)
  */
 int shellExtRun(Shell *shell, ShellCommand *command, int argc, char *argv[])
 {
+    if (!command || !command->data.cmd.function || !argv || argc < 1 ||
+        argc > SHELL_PARAMETER_MAX_NUMBER)
+        return -1;
+    for (int i = 1; i < argc; ++i)
+        if (!argv[i])
+            return -1;
+    ShellCallback callback = command->data.cmd.function;
+    int kind = command->data.cmd.kind;
+    if (kind == SHELL_VOID_0) {
+        if (argc != 1)
+            return -1;
+        callback();
+        return 0;
+    }
+    /* A numeric-looking path/name is still a string, never an address. */
+    if (kind == SHELL_STRING || kind == SHELL_STRING_VALUE) {
+        if (argc != (kind == SHELL_STRING ? 2 : 3))
+            return -1;
+        char *name = shellExtParseString(argv[1]);
+        if (kind == SHELL_STRING) {
+            ((void (*)(char *))callback)(name);
+            return 0;
+        }
+        size_t value;
+        if (shellExtParsePara(shell, argv[2], NULL, &value) != 0)
+            return -1;
+        return ((int (*)(char *, size_t))callback)(name, value);
+    }
     int ret = 0;
-    size_t params[SHELL_PARAMETER_MAX_NUMBER] = {0};
-    int paramNum = command->attr.attrs.paramNum > (argc - 1) ? 
+    size_t params[SHELL_PARAMETER_MAX_NUMBER < 7 ? 7 : SHELL_PARAMETER_MAX_NUMBER] = {0};
+    int paramNum = command->attr.attrs.paramNum > (argc - 1) ?
         command->attr.attrs.paramNum : (argc - 1);
+    if (kind == SHELL_VOID_7 ? paramNum > 7 : (kind > 15 || kind != paramNum))
+        return -1;
 #if SHELL_USING_FUNC_SIGNATURE == 1
     char type[16];
     int index = 0;
@@ -682,11 +712,15 @@ int shellExtRun(Shell *shell, ShellCommand *command, int argc, char *argv[])
             }
         }
     }
-    switch (paramNum)
+    switch (kind)
     {
+    case SHELL_VOID_7:
+        ((void (*)(size_t, size_t, size_t, size_t, size_t, size_t, size_t))callback)(
+            params[0], params[1], params[2], params[3], params[4], params[5], params[6]);
+        break;
 #if SHELL_PARAMETER_MAX_NUMBER >= 1
     case 0:
-        ret = command->data.cmd.function();
+        ret = ((int (*)(void))callback)();
         break;
 #endif /** SHELL_PARAMETER_MAX_NUMBER >= 1 */
 #if SHELL_PARAMETER_MAX_NUMBER >= 2
@@ -748,8 +782,7 @@ int shellExtRun(Shell *shell, ShellCommand *command, int argc, char *argv[])
 #if SHELL_PARAMETER_MAX_NUMBER >= 9
     case 8:
     {
-        int (*func)(size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t)
-            = command->data.cmd.function;
+        int (*func)(SHELL_WORDS_8) = (int (*)(SHELL_WORDS_8))callback;
         ret = func(params[0], params[1], params[2], params[3], params[4], params[5], params[6], params[7]);
         break;
     }
@@ -757,8 +790,7 @@ int shellExtRun(Shell *shell, ShellCommand *command, int argc, char *argv[])
 #if SHELL_PARAMETER_MAX_NUMBER >= 10
     case 9:
     {
-        int (*func)(size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t,
-                    size_t) = command->data.cmd.function;
+        int (*func)(SHELL_WORDS_9) = (int (*)(SHELL_WORDS_9))callback;
         ret = func(params[0], params[1], params[2], params[3], params[4], params[5], params[6], params[7],
                    params[8]);
         break;
@@ -767,8 +799,7 @@ int shellExtRun(Shell *shell, ShellCommand *command, int argc, char *argv[])
 #if SHELL_PARAMETER_MAX_NUMBER >= 11
     case 10:
     {
-        int (*func)(size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t,
-                    size_t, size_t) = command->data.cmd.function;
+        int (*func)(SHELL_WORDS_10) = (int (*)(SHELL_WORDS_10))callback;
         ret = func(params[0], params[1], params[2], params[3], params[4], params[5], params[6], params[7],
                    params[8], params[9]);
         break;
@@ -777,8 +808,7 @@ int shellExtRun(Shell *shell, ShellCommand *command, int argc, char *argv[])
 #if SHELL_PARAMETER_MAX_NUMBER >= 12
     case 11:
     {
-        int (*func)(size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t,
-                    size_t, size_t, size_t) = command->data.cmd.function;
+        int (*func)(SHELL_WORDS_11) = (int (*)(SHELL_WORDS_11))callback;
         ret = func(params[0], params[1], params[2], params[3], params[4], params[5], params[6], params[7],
                    params[8], params[9], params[10]);
         break;
@@ -787,8 +817,7 @@ int shellExtRun(Shell *shell, ShellCommand *command, int argc, char *argv[])
 #if SHELL_PARAMETER_MAX_NUMBER >= 13
     case 12:
     {
-        int (*func)(size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t,
-                    size_t, size_t, size_t, size_t) = command->data.cmd.function;
+        int (*func)(SHELL_WORDS_12) = (int (*)(SHELL_WORDS_12))callback;
         ret = func(params[0], params[1], params[2], params[3], params[4], params[5], params[6], params[7],
                    params[8], params[9], params[10], params[11]);
         break;
@@ -797,8 +826,7 @@ int shellExtRun(Shell *shell, ShellCommand *command, int argc, char *argv[])
 #if SHELL_PARAMETER_MAX_NUMBER >= 14
     case 13:
     {
-        int (*func)(size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t,
-                    size_t, size_t, size_t, size_t, size_t) = command->data.cmd.function;
+        int (*func)(SHELL_WORDS_13) = (int (*)(SHELL_WORDS_13))callback;
         ret = func(params[0], params[1], params[2], params[3], params[4], params[5], params[6], params[7],
                    params[8], params[9], params[10], params[11], params[12]);
         break;
@@ -807,9 +835,7 @@ int shellExtRun(Shell *shell, ShellCommand *command, int argc, char *argv[])
 #if SHELL_PARAMETER_MAX_NUMBER >= 15
     case 14:
     {
-        int (*func)(size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t,
-                    size_t, size_t, size_t, size_t, size_t, size_t)
-            = command->data.cmd.function;
+        int (*func)(SHELL_WORDS_14) = (int (*)(SHELL_WORDS_14))callback;
         ret = func(params[0], params[1], params[2], params[3], params[4], params[5], params[6], params[7],
                    params[8], params[9], params[10], params[11], params[12], params[13]);
         break;
@@ -818,9 +844,7 @@ int shellExtRun(Shell *shell, ShellCommand *command, int argc, char *argv[])
 #if SHELL_PARAMETER_MAX_NUMBER >= 16
     case 15:
     {
-        int (*func)(size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t,
-                    size_t, size_t, size_t, size_t, size_t, size_t, size_t)
-            = command->data.cmd.function;
+        int (*func)(SHELL_WORDS_15) = (int (*)(SHELL_WORDS_15))callback;
         ret = func(params[0], params[1], params[2], params[3], params[4], params[5], params[6], params[7],
                    params[8], params[9], params[10], params[11], params[12], params[13], params[14]);
         break;

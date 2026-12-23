@@ -1016,7 +1016,7 @@ static void shellRemoveParamQuotes(Shell *shell)
             shell->parser.param[i] = &shell->parser.param[i][1];
         }
         paramLength = strlen(shell->parser.param[i]);
-        if (shell->parser.param[i][paramLength - 1] == '\"')
+        if (paramLength && shell->parser.param[i][paramLength - 1] == '\"')
         {
             shell->parser.param[i][paramLength - 1] = 0;
         }
@@ -1095,8 +1095,8 @@ size_t shellGetVarValue(Shell *shell, ShellCommand *command)
         value = (size_t)command->data.var.value;
         break;
     case SHELL_TYPE_VAR_NODE: {
-        int (*func)(void *) = (int (*)(void *))(((ShellNodeVarAttr *)command->data.var.value)->get);
-        value = func ? func(((ShellNodeVarAttr *)command->data.var.value)->var) : 0;
+        ShellNodeVarAttr *node = command->data.var.value;
+        value = node && node->get ? node->get(node->var) : 0;
         break;
     }
     default:
@@ -1139,21 +1139,14 @@ int shellSetVarValue(Shell *shell, ShellCommand *command, size_t value)
         case SHELL_TYPE_VAR_POINT:
             shellWriteString(shell, shellText[SHELL_TEXT_POINT_CANNOT_MODIFY]);
             break;
-        case SHELL_TYPE_VAR_NODE:
-            if (((ShellNodeVarAttr *)command->data.var.value)->set)
-            {
-                if (((ShellNodeVarAttr *)command->data.var.value)->var)
-                {
-                    int (*func)(void *, int) = (int (*)(void *, int))(((ShellNodeVarAttr *)command->data.var.value)->set);
-                    func(((ShellNodeVarAttr *)command->data.var.value)->var, (int)value);
-                }
-                else
-                {
-                    int (*func)(int) = (int (*)(int))(((ShellNodeVarAttr *)command->data.var.value)->set);
-                    func((int)value);
-                }
-            }
+        case SHELL_TYPE_VAR_NODE: {
+            ShellNodeVarAttr *node = command->data.var.value;
+            if (node && node->set)
+                node->set(node->var, (int)value);
+            else if (node && node->setValue)
+                node->setValue((int)value);
             break;
+        }
         default:
             break;
         }
@@ -1270,8 +1263,13 @@ unsigned int shellRunCommand(Shell *shell, ShellCommand *command)
     if (command->attr.attrs.type == SHELL_TYPE_CMD_MAIN)
     {
         shellRemoveParamQuotes(shell);
-        int (*func)(int, char **) = (int (*)(int, char **))(command->data.cmd.function);
-        returnValue = func(shell->parser.paramCount, shell->parser.param);
+        ShellCallback callback = command->data.cmd.function;
+        if (callback && command->data.cmd.kind == SHELL_MAIN_INT)
+            returnValue = ((int (*)(int, char **))callback)(shell->parser.paramCount, shell->parser.param);
+        else if (callback && command->data.cmd.kind == SHELL_MAIN_VOID)
+            ((void (*)(int, char **))callback)(shell->parser.paramCount, shell->parser.param);
+        else
+            returnValue = -1;
         if (!command->attr.attrs.disableReturn)
         {
             shellWriteReturnValue(shell, returnValue);
@@ -2011,7 +2009,7 @@ int shellRun(Shell *shell, const char *cmd)
 {
     SHELL_ASSERT(shell && cmd, return -1);
     char active = shell->status.isActive;
-    if (strlen(cmd) > shell->parser.bufferSize - 1)
+    if (strlen(cmd) >= shell->parser.bufferSize)
     {
         shellWriteString(shell, shellText[SHELL_TEXT_CMD_TOO_LONG]);
         return -1;
@@ -2045,10 +2043,12 @@ int shellExecute(int argc, char *argv[])
             shellWriteString(shell, shellText[SHELL_TEXT_PARAM_ERROR]);
             return -1;
         }
-        int (*func)() = (int (*)())result;
+        if (argc - 2 > 15)
+            return -1;
         ShellCommand command = {
             .attr.value = SHELL_CMD_PERMISSION(0)|SHELL_CMD_TYPE(SHELL_TYPE_CMD_FUNC),
-            .data.cmd.function = func,
+            .data.cmd.function = (ShellCallback)result,
+            .data.cmd.kind = (unsigned char)(argc - 2),
         };
         return shellExtRun(shell, &command, argc - 1, &argv[1]);
     }
@@ -2070,8 +2070,9 @@ exec, shellExecute, execute function undefined);
  * 
  * @return int 返回值
  */
-static int shellRetValGet()
+static int shellRetValGet(void *context)
 {
+    (void)context;
     Shell *shell = shellGetCurrent();
     return shell ? shell->info.retVal : 0;
 }

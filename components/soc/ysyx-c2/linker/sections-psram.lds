@@ -32,11 +32,13 @@ SECTIONS {
         . = ALIGN(4);
         _ebss = .;
     } > ram
+    _heap_start = ALIGN(ADDR(.bss) + SIZEOF(.bss), 16);
     .fcc_exec (NOLOAD) : ALIGN(16) {
         KEEP(*(.fcc_exec))
         . = ALIGN(16);
     } > exec_ram
-    . = ALIGN(16);
-    _heap_start = .;
     _stack_pointer = ORIGIN(ram) + LENGTH(ram) - 16;
+    ASSERT(_heap_start + 8192 <= _stack_pointer, "PSRAM stack exceeds RAM")
+    ASSERT(SIZEOF(.fcc_exec) == 0 || SIZEOF(.fcc_exec) == 32768,
+           "unexpected FCC execution buffer size")
 }

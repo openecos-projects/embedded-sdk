@@ -121,6 +121,10 @@ int os_task_create(const char *name, func_t entry, void *args)
     g_tasks[id].state = OS_TASK_READY;
     g_tasks[id].used = 1u;
     g_tasks[id].coro = create_task(id, entry, args);
+    if (!g_tasks[id].coro.func) {
+        g_tasks[id].used = 0u;
+        return -1;
+    }
     return id;
 }
 

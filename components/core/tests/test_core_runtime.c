@@ -24,6 +24,14 @@ static int capture_writer(void *context, const char *data, size_t size)
     return (int)size;
 }
 
+static int nested_writer(void *context, const char *data, size_t size)
+{
+    (void)context;
+    (void)data;
+    (void)size;
+    return ECOS_LOGE("nested", "recursive log");
+}
+
 static int short_writer(void *context, const char *data, size_t size)
 {
     (void)context;
@@ -248,6 +256,8 @@ static void test_log_output(void)
                   "[W][core] located @ runtime.c:42\r\n") == 0);
 #endif
 
+    assert(ecos_log_set_writer(nested_writer, NULL) == ECOS_OK);
+    assert(ECOS_LOGE("outer", "recursive log") == ECOS_ERR_BUSY);
     assert(ecos_log_set_writer(short_writer, NULL) == ECOS_OK);
     assert(ecos_log_write(ECOS_LOG_INFO, "core", NULL, 0, "short") ==
            ECOS_ERR_IO);

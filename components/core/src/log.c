@@ -19,6 +19,7 @@ typedef struct {
 
 static ecos_log_writer_t log_writer;
 static void *log_writer_context;
+static int writer_active;
 static ecos_panic_handler_t panic_handler;
 static void *panic_handler_context;
 static ecos_log_level_t current_log_level =
@@ -383,7 +384,11 @@ int ecos_log_vwrite(ecos_log_level_t level,
         writer = ecos_log_platform_write;
         writer_context = (void *)0;
     }
+    if (writer_active)
+        return ECOS_ERR_BUSY;
+    writer_active = 1;
     result = writer(writer_context, buffer.data, buffer.length);
+    writer_active = 0;
     if (result < 0)
         return result;
     if ((size_t)result != buffer.length)

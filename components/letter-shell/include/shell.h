@@ -124,6 +124,36 @@
             void SHELL_AGENCY_FUNC_NAME(_func)(size_t p1, size_t p2, size_t p3, size_t p4, size_t p5, size_t p6, size_t p7) \
             { _func(__VA_ARGS__); }
 
+/* Store, but never call, the erased pointer. Restore its original prototype
+ * on dispatch. C23 f() is f(void), not a variadic function. */
+typedef void (*ShellCallback)(void);
+enum { SHELL_MAIN_INT = 16, SHELL_MAIN_VOID, SHELL_VOID_0, SHELL_VOID_7,
+       SHELL_STRING, SHELL_STRING_VALUE, SHELL_INVALID };
+#define SHELL_WORDS_7 size_t,size_t,size_t,size_t,size_t,size_t,size_t
+#define SHELL_WORDS_8 SHELL_WORDS_7,size_t
+#define SHELL_WORDS_9 SHELL_WORDS_8,size_t
+#define SHELL_WORDS_10 SHELL_WORDS_9,size_t
+#define SHELL_WORDS_11 SHELL_WORDS_10,size_t
+#define SHELL_WORDS_12 SHELL_WORDS_11,size_t
+#define SHELL_WORDS_13 SHELL_WORDS_12,size_t
+#define SHELL_WORDS_14 SHELL_WORDS_13,size_t
+#define SHELL_WORDS_15 SHELL_WORDS_14,size_t
+#define SHELL_CALLBACK_KIND(fn) _Generic((fn), \
+    int (*)(int, char **): SHELL_MAIN_INT, void (*)(int, char **): SHELL_MAIN_VOID, \
+    void (*)(void): SHELL_VOID_0, void (*)(char *): SHELL_STRING, \
+    int (*)(char *, size_t): SHELL_STRING_VALUE, \
+    void (*)(size_t,size_t,size_t,size_t,size_t,size_t,size_t): SHELL_VOID_7, \
+    int (*)(void): 0, int (*)(size_t): 1, int (*)(size_t,size_t): 2, \
+    int (*)(size_t,size_t,size_t): 3, int (*)(size_t,size_t,size_t,size_t): 4, \
+    int (*)(size_t,size_t,size_t,size_t,size_t): 5, \
+    int (*)(size_t,size_t,size_t,size_t,size_t,size_t): 6, \
+    int (*)(SHELL_WORDS_7): 7, int (*)(SHELL_WORDS_8): 8, int (*)(SHELL_WORDS_9): 9, \
+    int (*)(SHELL_WORDS_10): 10, int (*)(SHELL_WORDS_11): 11, int (*)(SHELL_WORDS_12): 12, \
+    int (*)(SHELL_WORDS_13): 13, int (*)(SHELL_WORDS_14): 14, int (*)(SHELL_WORDS_15): 15, \
+    default: SHELL_INVALID)
+#define SHELL_CALLBACK(fn) .data.cmd.function = (ShellCallback)(fn), \
+                           .data.cmd.kind = SHELL_CALLBACK_KIND(fn)
+
 #if SHELL_USING_CMD_EXPORT == 1
 
     /**
@@ -143,7 +173,7 @@
             { \
                 .attr.value = _attr, \
                 .data.cmd.name = shellCmd##_name, \
-                .data.cmd.function = (int (*)())_func, \
+                SHELL_CALLBACK(_func), \
                 .data.cmd.desc = shellDesc##_name, \
                 ##__VA_ARGS__ \
             }
@@ -167,7 +197,7 @@
             { \
                 .attr.value = _attr, \
                 .data.cmd.name = shellCmd##_name, \
-                .data.cmd.function = (int (*)())_func, \
+                SHELL_CALLBACK(_func), \
                 .data.cmd.desc = shellDesc##_name, \
                 .data.cmd.signature = shellSign##_name \
             }
@@ -293,7 +323,7 @@
             { \
                 .attr.value = _attr, \
                 .data.cmd.name = #_name, \
-                .data.cmd.function = (int (*)())_func, \
+                SHELL_CALLBACK(_func), \
                 .data.cmd.desc = #_desc \
             }
 
@@ -478,11 +508,12 @@ typedef struct shell_command
         struct
         {
             const char *name;                                   /**< 命令名 */
-            int (*function)();                                  /**< 命令执行函数 */
+            ShellCallback function;                             /**< 命令执行函数 */
             const char *desc;                                   /**< 命令描述 */
         #if SHELL_USING_FUNC_SIGNATURE == 1
             const char *signature;                              /**< 函数签名 */
         #endif
+            unsigned char kind;
         } cmd;                                                  /**< 命令定义 */
         struct
         {
@@ -519,8 +550,9 @@ typedef struct shell_command
 typedef struct
 {
     void *var;                                                  /**< 变量引用 */
-    int (*get)();                                               /**< 变量get方法 */
-    int (*set)();                                               /**< 变量set方法 */
+    int (*get)(void *);
+    int (*set)(void *, int);
+    int (*setValue)(int);
 } ShellNodeVarAttr;
 
 

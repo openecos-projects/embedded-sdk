@@ -11,6 +11,7 @@ typedef struct task_t{
     void* resume_point;
     void (*func)(struct task_t*);
     void *args;
+    uint32_t generation;
 #ifdef USE_CTX
     uint32_t ctx[TASK_CTX_SIZE]; // stk
 #endif
@@ -18,6 +19,7 @@ typedef struct task_t{
 
 typedef void (*func_t)(task_t*);
 
+/* IDs are in [0, MAX_TASK_NUM). Invalid or occupied slots return {id=-1, func=NULL}. */
 task_t create_task(int id, func_t func, void* args);
 void delete_task(task_t* task_handler);
 void suspend_task(task_t* task_handler);

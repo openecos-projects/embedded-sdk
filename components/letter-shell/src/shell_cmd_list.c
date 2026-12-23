@@ -45,16 +45,9 @@ extern int fccCmd(int argc, char *argv[]);
 extern int shellExecute(int argc, char *argv[]);
 #endif
 
-static void agencyshellRun(size_t command, size_t p2, size_t p3, size_t p4,
-                           size_t p5, size_t p6, size_t p7)
+static void runString(char *command)
 {
-    (void)p2;
-    (void)p3;
-    (void)p4;
-    (void)p5;
-    (void)p6;
-    (void)p7;
-    (void)shellRun(shellGetCurrent(), (const char *)command);
+    (void)shellRun(shellGetCurrent(), command);
 }
 
 
@@ -139,7 +132,7 @@ const ShellCommand shellCommandList[] =
 
     SHELL_CMD_ITEM(SHELL_CMD_PERMISSION(0)|SHELL_CMD_TYPE(SHELL_TYPE_CMD_FUNC)|SHELL_CMD_DISABLE_RETURN,
                    sh, 
-                   SHELL_AGENCY_FUNC_NAME(shellRun), 
+                   runString,
                    run command directly),
 
 #ifdef CONFIG_COMPONENT_FLASH_FS

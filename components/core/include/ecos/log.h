@@ -19,7 +19,8 @@ typedef enum {
     ECOS_LOG_OFF
 } ecos_log_level_t;
 
-/* Writers return bytes accepted, or a negative ECOS error code. */
+/* Writers return bytes accepted, or a negative ECOS error code.
+ * Logging recursively from a writer is rejected with ECOS_ERR_BUSY. */
 typedef int (*ecos_log_writer_t)(void *context,
                                  const char *data,
                                  size_t size);

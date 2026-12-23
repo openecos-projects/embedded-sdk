@@ -38,6 +38,8 @@ SECTIONS {
     . = ALIGN(16);
     _heap_start = .;
     _stack_pointer = ORIGIN(ram) + LENGTH(ram) - 16;
+    ASSERT(SIZEOF(.fcc_exec) == 0 || SIZEOF(.fcc_exec) == 32768,
+           "unexpected FCC execution buffer size")
     ASSERT(SIZEOF(.fcc_exec) == 0 || _heap_start + 8192 <= _stack_pointer,
            "fcc requires 8 KiB of free SRAM stack")
 }

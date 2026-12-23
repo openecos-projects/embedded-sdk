@@ -15,6 +15,7 @@
 #ifdef USE_CTX
 #define TASK_BEGIN(t)                                  \
     do{                                                \
+        _Static_assert(sizeof(local) <= sizeof((t)->ctx), "task locals exceed TASK_CTX_SIZE"); \
         enter_load_from_ctx(t, (uint32_t*)&local, sizeof(local));                \
         resume_task(t);                                \
         if((t)->resume_point) goto *(t)->resume_point; \

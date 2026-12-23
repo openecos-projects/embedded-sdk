@@ -1,5 +1,4 @@
-#include <stddef.h>
-#include <stdint.h>
+#include "string.h"
 
 // 简单的 memcpy 实现
 void *memcpy(void *dest, const void *src, size_t n) {
@@ -33,7 +32,7 @@ size_t strlen(const char *s) {
     return len;
 }
 
-size_t memcmp(const void* ptr1, const void* ptr2, size_t num) {
+int memcmp(const void* ptr1, const void* ptr2, size_t num) {
     const unsigned char* p1 = (const unsigned char*)ptr1;
     const unsigned char* p2 = (const unsigned char*)ptr2;
     
@@ -71,22 +70,14 @@ int strcmp(const char* src, const char* dst)
     return (unsigned char)*src - (unsigned char)*dst;
 }
 
-char *strncpy(char *dst, const char *src, size_t len)  
-{  
-    char *res = dst;  
-    if (dst >= src && dst <= src + len - 1)//重叠,从后向前复制  
-    {  
-        dst = dst + len - 1;  
-        src = src + len - 1;  
-        while (len--)  
-            *dst-- = *src--;  
-    }  
-    else  
-    {  
-        while (len--)  
-            *dst++ = *src++;  
-    }  
-    return res;  
+char *strncpy(char *dst, const char *src, size_t len)
+{
+    size_t i = 0;
+    for (; i < len && src[i]; ++i)
+        dst[i] = src[i];
+    for (; i < len; ++i)
+        dst[i] = '\0';
+    return dst;
 }
 
 char *strcpy(char *dest, const char *src)
@@ -124,7 +115,7 @@ void *memmove(void *dest, const void *src, size_t n)
     }
     
     // 检测内存重叠
-    if (d > s && d < s + n) {
+    if ((uintptr_t)d > (uintptr_t)s && (uintptr_t)d - (uintptr_t)s < n) {
         // 重叠且目标在源之后，从后向前复制
         d += n;
         s += n;
