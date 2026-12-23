@@ -951,6 +951,7 @@ def _resolve_target(
         build,
         {
             "cmake",
+            "cmake_inputs",
             "toolchain_file",
             "kconfig",
             "linker_script",
@@ -983,13 +984,19 @@ def _resolve_target(
         "Target.build.toolchain_file",
         path,
     )
+    # Family boot files and included CMake modules may be shared by sibling Targets.
+    soc_root = context.resource("components") / "soc"
+    cmake_inputs = _path_list(
+        root, build.get("cmake_inputs"), "Target.build.cmake_inputs", path,
+        allowed_root=soc_root,
+    )
     linker_value = build.get("linker_script")
     linker_script = None
     if linker_value is not None:
         linker = _string(linker_value, "Target.build.linker_script", path)
         assert linker is not None
         linker_script = _resolved_path(
-            root, linker, "Target.build.linker_script", path
+            root, linker, "Target.build.linker_script", path, allowed_root=soc_root
         )
 
     sources = _path_list(
@@ -1006,7 +1013,7 @@ def _resolve_target(
             item = _string(declared, f"Target.build.{field}", path)
             assert item is not None
             fallback_sources.append(
-                _resolved_path(root, item, f"Target.build.{field}", path)
+                _resolved_path(root, item, f"Target.build.{field}", path, allowed_root=soc_root)
             )
     if not sources:
         sources.extend(fallback_sources)
@@ -1109,7 +1116,7 @@ def _resolve_target(
             )
 
     inputs.add(path)
-    for item in [cmake, toolchain_file, linker_script, *sources, *include_dirs, *kconfig_paths]:
+    for item in [cmake, *cmake_inputs, toolchain_file, linker_script, *sources, *include_dirs, *kconfig_paths]:
         if isinstance(item, Path) and item.is_file():
             inputs.add(item)
     for items in resolved_capability_sources.values():

@@ -75,6 +75,11 @@ cpu:
 | `debug` | Target 默认调试服务器连接；Board 的 `debug` 可覆盖它。 |
 | `build` | CMake、toolchain、linker、Kconfig、源码、include、能力源码和输出类型。 |
 
+`build.linker_script`、`build.startup`、`build.loader` 可引用 `components/soc/`
+内的共享文件，路径相对 Target 目录解析。`build.cmake_inputs` 是可选的文件路径列表，
+使用相同的路径边界。将 CMake 引入的共享构建规则、固件输出脚本列在这里，CLI
+会将文件内容纳入工程指纹。CMake 仍需通过 `include()` 或 `LINK_DEPENDS` 声明依赖。
+
 完整工程校验还要求 Target 目录下存在 `CMakeLists.txt` 和 `toolchain.cmake`；
 上面的最小样例只说明 schema 结构。典型错误：删除 `cpu.abi`，校验返回
 `ECOS_SCHEMA_INVALID`，`field` 为 `/cpu`。

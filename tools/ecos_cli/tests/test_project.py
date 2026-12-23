@@ -233,6 +233,52 @@ class ProjectCreateTest(unittest.TestCase):
                 "localhost:4444",
             )
 
+    def test_shared_target_files_are_fingerprinted_and_confined_to_soc(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sdk = create_sdk(root / "sdk")
+            soc = sdk / "components/soc"
+            target = soc / "ysyx-2512/ecos-soc.yml"
+            shared = soc / "family"
+            shared.mkdir()
+            files = {"cmake_inputs": "post.cmake", "linker_script": "layout.ld",
+                     "startup": "start.S", "loader": "loader.c"}
+            text = target.read_text(encoding="utf-8")
+            for key, name in files.items():
+                (shared / name).write_text("", encoding="utf-8")
+                value = f"../family/{name}"
+                if key == "cmake_inputs":
+                    value = f"[{value}]"
+                text += f"  {key}: {value}\n"
+            target.write_text(text, encoding="utf-8")
+            result, created = self.run_json(sdk, "hello", "--path", str(root), "--board", "l4")
+            self.assertEqual(result, ExitCode.OK, created)
+
+            def validate():
+                output = StringIO()
+                with redirect_stdout(output):
+                    result = main(["--sdk", str(sdk), "validate", "--project", str(root / "hello"),
+                                   "--format", "json"])
+                return result, json.loads(output.getvalue())
+
+            result, payload = validate()
+            self.assertEqual(result, ExitCode.OK, payload)
+            previous = payload["data"]["source_fingerprint"]
+            for key, name in files.items():
+                with self.subTest(field=key):
+                    (shared / name).write_text("/* changed */", encoding="utf-8")
+                    result, payload = validate()
+                    self.assertEqual(result, ExitCode.OK, payload)
+                    current = payload["data"]["source_fingerprint"]
+                    self.assertNotEqual(current, previous)
+                    previous = current
+                    target.write_text(text.replace(f"../family/{name}", "../../../tools/sdk-manifest.json"),
+                                      encoding="utf-8")
+                    result, payload = validate()
+                    self.assertNotEqual(result, ExitCode.OK)
+                    self.assertIn("resolves outside", payload["diagnostics"][0]["message"])
+                    target.write_text(text, encoding="utf-8")
+
     def test_user_bsp_is_discovered_and_validated_outside_sdk(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

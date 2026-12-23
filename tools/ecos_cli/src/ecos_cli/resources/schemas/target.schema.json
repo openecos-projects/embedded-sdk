@@ -50,6 +50,7 @@
       "additionalProperties": false,
       "properties": {
         "cmake": {"$ref": "#/$defs/text"},
+        "cmake_inputs": {"$ref": "#/$defs/strings"},
         "toolchain_file": {"$ref": "#/$defs/text"},
         "kconfig": {"$ref": "#/$defs/text"},
         "linker_script": {"$ref": "#/$defs/text"},
