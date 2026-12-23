@@ -1,3 +1,3 @@
 [submodule "environments/abstract-machine"]
 	path = environments/abstract-machine
-	url = ../ecos-abstract-machine.git
+	url = https://github.com/openecos-projects/ecos-abstract-machine.git
