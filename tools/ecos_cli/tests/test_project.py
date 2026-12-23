@@ -12,7 +12,7 @@ from unittest import mock
 SOURCE_ROOT = Path(__file__).parents[1] / "src"
 sys.path.insert(0, str(SOURCE_ROOT))
 
-from ecos_cli import build, dependencies  # noqa: E402
+from ecos_cli import build, dependencies, project_model  # noqa: E402
 from ecos_cli.cli import ExitCode, main  # noqa: E402
 from ecos_cli.sdk_registry import SdkRegistry  # noqa: E402
 
@@ -207,7 +207,10 @@ class ProjectCreateTest(unittest.TestCase):
                 "schema: 1\nname: am-hello\nsources: [main.c]\ncomponents: [am-runtime]\n",
                 encoding="utf-8",
             )
-            result, payload = self.run_list_json(sdk)
+            with mock.patch.object(project_model, "_component_candidates",
+                                   wraps=project_model._component_candidates) as scan:
+                result, payload = self.run_list_json(sdk)
+                scan.assert_called_once()
             self.assertEqual(result, ExitCode.OK, payload)
             entry = next(ex for ex in payload["data"]["examples"] if ex["name"] == "am-hello")
             self.assertEqual(entry["path"], "environments/optional/examples/hello")
