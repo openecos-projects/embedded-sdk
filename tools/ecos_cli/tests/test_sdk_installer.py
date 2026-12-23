@@ -130,12 +130,21 @@ class SdkInstallerTest(unittest.TestCase):
     def test_dry_run_bootstraps_without_third_party_python_packages(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            # Keep source and destination siblings even when TMPDIR is SDK/testdir.
+            source = root / "sdk"
+            manifest = json.loads((SDK_ROOT / "tools/sdk-manifest.json").read_text(encoding="utf-8"))
+            for relative in manifest["layout"].values():
+                (source / relative).mkdir(parents=True, exist_ok=True)
+            shutil.copytree(SOURCE_ROOT, source / manifest["layout"]["cli"], dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("__pycache__"))
+            for filename in ("install.py", "sdk-manifest.json"):
+                shutil.copyfile(SDK_ROOT / "tools" / filename, source / "tools" / filename)
             environment = os.environ.copy()
             environment.pop("PYTHONPATH", None)
             environment.pop("PYTHONHOME", None)
             result = subprocess.run(
                 [
-                    sys.executable, "-S", str(SDK_ROOT / "tools/install.py"),
+                    sys.executable, "-S", str(source / "tools/install.py"),
                     "--dry-run", "--skip-toolchain", "--skip-wlink", "--shell", "none",
                     "--host-prefix", str(root / "host"),
                     "--registry", str(root / "registry.json"),
@@ -146,7 +155,7 @@ class SdkInstallerTest(unittest.TestCase):
                 text=True,
                 check=False,
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
             self.assertEqual(json.loads(result.stdout)["status"], "ok")
             self.assertFalse((root / "host").exists())
             self.assertFalse((root / "registry.json").exists())
