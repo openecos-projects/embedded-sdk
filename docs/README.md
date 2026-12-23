@@ -4,6 +4,7 @@
 
 面向应用的公共文档：
 
+- [StarrySky L4 启动与链接布局](../components/soc/ysyx-2512-common/README.md) — 两级引导、Flash 镜像、PSRAM 和栈堆边界
 - [StarrySky L5 / YSYX-9](../components/soc/ysyx-2611/README.md) — `ysyx-2611` 轮询 Target、板级资源与 RTL 仿真
 
 - [install.md](install.md) — 安装指南：Python 安装器、安装路径、工具链处理与多版本切换

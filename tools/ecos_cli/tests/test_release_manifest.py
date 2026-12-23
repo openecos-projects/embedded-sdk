@@ -30,12 +30,17 @@ class ReleaseManifestTest(unittest.TestCase):
             "schema_version": __schema_version__,
         })
 
-    def test_release_ships_ch32_and_portable_skill(self):
+    def test_release_ships_target_files_and_portable_skill(self):
         manifest = sdk_manifest.load_manifest(SDK_ROOT)
         paths = sdk_manifest.release_paths(manifest)
         excludes = sdk_manifest.release_excludes(manifest)
         for relative in (
             "components/soc/ch32v103/ecos-soc.yml",
+            "components/soc/ysyx-2512-common/linker/sections.lds",
+            "components/soc/ysyx-2512-common/startup/start.S",
+            "components/soc/ysyx-2512-common/startup/loader.c",
+            "components/soc/ysyx-2512-common/cmake/firmware.cmake",
+            "components/soc/ysyx-2512-common/cmake/generate_outputs.cmake",
             "boards/CH32V103C8T6/ecos-board.yml",
             "hal/spi/include/ecos/hal/spi.h",
             "drivers/spi/include/ecos/driver/spi.h",

@@ -20,12 +20,15 @@ build:
   cmake: CMakeLists.txt
   toolchain_file: toolchain.cmake
   kconfig: Kconfig
-  linker_script: linker/sections.lds
-  startup: startup/start.S
-  loader: startup/loader.c
+  cmake_inputs:
+    - ../ysyx-2512-common/cmake/firmware.cmake
+    - ../ysyx-2512-common/cmake/generate_outputs.cmake
+  linker_script: ../ysyx-2512-common/linker/sections.lds
+  startup: ../ysyx-2512-common/startup/start.S
+  loader: ../ysyx-2512-common/startup/loader.c
   sources:
-    - startup/start.S
-    - startup/loader.c
+    - ../ysyx-2512-common/startup/start.S
+    - ../ysyx-2512-common/startup/loader.c
   include_dirs:
     - include
   capability_sources:
