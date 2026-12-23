@@ -19,16 +19,13 @@
 
 ### 步骤 2: API 升级与适配 (Legacy API -> HAL V2)
 在源码中进行以下重构，注意旧版直接写寄存器的方式必须被完全废弃：
-- **串口通信**: `sys_uart_init()` 替换为 `hal_sys_uart_init()`
-- **引脚复用与配置**: 废弃直接写寄存器的方式。使用 `gpio_hal_set_fcfg(port, pin, func)` 和 `gpio_hal_set_mux(port, pin, mux)`。
-- **外设初始化**:
-  - `pwm_init(...)` -> `pwm_hal_init(...)`
-  - `qspi_init(...)` -> `hal_qspi_init(...)`
-  - `i2c_init(...)` -> `hal_i2c_init(...)`
-- **定时器与系统滴答**: 移除对 `REG_TIM0_CONFIG` 等底层寄存器的操作。
-  - `sys_tick_init()` 替换为 `hal_sys_tick_init(0)`
-  - `get_sys_tick()` 替换为 `hal_get_sys_tick(0)`
-  - 延时需求优先使用 `hal_delay_ms()`。
+- **串口通信**：系统终端通过 `bsp_console_init()` 初始化并检查返回值，原始字节收发使用 `ecos/driver/uart.h`。
+- **引脚复用与配置**：使用 `ecos_gpio_configure()` 配置 GPIO。
+- **外设初始化**：应用和 Device 包含 `ecos/driver/*.h`，调用 `ecos_pwm_init()`、`ecos_qspi_init()` 或 `ecos_i2c_init()`。
+- **定时器与系统滴答**：包含 `ecos/driver/timer.h`。
+  - 使用 `ecos_timer_init()` 和 `ecos_timer_start()` 配置并启动定时器。
+  - 使用 `ecos_timer_get_count()` 读取计数，检查目标是否返回 `ECOS_ERR_UNSUPPORTED`。
+  - 毫秒延时使用 `ecos_timer_delay_ms()`，避免占用正在计时的实例。
 
 ### 步骤 3: 自动化配置与编译
 - 在 `testdir/<template_name>` 中执行无头配置生成（避免交互阻塞）：

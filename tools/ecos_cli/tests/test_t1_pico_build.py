@@ -152,6 +152,33 @@ class StarrySkyT1PicoBuildTest(unittest.TestCase):
         self.assertEqual(build_result, ExitCode.OK, output.getvalue())
         return project_root, output, temporary
 
+    def test_timer_interrupt_keeps_overridable_machine_trap_handler(self):
+        project, _, temporary = self.create_and_build("timer-interrupt")
+        self.addCleanup(temporary.cleanup)
+        listing = project / "build/retrosoc_fw.txt"
+        text = listing.read_text(encoding="utf-8")
+        for symbol in ("ecos_cl1_2512_machine_trap_entry", "ecos_cl1_2512_machine_trap_handler",
+                       "hal_exception_handler", "hal_timer_register_callback"):
+            self.assertIn(f"<{symbol}>", text)
+
+        # Supply a strong definition and check that the trap path selects it.
+        with (project / "main.c").open("a", encoding="utf-8") as source:
+            source.write("""
+#include <stdint.h>
+volatile uint32_t test_trap_cause;
+__attribute__((noreturn)) void hal_exception_handler(uint32_t cause, uint32_t pc)
+{
+    (void)pc;
+    test_trap_cause = cause;
+    for (;;) {}
+}
+""")
+        result = main(["--sdk", str(SDK_ROOT), "build", "--project", str(project)])
+        self.assertEqual(result, ExitCode.OK)
+        text = listing.read_text(encoding="utf-8")
+        self.assertIn("<test_trap_cause>", text)
+        self.assertRegex(text, r"(?s)<ecos_cl1_2512_machine_trap_handler>:[^\n]*\n.*?\s<hal_exception_handler>\n")
+
     def test_hello_build_uses_cl1_uart_and_t1_pico_console(self):
         project_root, _, temporary = self.create_and_build("hello")
         self.addCleanup(temporary.cleanup)

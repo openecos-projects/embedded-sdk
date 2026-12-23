@@ -92,6 +92,13 @@ int main(void)
 - CH32V103 公共 Timer0 对应 TIM2，固定 HSI/APB1 8 MHz；支持最大 536870912 微秒周期，
   长周期采用 2 的幂微秒量子并向上取整。`get_count` 换算返回微秒，注册回调后
   同实例的重新初始化、反初始化和延时会返回 `ECOS_ERR_BUSY`。
-- 不要与 2.x 遗留头文件 `hal/timer/hal_timer.h` 混用：其 `hal_timer_config_t`
-  与新契约 `ecos/hal/timer.h` 中的同名类型冲突（见 [README.md](README.md) 的
-  遗留警告）。
+
+## 从旧版延时和系统节拍接口迁移
+
+- 延时使用 `ecos_timer_delay_us`、`ecos_timer_delay_ms` 或 `ecos_timer_delay_s`。
+- 旧系统节拍包装只配置并启动一个硬件 Timer。改用 `ecos_timer_init`、
+  `ecos_timer_start` 和 `ecos_timer_get_count`，分别检查返回值。旧包装在 CH32V103
+  上使用 65536 微秒周期，在 2512 和 2611 上使用 `UINT32_MAX` 微秒周期。
+- 2512-1、2512-2 和 2611 的计数读取返回 `ECOS_ERR_UNSUPPORTED`。旧包装会把
+  读取失败转换为零。需要判断周期到期时用 `ecos_timer_is_expired`。
+- 轮询延时会重新配置所选实例，持续计时时请避免在同一实例执行延时。

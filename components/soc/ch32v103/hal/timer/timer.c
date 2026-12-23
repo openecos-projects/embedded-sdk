@@ -179,46 +179,6 @@ ecos_err_t hal_timer_delay_us(hal_timer_id_t timer, uint32_t duration_us)
     return ECOS_OK;
 }
 
-uint8_t hal_delay_us(uint8_t timer_id, uint32_t value)
-{
-    return hal_timer_delay_us(timer_id, value) == ECOS_OK ? 0u : 1u;
-}
-
-uint8_t hal_delay_ms(uint8_t timer_id, uint32_t value)
-{
-    while (value != 0u) {
-        if (hal_timer_delay_us(timer_id, 1000u) != ECOS_OK)
-            return 1u;
-        --value;
-    }
-    return 0u;
-}
-
-uint8_t hal_delay_s(uint8_t timer_id, uint32_t value)
-{
-    while (value != 0u) {
-        if (hal_delay_ms(timer_id, 1000u) != 0u)
-            return 1u;
-        --value;
-    }
-    return 0u;
-}
-
-uint8_t hal_sys_tick_init(uint8_t timer_id)
-{
-    const hal_timer_config_t config = { 65536u };
-    if (hal_timer_init(timer_id, &config) != ECOS_OK)
-        return 1u;
-    return hal_timer_start(timer_id) == ECOS_OK ? 0u : 1u;
-}
-
-uint32_t hal_get_sys_tick(uint8_t timer_id)
-{
-    uint32_t count = 0u;
-    (void)hal_timer_get_count(timer_id, &count);
-    return count;
-}
-
 ecos_err_t hal_timer_clear_interrupt(hal_timer_id_t timer)
 {
     if (!valid_timer(timer))

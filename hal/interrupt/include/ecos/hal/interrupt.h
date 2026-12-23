@@ -23,6 +23,10 @@ void hal_interrupt_set_threshold(uint32_t threshold);
 void hal_interrupt_global_enable(void);
 void hal_interrupt_global_disable(void);
 
+/* CL1-2512 only. Override the weak default to handle unclaimed machine traps.
+ * The handler runs in trap context and must never return. */
+__attribute__((noreturn)) void hal_exception_handler(uint32_t mcause, uint32_t mepc);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,4 +1,5 @@
 #include "ecos/hal/timer.h"
+#include "ecos/hal/timer_interrupt.h"
 #include "ysyx_2512_1_soc.h"
 
 #include <stddef.h>
@@ -11,7 +12,6 @@
 #define TIMER_CONTROL_STOP  0x00u
 #define TIMER_CONTROL_START 0x0Du
 #define YSYX_2512_1_TIMER_COUNT 4u
-#define TIMER_MAX_DELAY_MS 4294967u
 
 typedef struct {
     volatile uint32_t *control;
@@ -200,72 +200,15 @@ ecos_err_t hal_timer_delay_us(hal_timer_id_t timer, uint32_t duration_us)
     return hal_timer_deinit(timer);
 }
 
-/* SDK 2.x 兼容包装，供现有 L4 模板和 Device Driver 使用。 */
-uint8_t hal_delay_us(uint8_t timer_id, uint32_t value)
+ecos_err_t hal_timer_clear_interrupt(hal_timer_id_t timer_id)
 {
-    return hal_timer_delay_us((hal_timer_id_t)timer_id, value) == ECOS_OK ?
-           0u : 1u;
+    return hal_timer_stop(timer_id);
 }
 
-uint8_t hal_delay_ms(uint8_t timer_id, uint32_t value)
-{
-    hal_timer_id_t timer = (hal_timer_id_t)timer_id;
-
-    if (!timer_id_is_valid(timer))
-        return 1u;
-
-    while (value != 0u) {
-        uint32_t current = value;
-
-        if (current > TIMER_MAX_DELAY_MS)
-            current = TIMER_MAX_DELAY_MS;
-        if (hal_timer_delay_us(timer,
-                               (current << 10) - (current << 4) -
-                               (current << 3)) != ECOS_OK)
-            return 1u;
-        value -= current;
-    }
-    return 0u;
-}
-
-uint8_t hal_delay_s(uint8_t timer_id, uint32_t value)
-{
-    while (value != 0u) {
-        if (hal_delay_ms(timer_id, 1000u) != 0u)
-            return 1u;
-        --value;
-    }
-    return 0u;
-}
-
-uint8_t hal_sys_tick_init(uint8_t timer_id)
-{
-    const hal_timer_config_t config = { UINT32_MAX };
-    hal_timer_id_t timer = (hal_timer_id_t)timer_id;
-
-    if (hal_timer_init(timer, &config) != ECOS_OK)
-        return 1u;
-    return hal_timer_start(timer) == ECOS_OK ? 0u : 1u;
-}
-
-uint32_t hal_get_sys_tick(uint8_t timer_id)
-{
-    uint32_t count;
-
-    if (hal_timer_get_count((hal_timer_id_t)timer_id, &count) != ECOS_OK)
-        return 0u;
-    return count;
-}
-
-int hal_timer_clear_interrupt(uint8_t timer_id)
-{
-    return hal_timer_stop((hal_timer_id_t)timer_id) == ECOS_OK ? 0 : -1;
-}
-
-int hal_timer_register_callback(uint8_t timer_id,
-                                void (*callback)(void *),
-                                void *arg,
-                                uint32_t priority)
+ecos_err_t hal_timer_register_callback(hal_timer_id_t timer_id,
+                                       hal_timer_interrupt_handler_t callback,
+                                       void *arg,
+                                       uint32_t priority)
 {
     (void)timer_id;
     (void)callback;
@@ -274,13 +217,8 @@ int hal_timer_register_callback(uint8_t timer_id,
     return ECOS_ERR_UNSUPPORTED;
 }
 
-int hal_timer_unregister_callback(uint8_t timer_id)
+ecos_err_t hal_timer_unregister_callback(hal_timer_id_t timer_id)
 {
     (void)timer_id;
     return ECOS_ERR_UNSUPPORTED;
-}
-
-__attribute__((weak)) void delay_ms(uint32_t value)
-{
-    (void)hal_delay_ms(0u, value);
 }

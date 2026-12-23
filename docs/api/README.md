@@ -1,6 +1,6 @@
-# ECOS SDK 3.x 公共 API 概览
+# ECOS SDK 4.x 公共 API 概览
 
-本文是 SDK 3.x 应用层公共 API 的总入口，说明分层架构、统一的错误模型、配置与
+本文是 SDK 4.x 应用层公共 API 的总入口，说明分层架构、统一的错误模型、配置与
 命名惯例，并给出标准应用骨架。各模块的详细参考见子页面：
 
 - [bsp.md](bsp.md) — BSP：控制台、LED、按键、板级资源
@@ -123,13 +123,25 @@ int main(void)
 可直接参考的最小示例：`examples/get_start/hello`（控制台输出）、
 `examples/get_start/blink`（LED + 定时器）。
 
-## SDK 内部兼容头文件
+## SDK 4.0 HAL 头文件迁移
 
-部分 Target 和内部适配层仍使用 `hal_*.h`、旧版 `st7735.h`、
-`components/core/include/log.h` 等兼容头文件。它们**不属于 3.0 公共 API**，
-应用不要直接包含；公共代码应使用 `ecos/driver/*`、BSP 和设备接口。
+WDG、PS2、RCU、RTC、SDRAM、CLINT、ARCHINFO、CRC、RNG 和 PWM 已移除
+模块根目录下的旧头文件。应用和设备驱动使用 `ecos/driver/<模块名>.h`，
+Target 后端使用 `ecos/hal/<模块名>.h`。构建配置只需添加 `hal/<模块名>/include`。
 
-特别警告：legacy `hal/i2c/hal_i2c.h` 与 `hal/timer/hal_timer.h` 和新契约头文件
-存在 `hal_i2c_config_t` / `hal_timer_config_t` **同名类型冲突**，不要在同一编译
-单元中混用两代头文件。3.x 应用应当只包含 `ecos/driver/i2c.h` 与
-`ecos/driver/timer.h`。
+| 旧代码用途 | 推荐迁移方式 |
+| --- | --- |
+| 写 WDG、PS2、RCU 或 RTC 寄存器 | 按各驱动的配置及操作接口迁移。裸寄存器写入没有通用的一对一替代。 |
+| SDRAM 初始化、CLINT 计时 | 使用 [SDRAM](sdram.md) 和 [CLINT](clint.md) 的公共接口及配套类型。 |
+| ARCHINFO 打印或写入芯片标识 | [ARCHINFO](archinfo.md) 只提供读取操作。由应用自行格式化和打印。 |
+| CRC 与 RNG 寄存器操作 | 通过 [CRC](crc.md) 和 [RNG](rng.md) 的配置结构体初始化，再调用相应的数据接口。 |
+| PWM 初始化、比较值和启停 | 使用 `ecos_pwm_init`、`ecos_pwm_set_pulse_ticks`、`ecos_pwm_start` 和 `ecos_pwm_stop`，按通道配置引脚。 |
+
+GPIO、I2C 和 QSPI 已移除旧头文件。ST7735、ST7789、PCF8563 和 SGP30
+使用 `ecos/device/*`，迁移示例见 [Device API](devices.md)。
+使用 `ECOS_BOARD_I2C_BUS_CONTROLLER` 的代码可直接读取控制器编号，调用 I2C
+接口时请显式包含 `ecos/driver/i2c.h`。
+
+Timer 的轮询延时和计数读取迁移见 [Timer](timer.md)，周期回调见
+[Timer Interrupt](timer-interrupt.md)。CL1-2512 的异常处理扩展见
+[Interrupt](interrupt.md)。所有 HAL 模块均使用 `ecos/hal/*` 头文件。

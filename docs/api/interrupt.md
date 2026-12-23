@@ -19,6 +19,13 @@ ecos_interrupt_global_enable();
 注册不会自动使能中断源；使能中断源也不会自动打开全局中断。释放会禁用该中断源。
 初始化是幂等的，不应清除已注册的处理函数。
 
+## CL1-2512 异常处理扩展
+
+T1-Pico 的机器陷阱入口将非机器外部中断的陷阱交给
+`hal_exception_handler(uint32_t mcause, uint32_t mepc)`。声明位于
+`ecos/hal/interrupt.h`。默认弱实现关闭中断并停机。Target 扩展可提供同名强定义，
+必须保证处理函数不返回。普通外设中断仍通过 Driver 注册回调。
+
 ## CH32V103 PFIC（实验性）
 
 - `source` 使用 WCH IRQ 编号：SysTick=12、Software=14、外设 16..34 与 39..59；
