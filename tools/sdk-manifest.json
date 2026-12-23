@@ -52,6 +52,7 @@
     "exclude": [
       "boards/UserBSP",
       "components/core/tests",
+      "components/soc/cl1-2606/tests",
       "devices/tests",
       "drivers/i2c/tests",
       "drivers/qspi/tests",

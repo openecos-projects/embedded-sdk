@@ -1,0 +1,10 @@
+schema: 2
+name: cl1_driver_smoke
+example: cl1-2606-driver-smoke
+board: null
+target: cl1-2606
+profile: null
+sdk:
+  id: ecos-embedded-sdk
+  version: 4.0.0-dev.0
+  registration: null

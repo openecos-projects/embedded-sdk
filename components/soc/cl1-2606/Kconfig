@@ -1,0 +1,36 @@
+config SOC_CL1_2606
+    bool
+    default y
+
+config CL1_2606_ISRAM_BOOT
+    bool "Boot from a preloaded 64 KiB ISRAM image"
+    default n
+
+config CL1_2606_SIM_PLL_PASSTHROUGH
+    bool "Verilator only: PLL output is hardwired to reference clock"
+    default n
+    help
+        Match the VERILATOR branch of my_pll_wrap.v. Never enable on silicon.
+
+config CL1_2606_OSC_HZ
+    int "CL1-2606 reference clock (Hz; Timer HAL requires multiples of 4000000)"
+    range 5000000 40000000
+    default 24000000
+
+menu "Peripheral Drivers"
+    config DRIVER_GPIO
+        bool "GPIO Driver Support"
+        default y
+
+    config DRIVER_I2C
+        bool "I2C Driver Support"
+        default y
+
+    config DRIVER_TIMER
+        bool "Timer Driver Support"
+        default y
+
+    config DRIVER_RCU
+        bool "RCU Driver Support"
+        default y
+endmenu

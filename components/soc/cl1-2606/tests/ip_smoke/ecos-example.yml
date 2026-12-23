@@ -1,0 +1,4 @@
+schema: 1
+name: cl1-2606-ip-smoke
+sources: [main.c]
+components: [cl1-2606-mshc, cl1-2606-i2s, driver-dma, driver-interrupt, driver-spi, driver-qspi]

@@ -1,0 +1,4 @@
+schema: 1
+name: cl1-2606-pll-sweep
+sources: [main.c]
+components: [cl1-2606-clock, driver-rcu]
