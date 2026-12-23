@@ -2,6 +2,7 @@
 #include "string.h"
 #include "stdio_port.h"
 #include <limits.h>
+#include <stdint.h>
 
 int putchar(int c)
 {
@@ -61,8 +62,8 @@ static int itoa_decimal(int value, char *buffer, int min_width, char pad_char) {
 }
 
 // 辅助函数：将整数转换为十六进制字符串
-static int itoa_hex(unsigned long value, char *buffer, int uppercase, int min_width, char pad_char) {
-    char temp[17]; // 足够存储 64 位十六进制
+static int itoa_hex(uintptr_t value, char *buffer, int uppercase, int min_width, char pad_char) {
+    char temp[sizeof(uintptr_t) * 2];
     int i = 0;
     const char *digits = uppercase ? "0123456789ABCDEF" : "0123456789abcdef";
     
@@ -163,7 +164,7 @@ int vprintf(const char *fmt, va_list args) {
                     if (count > INT_MAX - 2 || ecos_stdio_write("0x", 2) < 0)
                         return -1;
                     count += 2;
-                    length = itoa_hex((unsigned long)ptr, buffer, 0, min_width, pad_char);
+                    length = itoa_hex((uintptr_t)ptr, buffer, 0, min_width, pad_char);
                     break;
                 }
                 
@@ -245,7 +246,15 @@ int vsnprintf(char *str, size_t size, const char *fmt, va_list args) {
             // 解析宽度
             while (*fmt >= '0' && *fmt <= '9') {
                 min_width = min_width * 10 + (*fmt - '0');
+                if (min_width >= (int)sizeof(buffer)) {
+                    *dest = '\0';
+                    return -1;
+                }
                 fmt++;
+            }
+            if (*fmt == '\0') {
+                *dest = '\0';
+                return -1;
             }
 
             switch (*fmt) {
@@ -341,7 +350,7 @@ int vsnprintf(char *str, size_t size, const char *fmt, va_list args) {
                         remaining--;
                     }
                     count++;
-                    int len = itoa_hex((unsigned long)ptr, buffer, 0, min_width, pad_char);
+                    int len = itoa_hex((uintptr_t)ptr, buffer, 0, min_width, pad_char);
                     for (int i = 0; i < len; i++) {
                         if (remaining > 0) {
                             *dest++ = buffer[i];
@@ -387,6 +396,10 @@ int vsnprintf(char *str, size_t size, const char *fmt, va_list args) {
                             count++;
                         }
                     } else {
+                        if (*fmt == '\0') {
+                            *dest = '\0';
+                            return -1;
+                        }
                         if (remaining > 0) {
                             *dest++ = '%';
                             remaining--;
