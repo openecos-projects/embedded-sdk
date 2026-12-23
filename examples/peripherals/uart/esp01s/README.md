@@ -43,8 +43,6 @@ ESP01S 出厂波特率通常为 115200 8N1，驱动默认按此配置；不同�
 [uart-esp01s] AT handshake OK
 [uart-esp01s] firmware version:
 AT version:1.x.x.x(...)
-SDK version:...
-...
 [uart-esp01s] station mode, single connection
 [uart-esp01s] WIFI_SSID is empty, skipping wifi_join; edit main.c to join an access point
 [uart-esp01s] done

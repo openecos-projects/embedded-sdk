@@ -41,6 +41,9 @@ class DeviceMigrationTest(unittest.TestCase):
                             *sources, "-o", str(output)], cwd=SDK, check=True)
             subprocess.run([str(output)], check=True)
 
+    def test_esp01s_at(self):
+        self.run_host("devices/tests/test_esp01s_at.c", "devices/esp01s_at/src/ecos_esp01s_at.c")
+
     def test_i2c_devices(self):
         self.run_host("devices/tests/test_i2c_devices.c", "devices/gy_sgp30/src/ecos_sgp30.c",
                       "devices/pcf8563/src/ecos_pcf8563.c")

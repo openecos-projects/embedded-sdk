@@ -165,10 +165,16 @@ ecos_err_t ecos_esp01s_send(ecos_esp01s_t *module, const void *data, size_t size
 ```
 
 - `ecos_esp01s_init()` 完成 UART 初始化、AT 握手并关闭回显。
-- `ecos_esp01s_get_version()` 发 `AT+GMR`，第一行应答以 NUL 结尾拷入
-  `version`（最多 `size - 1` 字节）。
+- `ecos_esp01s_init()` 在 `AT` 握手和 `ATE0` 关闭回显均成功后才将模块标为就绪。
+- 普通命令按完整行匹配 `OK`、`ERROR` 和 `FAIL`，透传发送单独等待行首的 `>`。
+  普通命令累计空闲等待上限为 2 秒，加入 WiFi 和建立 TCP 连接为 20 秒。
+  每次等待最多接收 4096 字节，未收到终止应答时返回 `ECOS_ERR_TIMEOUT`。
+  这两项限制分别约束空闲等待和连续输入，实际耗时还包含数据传输时间。
+- `ecos_esp01s_get_version()` 发 `AT+GMR`，跳过空行和命令回显，返回第一行有效内容，
+  最多复制 `size - 1` 字节并以 NUL 结尾。截断后仍会读取最终状态行。
 - `ecos_esp01s_wifi_join()` 加入 WPA/WPA2 热点，空中握手需要数秒。
-- `ecos_esp01s_tcp_connect()` 要求先选单连接模式（CIPMUX=0）。
+  SSID、密码和主机名传入原始字符串，驱动转义逗号、双引号和反斜杠，拒绝 CR/LF。
+- `ecos_esp01s_tcp_connect()` 要求先选单连接模式（CIPMUX=0），端口使用非空十进制数字串。
 - `ecos_esp01s_enter_passthrough()` 进入透传（CIPMODE=1 + CIPSEND，等待
   `>`），之后用 `ecos_esp01s_send()` 写原始字节。
 
