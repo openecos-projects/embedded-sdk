@@ -1,4 +1,4 @@
-# ECOS Embedded SDK 3.x 文档索引
+# ECOS Embedded SDK 4.x 文档索引
 
 [SDK 开发与维护路线图](images/sdk-roadmap.svg) 按日历时间展示各版本的开发记录与维护计划。图中的历史起点分别取自 [1.0 仓库初始化](https://github.com/openecos-projects/embedded-sdk/commit/b290fa4)、[2.0 HAL 首次提交](https://github.com/openecos-projects/embedded-sdk/commit/f9db1ba)、[3.0 Python CLI](https://github.com/openecos-projects/embedded-sdk/commit/aca557f) 和 [3.1 的 CH32V103 适配](https://github.com/openecos-projects/embedded-sdk/commit/ccde44a)。3.2 从 `v3.1.1` 建立开发分支，预计于 2027 年 6 月发布；3.1 计划维护至 3.2 正式发布。
 
@@ -11,11 +11,11 @@
 - [versioning.md](versioning.md) — 维护分支和开发分支命名、SemVer 与发布门槛
 - [agent-skill.md](agent-skill.md) — ECOS SDK Agent Skill：工程/适配/排错/验收流程及显式安装
 - [schemas.md](schemas.md) — Board、Target、Component 和 Example 的离线 schema 与样例
-- [VS Code 扩展](../tools/vscode-ecos/README.md) — 3.x CLI 的编辑器预览集成与构建任务
+- [VS Code 扩展](../tools/vscode-ecos/README.md) — 4.x CLI 的编辑器预览集成与构建任务
 - [sdk-3.0-manual-validation.md](sdk-3.0-manual-validation.md) — 3.0 历史基线的宿主、板卡和外部设备验收清单
 - [ch32v103-windows-test-checklist.md](ch32v103-windows-test-checklist.md) — CH32V103 第一阶段（原 `3.0.1`）Windows 实机历史记录；分支已撤销，复现方式见 [versioning.md](versioning.md)
 - [toolchain-cli.md](toolchain-cli.md) — Python 工具链命令：`ecos` CLI 的工具链识别、状态检查与安装
-- [api/README.md](api/README.md) — 3.x 公共 API 概览：分层架构、错误模型、配置惯例与应用骨架
+- [api/README.md](api/README.md) — 4.x 公共 API 概览：分层架构、错误模型、配置惯例与应用骨架
 - [api/bsp.md](api/bsp.md) — BSP：控制台、LED、按键与板级资源宏
 - [api/core.md](api/core.md) — 核心运行时：错误码与日志
 - [api/gpio.md](api/gpio.md) — GPIO 驱动

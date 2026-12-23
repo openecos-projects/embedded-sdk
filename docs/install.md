@@ -1,6 +1,6 @@
-# ECOS SDK 3.1 安装指南
+# ECOS SDK 4.0 安装指南
 
-正式版 SDK 和 CLI 的版本均为 `3.1.1`。安装器读取 `tools/sdk-manifest.json` 的 `release` 通道，将发布包安装到版本目录。如需在源码树中开发，可显式选择 `--mode development`。版本、分支及发布门槛见
+当前开发版使用 SDK `4.0.0-dev.0` 和 CLI `4.0.0.dev0`。安装器根据 `tools/sdk-manifest.json` 的 `development` 通道默认使用当前源码目录。版本、分支及发布门槛见
 [versioning.md](versioning.md)。
 
 ## 1. 开发 checkout
@@ -26,7 +26,7 @@ ecos sdk register /path/to/checkout --name dev --kind checkout --activate
 
 ### 切换开发分支时刷新注册信息
 
-同一路径切到 `3.2-dev` 后，注册项和工程 pin 中保存的旧身份不会自动更新。
+同一路径切到 `4.0-dev` 后，注册项和工程 pin 中保存的旧身份不会自动更新。
 如果出现 `no longer matches registration` 或 pin 身份不一致，先核对当前清单和
 `ecos sdk list`，不要关闭校验或把正式 `3.0.0` 安装重命名为开发版本。
 对于确实指向此 checkout 的旧注册名，可显式刷新并重新 pin：
@@ -209,10 +209,10 @@ wlink，也不修改 Shell 配置。若有同名 SDK 注册冲突，确认目标
 ```bash
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.1.1
-ecos sdk pin 3.1.1 --project /path/to/project
+ecos sdk use 4.0.0-dev.0
+ecos sdk pin 4.0.0-dev.0 --project /path/to/project
 ecos sdk doctor
-ecos sdk unregister 3.1.1
+ecos sdk unregister 4.0.0-dev.0
 ```
 
 `unregister` 只移除注册关系，不删除 checkout 或正式安装目录。SDK 选择优先级为单次

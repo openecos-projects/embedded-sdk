@@ -4,7 +4,7 @@
 `address_space_map.txt` 和 `pad_map.txt`。Target ID 为 `ysyx-2611`，
 配套 StarrySky L5 Board 为 `starrysky-l5`（别名 `l5`）。
 
-遵循 SDK 3.x 分层：寄存器与 HAL 在本 Target，资源与控制台在
+遵循 SDK 4.x 分层：寄存器与 HAL 在本 Target，资源与控制台在
 [`boards/StarrySkyL5`](../../../boards/StarrySkyL5)，应用通过
 `ecos/driver/*` 和 `ecos/bsp/*` 使用接口。工程在 SDK 目录之外创建。
 

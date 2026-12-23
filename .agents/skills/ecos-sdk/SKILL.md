@@ -1,15 +1,15 @@
 ---
 name: ecos-sdk
 description: >-
-  Develop and debug ECOS Embedded SDK 3.x firmware, create Board/Target projects,
+  Develop and debug ECOS Embedded SDK 4.x firmware, create Board/Target projects,
   port HAL/Driver/Device backends, and plan hardware validation. Use for ECOS SDK
   project setup, peripheral code, manifest/capability changes, build failures,
   Windows wlink troubleshooting, and test checklists (ECOS 嵌入式开发与外设适配).
 license: Apache-2.0
-compatibility: Requires a selected ECOS SDK 3.x and its ecos CLI; optional helpers use Python 3.9+. Building needs the SDK-pinned host tools and cross compiler.
+compatibility: Requires a selected ECOS SDK 4.x and its ecos CLI; optional helpers use Python 3.9+. Building needs the SDK-pinned host tools and cross compiler.
 metadata:
   sdk-id: ecos-embedded-sdk
-  sdk-major: "3"
+  sdk-major: "4"
   skill-version: "1"
 ---
 
@@ -30,7 +30,7 @@ Reply in the user's language. Read only the task-relevant references below.
    an SDK, put `--sdk <SELECTOR>` **before** the command. Resolve a failure instead
    of falling back to another SDK or silently changing the project pin/registry.
 4. Read `<SDK>/tools/sdk-manifest.json`; check `sdk_id`, `sdk_version`, channel,
-   schema and CLI compatibility. This skill targets `ecos-embedded-sdk` major 3.
+   schema and CLI compatibility. This skill targets `ecos-embedded-sdk` major 4.
    For another major/schema, stop and consult that SDK's instructions. A development
    branch name need not equal the manifest version; record its Git commit too.
 5. Once confirmed, use `ecos --sdk <SDK_ROOT> ... --project <PROJECT>` consistently.
@@ -61,11 +61,11 @@ is absent in that SDK, report the gap and inspect the current headers/CLI help.
 
 - Application code uses `ecos/driver/*`, `ecos/device/*`, BSP and public components.
   Do not import private HAL/SoC register headers or mix SDK 2.x compatibility types
-  into new 3.x apps. Registers belong in the Target backend.
+  into new 4.x apps. Registers belong in the Target backend.
 - SDK adaptation/smoke builds belong in a separate `testdir/<TASK>/` project, never
   in `examples/`, `templates/` or a release installation. User-owned external
   application projects may be built in place. Use headless `ecos configure/build`,
-  not interactive `menuconfig` or legacy Make/template instructions for 3.x work.
+  not interactive `menuconfig` or legacy Make/template instructions for 4.x work.
 - Manifest capability, a C enum, a successful link and a real hardware resource
   are different facts. Confirm silicon, package, pins, bus clocks and IRQ controller
   before exposing a backend. Do not invent APIs, pins, DMA routes or support.

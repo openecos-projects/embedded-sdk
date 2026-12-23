@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "sdk_id": "ecos-embedded-sdk",
-  "sdk_version": "3.1.1",
-  "channel": "release",
+  "sdk_version": "4.0.0-dev.0",
+  "channel": "development",
   "cli_compatibility": {
-    "major": 3,
+    "major": 4,
     "schema_version": "1.0"
   },
   "layout": {

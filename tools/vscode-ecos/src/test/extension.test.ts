@@ -114,7 +114,7 @@ test("extension enforces trust and binds tasks and Board changes to each project
       "schema.list": {schemas: []},
       "project.info": {
         path: cwd, name: path.basename(cwd), example: "hello",
-        sdk: {id: "ecos-embedded-sdk", version: "3.0.0", kind: "checkout"},
+        sdk: {id: "ecos-embedded-sdk", version: "4.0.0", kind: "checkout"},
         board: "old", target: "soc", profile: "default", configured: true,
         built: false, outputs: {},
       },
@@ -127,7 +127,7 @@ test("extension enforces trust and binds tasks and Board changes to each project
       "project.set-board": {board: "new", target: "soc", changed: true},
     };
     return {exitCode: 0, envelope: {
-      cli_version: "3.0.0.dev0", schema_version: "1.0", command,
+      cli_version: "4.0.0.dev0", schema_version: "1.0", command,
       status: "ok", data: data[command] || {}, diagnostics: [],
     }};
   }) as typeof originalRun;

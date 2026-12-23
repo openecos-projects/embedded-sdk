@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect an ECOS 3.x project report using read-only CLI commands only.
+"""Collect an ECOS 4.x project report using read-only CLI commands only.
 
 The skill's installation location is never used to select an SDK. All subprocesses
 use argument arrays (no shell); this helper does not install, configure or build.
@@ -79,8 +79,8 @@ def query(prefix: list[str], arguments: list[str], project: Path, timeout: int) 
         record.update(ok=False, error="unsupported CLI JSON envelope", payload=payload)
         return record
     cli_version = payload.get("cli_version")
-    if not isinstance(cli_version, str) or cli_version.split(".", 1)[0] != "3":
-        record.update(ok=False, error="this skill requires CLI major 3", payload=payload)
+    if not isinstance(cli_version, str) or cli_version.split(".", 1)[0] != "4":
+        record.update(ok=False, error="this skill requires CLI major 4", payload=payload)
         return record
     record.update(payload=payload, ok=result.returncode == 0 and payload.get("status") == "ok")
     return record
@@ -105,11 +105,11 @@ def selected_sdk(record: dict[str, Any]) -> tuple[Path, dict[str, Any]]:
     if (
         manifest.get("schema_version") != 1
         or manifest.get("sdk_id") != "ecos-embedded-sdk"
-        or not isinstance(version, str) or version.split(".", 1)[0] != "3"
-        or not isinstance(compatibility, dict) or compatibility.get("major") != 3
+        or not isinstance(version, str) or version.split(".", 1)[0] != "4"
+        or not isinstance(compatibility, dict) or compatibility.get("major") != 4
         or compatibility.get("schema_version") != "1.0"
     ):
-        raise CheckError("this skill requires ecos-embedded-sdk major 3 / SDK schema 1 / CLI schema 1.0")
+        raise CheckError("this skill requires ecos-embedded-sdk major 4 / SDK schema 1 / CLI schema 1.0")
     if data.get("sdk_id") != manifest["sdk_id"] or data.get("sdk_version") != version:
         raise CheckError("CLI selection and SDK manifest identities disagree")
     return root, manifest

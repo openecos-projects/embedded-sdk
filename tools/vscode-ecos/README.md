@@ -1,7 +1,7 @@
 # ECOS Embedded SDK for VS Code (preview)
 
 This desktop and remote workspace extension is a client of the host-installed
-`ecos` CLI. It requires CLI major version 3 and JSON contract version 1.0.
+`ecos` CLI. It requires CLI major version 4 and JSON contract version 1.0.
 Install the SDK and its host CLI first; opening a project never downloads tools,
 builds firmware, or changes project files.
 

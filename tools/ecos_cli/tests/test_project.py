@@ -33,9 +33,9 @@ def create_sdk(root: Path) -> Path:
     manifest = {
         "schema_version": 1,
         "sdk_id": "ecos-embedded-sdk",
-        "sdk_version": "3.0.0",
+        "sdk_version": "4.0.0",
         "channel": "development",
-        "cli_compatibility": {"major": 3, "schema_version": "1.0"},
+        "cli_compatibility": {"major": 4, "schema_version": "1.0"},
         "layout": layout,
         "toolchain": {
             "id": "xpack-riscv-none-elf-gcc",
@@ -307,7 +307,7 @@ class ProjectCreateTest(unittest.TestCase):
 
             text = output.getvalue()
             self.assertEqual(result, ExitCode.OK)
-            self.assertIn("SDK Examples: ecos-embedded-sdk 3.0.0", text)
+            self.assertIn("SDK Examples: ecos-embedded-sdk 4.0.0", text)
             self.assertIn("EXAMPLE", text)
             self.assertIn("BOARDS", text)
             self.assertIn("hello_world", text)

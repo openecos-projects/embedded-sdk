@@ -1,4 +1,4 @@
-# ECOS 3.0 资源清单 schema
+# ECOS 4.0 资源清单 schema
 
 Board、Target、Component、Example 和 SDK 清单使用随 Python CLI 离线分发的 JSON Schema。
 原始契约分别是 [Board v2](../tools/ecos_cli/src/ecos_cli/resources/schemas/board.schema.json)、
@@ -129,9 +129,9 @@ sources:
 {
   "schema_version": 1,
   "sdk_id": "ecos-embedded-sdk",
-  "sdk_version": "3.0.0",
+  "sdk_version": "4.0.0-dev.0",
   "channel": "development",
-  "cli_compatibility": {"major": 3, "schema_version": "1.0"},
+  "cli_compatibility": {"major": 4, "schema_version": "1.0"},
   "layout": {
     "boards": "boards", "components": "components", "drivers": "drivers",
     "devices": "devices", "docs": "docs", "examples": "examples",
@@ -148,7 +148,7 @@ sources:
 | `layout` | 必填；八类 SDK 资源根路径。 |
 | `toolchain` | 必填；默认锁定的工具链 ID 和 Release。 |
 | `build.core_components` | 可选；每个工程默认加入的构建单元 ID。 |
-| `build.kconfig` | 可选；3.0 工程共享的构建 Kconfig 文件，相对 SDK 根目录；声明后必须存在且进入发布包。 |
+| `build.kconfig` | 可选；4.0 工程共享的构建 Kconfig 文件，相对 SDK 根目录；声明后必须存在且进入发布包。 |
 | `release.paths`, `release.exclude` | 发布通道必填的部署文件范围和可选排除路径。 |
 
 `ecos schema validate sdk tools/sdk-manifest.json --format json` 检查结构；

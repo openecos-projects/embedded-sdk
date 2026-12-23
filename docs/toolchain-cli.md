@@ -1,6 +1,6 @@
 # Python 工具链命令
 
-SDK 3.0 的工具链识别、状态检查和安装由 Python `ecos` CLI 提供。查询命令不访问网络，
+SDK 4.0 的工具链识别、状态检查和安装由 Python `ecos` CLI 提供。查询命令不访问网络，
 只有显式执行 `ecos toolchain install` 才可能下载工具链。
 
 ## 命令

@@ -63,14 +63,14 @@ def create_sdk_fixture(
     (root / "tools" / "ecos_cli" / "src").mkdir()
     fake_cli = root / "tools" / "ecos_cli" / "src" / "ecos_cli"
     fake_cli.mkdir()
-    (fake_cli / "__init__.py").write_text('__version__ = "3.0.0.dev0"\n', encoding="utf-8")
+    (fake_cli / "__init__.py").write_text('__version__ = "4.0.0.dev0"\n', encoding="utf-8")
     (fake_cli / "cli.py").write_text("def main():\n    return 0\n", encoding="utf-8")
     manifest = {
         "schema_version": 1,
         "sdk_id": "ecos-embedded-sdk",
         "sdk_version": version,
         "channel": channel,
-        "cli_compatibility": {"major": 3, "schema_version": "1.0"},
+        "cli_compatibility": {"major": 4, "schema_version": "1.0"},
         "layout": {
         "boards": "boards",
             "components": "components",

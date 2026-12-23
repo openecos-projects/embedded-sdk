@@ -83,9 +83,9 @@ def _source(sdk_root: Path) -> tuple[Path, dict[str, Any]]:
     if (
         manifest.get("schema_version") != 1
         or manifest.get("sdk_id") != "ecos-embedded-sdk"
-        or not isinstance(version, str) or version.split(".", 1)[0] != "3"
+        or not isinstance(version, str) or version.split(".", 1)[0] != "4"
     ):
-        raise SkillInstallError("this installer requires ecos-embedded-sdk major 3 / manifest schema 1")
+        raise SkillInstallError("this installer requires ecos-embedded-sdk major 4 / manifest schema 1")
     source = sdk_root / SKILL_RELATIVE
     _no_links(source)
     if not (source / "SKILL.md").is_file():

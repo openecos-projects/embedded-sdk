@@ -42,7 +42,7 @@ class SkillTestBase(unittest.TestCase):
         manifest = sdk / "tools/sdk-manifest.json"
         manifest.parent.mkdir(parents=True)
         manifest.write_text(json.dumps({
-            "schema_version": 1, "sdk_id": "ecos-embedded-sdk", "sdk_version": "3.0.1",
+            "schema_version": 1, "sdk_id": "ecos-embedded-sdk", "sdk_version": "4.0.1",
         }), encoding="utf-8")
         source = sdk / install.SKILL_RELATIVE
         (source / "references").mkdir(parents=True)
@@ -61,7 +61,7 @@ class SkillContentTest(SkillTestBase):
         self.assertLessEqual(len(frontmatter["name"]), 64)
         self.assertTrue(frontmatter["description"])
         self.assertLessEqual(len(frontmatter["description"]), 1024)
-        self.assertEqual(frontmatter["metadata"]["sdk-major"], "3")
+        self.assertEqual(frontmatter["metadata"]["sdk-major"], "4")
         self.assertEqual(frontmatter["license"], "Apache-2.0")
         self.assertEqual((SKILL_ROOT / "LICENSE").read_bytes(), (SDK_ROOT / "LICENSE").read_bytes())
         self.assertNotIn("allowed-tools", frontmatter)  # Not an authorization grant.
@@ -165,7 +165,7 @@ class SkillInstallerTest(SkillTestBase):
         with self.assertRaisesRegex(install.SkillInstallError, "missing"):
             install.install_skill(sdk, self.root / "skills")
         (sdk / "tools/sdk-manifest.json").write_text('{"sdk_id":"other"}', encoding="utf-8")
-        with self.assertRaisesRegex(install.SkillInstallError, "major 3"):
+        with self.assertRaisesRegex(install.SkillInstallError, "major 4"):
             install.install_skill(sdk, self.root / "skills")
 
     def test_ignores_source_bytecode(self):
@@ -333,7 +333,7 @@ class SkillProjectCheckTest(SkillTestBase):
         }
 
     def envelope(self, data=None, status="ok"):
-        return {"cli_version": "3.0.0.dev0", "schema_version": "1.0", "status": status, "data": data, "diagnostics": []}
+        return {"cli_version": "4.0.0.dev0", "schema_version": "1.0", "status": status, "data": data, "diagnostics": []}
 
     def mock_cli(self, sdk, toolchain="installed", sdk_version=None):
         def run(argv, **kwargs):
@@ -396,7 +396,7 @@ class SkillProjectCheckTest(SkillTestBase):
     def test_malformed_json_and_timeout_are_reported(self):
         cli = self.root / "cli.py"
         cli.touch()
-        wrong_cli = {**self.envelope(), "cli_version": "4.0.0"}
+        wrong_cli = {**self.envelope(), "cli_version": "3.0.0"}
         cases = (subprocess.CompletedProcess([], 0, "not JSON", ""),
                  subprocess.CompletedProcess([], 0, '{"schema_version":"9"}', ""),
                  subprocess.CompletedProcess([], 0, json.dumps(wrong_cli), ""))
@@ -413,23 +413,23 @@ class SkillProjectCheckTest(SkillTestBase):
         cli.touch()
         manifest_path = sdk / "tools/sdk-manifest.json"
         for manifest in (
-            {"schema_version": 1, "sdk_id": "ecos-embedded-sdk", "sdk_version": "4.0.0"},
-            {"schema_version": 1, "sdk_id": "other", "sdk_version": "3.0.0"},
+            {"schema_version": 1, "sdk_id": "ecos-embedded-sdk", "sdk_version": "3.0.0"},
+            {"schema_version": 1, "sdk_id": "other", "sdk_version": "4.0.0"},
             ["not an object"],
         ):
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             with self.subTest(manifest=manifest), mock.patch.object(
-                check.subprocess, "run", side_effect=self.mock_cli(sdk, sdk_version="3.0.0")
+                check.subprocess, "run", side_effect=self.mock_cli(sdk, sdk_version="4.0.0")
             ) as run:
                 report = check.collect(str(cli), None, self.root, 1)
             self.assertEqual(report["status"], "error")
             self.assertEqual(run.call_count, 1)
         manifest_path.write_text(json.dumps({
-            "schema_version": 1, "sdk_id": "ecos-embedded-sdk", "sdk_version": "3.0.1",
-            "cli_compatibility": {"major": 3, "schema_version": "1.0"},
+            "schema_version": 1, "sdk_id": "ecos-embedded-sdk", "sdk_version": "4.0.1",
+            "cli_compatibility": {"major": 4, "schema_version": "1.0"},
         }), encoding="utf-8")
         with mock.patch.object(
-            check.subprocess, "run", side_effect=self.mock_cli(sdk, sdk_version="3.0.0")
+            check.subprocess, "run", side_effect=self.mock_cli(sdk, sdk_version="4.0.0")
         ) as run:
             report = check.collect(str(cli), None, self.root, 1)
         self.assertEqual(report["status"], "error")

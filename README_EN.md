@@ -6,7 +6,9 @@ English | [中文](README.md)
 
 Built around the new **HAL V2** hardware abstraction layer, this SDK utilizes Kconfig for graphical configuration and the CMake/Ninja build system, aiming to provide an efficient and secure embedded development experience.
 
-SDK and CLI version `3.1.1` add experimental CH32V103 support. This release includes the RTC backup-domain fix. Hardware retesting of `rtc-counter` is pending. See the [release notes](docs/release-notes-3.1.1.md).
+The `4.0-dev` branch uses SDK `4.0.0-dev.0` and CLI `4.0.0.dev0`.
+
+SDK `3.1.1` introduced experimental CH32V103 support. This release includes the RTC backup-domain fix. Hardware retesting of `rtc-counter` is pending. See the [release notes](docs/release-notes-3.1.1.md).
 
 ---
 
@@ -58,11 +60,11 @@ ecos/embedded-sdk/
 - Python 3.9 or newer
 
 #### Quick Installation
-Extract the release archive and run the Python installer. It installs the SDK in a versioned directory along with the host CLI, pinned toolchain, wlink, CMake and Ninja.
+Run the Python installer from the repository root. Development mode uses this checkout and installs the host CLI, pinned toolchain, wlink, CMake and Ninja.
 ```bash
 python3 tools/install.py
 ```
-The installer reads the SDK `3.1.1` identity from `tools/sdk-manifest.json`
+The installer reads the SDK `4.0.0-dev.0` identity from `tools/sdk-manifest.json`
 and registers the installed SDK as active. It detects Bash, Zsh, Fish, or
 PowerShell, installs the matching `ecos` completion, and maintains a marked `ECOS SDK`
 block in that shell's user startup file. The block adds the SDK CLI and host build-tool
@@ -100,8 +102,8 @@ Toolchain detection, status inspection, and installation are provided by the Pyt
 ecos sdk register /path/to/checkout --name dev --activate
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.1.1
-ecos sdk pin 3.1.1 --project /path/to/project
+ecos sdk use 4.0.0-dev.0
+ecos sdk pin 4.0.0-dev.0 --project /path/to/project
 ecos sdk doctor
 ecos project list
 ecos project create hello --path ~/workspace
@@ -128,7 +130,7 @@ writes. Use `--archive <path>` to import an offline official archive.
 
 ### 4. Standard Development and Testing Workflow (Must Read)
 
-SDK 3.1 projects are created and orchestrated by the Python `ecos` CLI. Core builds use
+SDK 4.0 projects are created and orchestrated by the Python `ecos` CLI. Core builds use
 CMake and Ninja. Keep application projects outside the SDK installation and do not edit
 the source files under `examples/`.
 
@@ -186,18 +188,18 @@ Windows usage and the optional read-only project checker.
 ### 5. HAL V2 API Migration Guide
 The SDK has completely deprecated the low-level register direct operation code from the legacy (C1/C2) era. When writing new code or migrating old projects, please strictly follow these interface mapping relationships:
 
-- **UART Initialization**: `sys_uart_init()` -> `hal_sys_uart_init()`
-- **I2C Bus**: `i2c_init(...)` -> `hal_i2c_init(...)`
-- **Timer and Delay**: Deprecated hardware infinite loop `delay_s() / delay_ms()`, use hardware Timer based `hal_delay_ms(timer_id, ms)`.
-- **System Tick Clock**: Deprecated `sys_tick_init()`, use standard `hal_sys_tick_init(0)` and `hal_get_sys_tick(0)`.
-- **GPIO Pin Configuration**: No longer use bitmask splicing to directly write to `PADDIR` / `PADOUT`, you must use the encapsulated `gpio_hal_set_mux(port, pin, func)` and `gpio_hal_set_fcfg(port, pin, mode)` to set the pin's function and multiplexing mode.
+- **UART initialization** — Call `bsp_console_init()` and check its return value before writing to stdout or logging. Use `ecos/driver/uart.h` for raw byte transfers.
+- **I2C** — Initialize the bus with `ecos_i2c_init()` from `ecos/driver/i2c.h`.
+- **Timer delays** — Use `ecos_timer_delay_us()`, `ecos_timer_delay_ms()` or `ecos_timer_delay_s()` from `ecos/driver/timer.h`.
+- **Timer counts** — Configure and start a timer with `ecos_timer_init()` and `ecos_timer_start()`. Check `ecos_timer_get_count()` for `ECOS_ERR_UNSUPPORTED` on targets without a readable counter.
+- **GPIO** — Use `ecos_gpio_configure()` from `ecos/driver/gpio.h` for pin configuration.
 
 ---
 
 ### 6. Third-Party Component Support
 
 #### ECOS Core Runtime (Errors and Logging)
-Core Runtime and the minimal libc subset are included by default in SDK 3.x projects. Core Runtime provides shared `ECOS_ERR_*` error semantics and a heap-free logging service; libc supplies the memory operations needed by the freestanding compiler. A successfully initialized BSP Console installs itself as the log writer; output defaults to ASCII with CRLF line endings and no ANSI color.
+Core Runtime and the minimal libc subset are included by default in SDK 4.x projects. Core Runtime provides shared `ECOS_ERR_*` error semantics and a heap-free logging service; libc supplies the memory operations needed by the freestanding compiler. A successfully initialized BSP Console binds both stdout and the log writer. Console output uses CRLF line endings by default. See the [stdout migration guide](docs/api/core.md#stdout).
 
 - **Code Usage Example**:
   ```c

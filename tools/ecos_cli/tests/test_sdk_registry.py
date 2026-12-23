@@ -52,7 +52,7 @@ def create_sdk(root: Path, version: str) -> Path:
         "sdk_id": "ecos-embedded-sdk",
         "sdk_version": version,
         "channel": "development",
-        "cli_compatibility": {"major": 3, "schema_version": "1.0"},
+        "cli_compatibility": {"major": 4, "schema_version": "1.0"},
         "layout": layout,
         "toolchain": {
             "id": "xpack-riscv-none-elf-gcc",

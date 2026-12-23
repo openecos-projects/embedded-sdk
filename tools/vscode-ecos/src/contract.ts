@@ -1,4 +1,4 @@
-export const CLI_MAJOR = 3;
+export const CLI_MAJOR = 4;
 export const SCHEMA_VERSION = "1.0";
 
 export interface CliDiagnostic {
@@ -33,13 +33,13 @@ export function parseEnvelope<T>(text: string, command: string): CliEnvelope<T> 
     value = JSON.parse(text);
   } catch {
     throw new CliContractError(
-      "ECOS CLI did not return JSON. Install or upgrade the SDK 3.0 host CLI."
+      `ECOS CLI did not return JSON. Install or upgrade to CLI major ${CLI_MAJOR}.`
     );
   }
   if (!isRecord(value) || typeof value.cli_version !== "string" ||
       typeof value.schema_version !== "string") {
     throw new CliContractError(
-      "ECOS CLI returned an unknown response. Install or upgrade the SDK 3.0 host CLI."
+      `ECOS CLI returned an unknown response. Install or upgrade to CLI major ${CLI_MAJOR}.`
     );
   }
   if (Number(value.cli_version.split(".")[0]) !== CLI_MAJOR ||

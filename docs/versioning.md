@@ -1,22 +1,22 @@
-# SDK 3.x 版本管理与发布规则
+# SDK 4.x 版本管理与发布规则
 
 ## 1. 分支与发布标签
 
 | 用途 | 命名 | 当前示例 |
 | --- | --- | --- |
 | 次版本维护 | `主版本.次版本` | `1.0`、`2.0`、`3.0`、`3.1` |
-| 次版本开发 | `主版本.次版本-dev` | `3.2-dev` |
+| 次版本开发 | `主版本.次版本-dev` | `4.0-dev` |
 | 正式发布 | `v主版本.次版本.补丁号` | `v3.1.1` |
 
-`main` 是默认分支。`3.1` 已纳入正式版 `v3.1.1`，`3.2-dev` 从该标签分出。
+`main` 是默认分支。`3.1` 已纳入正式版 `v3.1.1`，当前开发分支为 `4.0-dev`。
 原 `v3.0`、`v3.1` 分支现分别名为 `3.0`、`3.1`。发布标签不可移动。
-CI 检查推送到 `main`、`3.0`、`3.1`、`3.2-dev` 的提交和以这些分支为目标的 PR。
+CI 检查推送到 `main`、`3.0`、`3.1`、`3.2-dev`、`4.0-dev` 的提交和以这些分支为目标的 PR。
 发布工作流由 `v*` 标签触发。
 
 ## 2. SDK 与 CLI 版本
 
 SDK 版本和通道以 `tools/sdk-manifest.json` 为准。开发版使用 SemVer，例如
-`3.2.0-dev.0`。Python CLI 使用 PEP 440，对应写法为 `3.2.0.dev0`，
+`4.0.0-dev.0`。Python CLI 使用 PEP 440，对应写法为 `4.0.0.dev0`，
 `tools/ecos_cli/pyproject.toml` 和 `tools/ecos_cli/src/ecos_cli/__init__.py` 中的版本须一致。
 新增向后兼容的 Target、Board 或公共 API 时递增次版本，兼容修复递增补丁版本。
 
@@ -28,7 +28,7 @@ SDK 版本和通道以 `tools/sdk-manifest.json` 为准。开发版使用 SemVer
 和结果，不把旧记录改写为新版本已验收。
 
 旧清单中的 `git switch 3.0.1`、`git pull origin 3.0.1` 和 `clone --branch 3.0.1`
-不再适用于已撤销的分支。当前开发使用 `3.2-dev`；如需复现清单原始适配代码，可在干净
+不再适用于已撤销的分支。当前开发使用 `4.0-dev`；如需复现清单原始适配代码，可在干净
 checkout 中按固定提交进入 detached HEAD：
 
 ```bash
@@ -37,7 +37,7 @@ git switch --detach adf5293dae197fbcce6c364fe3232ebd4a710c89
 ```
 
 如需 RTC 修复后的原分支末端代码，改用 `git switch --detach 59bcb77`；它包含修复，
-但不代表修复后的 RTC 实机复测已经通过。完成历史检查后使用 `git switch 3.2-dev`
+但不代表修复后的 RTC 实机复测已经通过。完成历史检查后使用 `git switch 4.0-dev`
 回到当前开发线。
 
 ## 3. 开发验证与证据边界
@@ -71,33 +71,33 @@ CH32 第一阶段范围保持关闭；本次版本迁移**不增加实机验收�
 
 ## 4. 后续 RC 流程（本次不执行）
 
-在 `3.2-dev` 通过回归并完成候选范围评审后，再创建候选分支：
+在 `4.0-dev` 通过回归并完成候选范围评审后，再创建候选分支：
 
 ```bash
-git switch -c release/3.2.0-rc.1 3.2-dev
+git switch -c release/4.0.0-rc.1 4.0-dev
 ```
 
 同步候选身份：
 
 ```json
-"sdk_version": "3.2.0-rc.1",
+"sdk_version": "4.0.0-rc.1",
 "channel": "release"
 ```
 
-若同步 CLI 包版本，两处设置为 PEP 440 的 `3.2.0rc1`；兼容 major 和 schema 不变。
+若同步 CLI 包版本，两处设置为 PEP 440 的 `4.0.0rc1`；兼容 major 和 schema 不变。
 提交候选清单前完成回归、文档和包内容检查，再创建标签：
 
 ```bash
 git add tools/sdk-manifest.json tools/ecos_cli/pyproject.toml \
   tools/ecos_cli/src/ecos_cli/__init__.py
 # 同时提交经过评审的当前版本文档更新，不使用 git add . 混入本地资料。
-git commit -m "chore(release): prepare v3.2.0-rc.1"
-git tag -a v3.2.0-rc.1 -m "Release v3.2.0-rc.1"
-python3 tools/release.py --tag v3.2.0-rc.1 --ref v3.2.0-rc.1 \
-  --output-dir testdir/release-3.2.0-rc.1
+git commit -m "chore(release): prepare v4.0.0-rc.1"
+git tag -a v4.0.0-rc.1 -m "Release v4.0.0-rc.1"
+python3 tools/release.py --tag v4.0.0-rc.1 --ref v4.0.0-rc.1 \
+  --output-dir testdir/release-4.0.0-rc.1
 # 仅在评审和验证完成后发布：
-git push -u origin release/3.2.0-rc.1
-git push origin v3.2.0-rc.1
+git push -u origin release/4.0.0-rc.1
+git push origin v4.0.0-rc.1
 ```
 
 发布脚本从标签指向的已提交文件打包；工作区未提交修改不会进入归档。候选通道也必须
@@ -105,21 +105,21 @@ git push origin v3.2.0-rc.1
 
 ## 5. 正式发布与维护（本次不执行）
 
-RC / 硬件范围评审通过后，在候选发布线上把 SDK 身份改为 `3.2.0`，保持
-`channel: release`，同步 CLI 包两处为 `3.2.0`，更新当前安装示例及发布说明。
+RC / 硬件范围评审通过后，在候选发布线上把 SDK 身份改为 `4.0.0`，保持
+`channel: release`，同步 CLI 包两处为 `4.0.0`，更新当前安装示例及发布说明。
 不要把未完成的硬件测试改标为通过。
 
 ```bash
 git add tools/sdk-manifest.json tools/ecos_cli/pyproject.toml \
   tools/ecos_cli/src/ecos_cli/__init__.py
 # 同时提交经过评审的当前版本文档和发布说明。
-git commit -m "chore(release): prepare v3.2.0"
-git tag -a v3.2.0 -m "Release v3.2.0"
-python3 tools/release.py --tag v3.2.0 --ref v3.2.0 \
-  --output-dir testdir/release-3.2.0
-(cd testdir/release-3.2.0 && sha256sum -c SHA256SUMS)
+git commit -m "chore(release): prepare v4.0.0"
+git tag -a v4.0.0 -m "Release v4.0.0"
+python3 tools/release.py --tag v4.0.0 --ref v4.0.0 \
+  --output-dir testdir/release-4.0.0
+(cd testdir/release-4.0.0 && sha256sum -c SHA256SUMS)
 git push origin HEAD
-git push origin v3.2.0
+git push origin v4.0.0
 ```
 
 发布的必要条件：
@@ -133,8 +133,8 @@ git push origin v3.2.0
 正式发布后才建立维护分支，并补充其 CI 分支触发配置：
 
 ```bash
-git switch -c 3.2 v3.2.0
-git push -u origin 3.2
+git switch -c 4.0 v4.0.0
+git push -u origin 4.0
 ```
 
-`3.2-dev` 后续继续开发时重新使用 `development` 通道和下一开发版本，不移动任何已发布标签。
+`4.0-dev` 后续继续开发时重新使用 `development` 通道和下一开发版本，不移动任何已发布标签。

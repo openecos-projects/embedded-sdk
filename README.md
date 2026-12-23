@@ -6,7 +6,9 @@
 
 SDK 3.0 引入了Driver和BSP层，将SoC和板卡定义分离开，方便用户更加自由的进行配置。采用python构建kconfig 图形化配置与 CMake/Ninja 构建系统，致力于提供高效、安全的嵌入式开发体验。同时替换默认工具链为Xpack 多平台交叉编译工具链，使得SDK可以在多平台进行工作（目前主要支持Windows和Linux）
 
-SDK 和 CLI 正式版均为 `3.1.1`。本版新增实验性 CH32V103 支持。RTC 备份域修复已纳入，实机复测待完成。详见[发布说明](docs/release-notes-3.1.1.md)。
+当前分支 `4.0-dev` 使用 SDK `4.0.0-dev.0` 和 CLI `4.0.0.dev0`。
+
+SDK `3.1.1` 新增实验性 CH32V103 支持。RTC 备份域修复已纳入，实机复测待完成。详见[发布说明](docs/release-notes-3.1.1.md)。
 版本与发布规则见 [docs/versioning.md](docs/versioning.md)。
 
 ![ECOS Embedded SDK 开发与维护甘特图，覆盖 1.0 至 3.2。3.1 预计维护至 3.2 正式发布，目标窗口为 2027 年 6 月。](docs/images/sdk-roadmap.svg)
@@ -36,11 +38,11 @@ SDK 和 CLI 正式版均为 `3.1.1`。本版新增实验性 CH32V103 支持。RT
 详细的安装路径、参数、离线安装、多版本和故障排查见
 [docs/install.md](docs/install.md)。
 
-解压发布包后运行 Python 安装器。安装器会部署 SDK，并安装当前宿主对应的 CLI、锁定工具链、CMake/Ninja 和 wlink。
+在源码根目录运行 Python 安装器。开发模式直接使用当前源码目录，并安装当前宿主对应的 CLI、锁定工具链、CMake/Ninja 和 wlink。
 ```bash
 python3 tools/install.py
 ```
-安装器会读取 `tools/sdk-manifest.json` 中的 SDK `3.1.1` 标识，并将安装目录
+安装器会读取 `tools/sdk-manifest.json` 中的 SDK `4.0.0-dev.0` 标识，并将源码目录
 注册为 active SDK。它会识别 Bash、Zsh、Fish 或 PowerShell，安装对应的 `ecos` 自动
 补全，并在该 Shell 的用户启动文件中维护带 `ECOS SDK` 标记的配置块。该配置块会添加
 SDK CLI、CMake/Ninja 路径和补全，不会持久设置 `ECOS_SDK_HOME`。安装完成后按输出提示
@@ -63,7 +65,7 @@ python3 tools/install.py --dry-run
 `python3 tools/install.py --help`。
 
 安装器会在主机级入口目录生成 Python `ecos` 启动器；SDK 源码树不再包含旧版 Shell
-命令。帮助和自动补全只公开 3.x Python CLI 命令。
+命令。帮助和自动补全只公开 4.x Python CLI 命令。
 当前公开入口包括 `sdk`、`toolchain`、`project`、资源查询、`schema`、
 `validate`、`configure`、`menuconfig`、`build`、`clean`、`doctor`、
 `flash`、`monitor` 和 `completion`；完整命令表见
@@ -74,8 +76,8 @@ python3 tools/install.py --dry-run
 ecos sdk register /path/to/checkout --name dev --activate
 ecos sdk list
 ecos sdk current
-ecos sdk use 3.1.1
-ecos sdk pin 3.1.1 --project /path/to/project
+ecos sdk use 4.0.0-dev.0
+ecos sdk pin 4.0.0-dev.0 --project /path/to/project
 ecos sdk doctor
 ecos project list
 ecos project create hello --path ~/workspace
@@ -101,7 +103,7 @@ checkout、兼容变量 `ECOS_SDK_HOME`、注册表 active 项、源码入口 ch
 
 ### 2. 标准开发与测试流程 (必读)
 
-3.1 工程由 Python `ecos` CLI 创建和编排，核心构建使用 CMake/Ninja。不要在 SDK
+4.0 工程由 Python `ecos` CLI 创建和编排，核心构建使用 CMake/Ninja。不要在 SDK
 安装目录或 `examples/` 源码中修改应用源码；工程目录应位于 SDK 外部。
 
 #### 步骤 1：创建你的独立工程目录
@@ -161,7 +163,7 @@ python3 tools/install_skill.py --project /path/to/app
 ### 3. 第三方组件支持
 
 #### ECOS Core Runtime（错误与日志）
-Core Runtime 和 libc 子集是 SDK 3.x 工程的默认组件。Core Runtime 提供统一的 `ECOS_ERR_*` 错误语义和无堆内存日志服务，libc 提供裸机编译所需的内存操作。BSP Console 初始化成功后自动成为日志输出后端；默认输出 ASCII、CRLF 且不启用 ANSI 颜色。
+Core Runtime 和 libc 子集是 SDK 4.x 工程的默认组件。Core Runtime 提供统一的 `ECOS_ERR_*` 错误语义和无堆内存日志服务，libc 提供裸机编译所需的内存操作。BSP Console 初始化成功后同时绑定标准输出与日志后端，默认输出 ASCII、CRLF 且不启用 ANSI 颜色。详见[标准输出迁移说明](docs/api/core.md#stdout)。
 
 - **代码使用示例**：
   ```c
@@ -190,7 +192,7 @@ Core Runtime 和 libc 子集是 SDK 3.x 工程的默认组件。Core Runtime 提
 
 - `main`：默认分支
 - `1.0`、`2.0`、`3.0`、`3.1`：各次版本系列的维护分支
-- `3.2-dev`：SDK 3.2 功能开发分支
+- `4.0-dev`：SDK 4.0 功能开发分支
 - `starryskypi`：StarrySkyPi 产品线分支
 
 完整规则及 RC / 正式发布步骤见 [docs/versioning.md](docs/versioning.md)。

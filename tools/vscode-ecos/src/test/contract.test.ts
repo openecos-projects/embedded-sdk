@@ -4,7 +4,7 @@ import {CliClient} from "../client";
 import {cliArguments, isUntrustedQuery, parseEnvelope} from "../contract";
 
 const envelope = {
-  cli_version: "3.0.0.dev0",
+  cli_version: "4.0.0.dev0",
   schema_version: "1.0",
   command: "project.info",
   status: "ok",
@@ -52,7 +52,7 @@ test("client uses argument arrays and the selected working directory", async () 
   const command = "schema.list";
   const script = [
     "import json,os,sys;",
-    "print(json.dumps({'cli_version':'3.0.0.dev0','schema_version':'1.0',",
+    "print(json.dumps({'cli_version':'4.0.0.dev0','schema_version':'1.0',",
     "'command':'schema.list','status':'ok','data':{'cwd':os.getcwd(),",
     "'args':sys.argv[1:]},'diagnostics':[]}))",
   ].join("");

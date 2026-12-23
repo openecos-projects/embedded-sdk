@@ -1,6 +1,6 @@
 # ECOS SDK Agent Skill
 
-SDK 3.x 提供一个标准 `SKILL.md` 格式的官方 Skill：
+SDK 4.x 提供一个标准 `SKILL.md` 格式的官方 Skill：
 [`.agents/skills/ecos-sdk/SKILL.md`](../.agents/skills/ecos-sdk/SKILL.md)。
 源码与 SDK 同仓维护，并通过 `tools/sdk-manifest.json` 的发布文件清单随 SDK 分发；
 也可以独立安装到用户或应用工程的 Skill 目录。**普通 `tools/install.py` 不会自动安装
@@ -126,8 +126,8 @@ ecos --sdk /path/to/sdk sdk current --project /path/to/app --format json
 ```
 
 确认 `root/sdk_id/sdk_version/channel` 后，读取该 root 的 `tools/sdk-manifest.json`，后续用
-明确的 `--sdk` 和 `--project`。Skill 适用于 `ecos-embedded-sdk` major 3，SDK manifest schema 1、
-CLI major 3 / JSON schema 1.0；其他 major/schema 先停止并阅读对应 SDK 规范。代码分支和 CLI 包版本
+明确的 `--sdk` 和 `--project`。Skill 适用于 `ecos-embedded-sdk` major 4，SDK manifest schema 1、
+CLI major 4 / JSON schema 1.0；其他 major/schema 先停止并阅读对应 SDK 规范。代码分支和 CLI 包版本
 不代替 SDK 清单版本；开发分支还应记录 commit。
 
 用户选择/pin 无效时报告错误，不静默切 SDK、不修改 pin/active 注册项来绕过问题。新版本
