@@ -8,7 +8,8 @@
 
 ## 构建和启动
 
-在已安装 SDK CLI 依赖和工具链的 `embedded-sdk` 根目录执行：
+以下 `tests/` 工程随 Git 源码提供，不打入 SDK 发布包。在已安装 SDK CLI 依赖和
+工具链的 `embedded-sdk` 源码根目录执行：
 
 ```sh
 python3 tools/ecos.py --sdk . target describe cl1-2606
@@ -125,6 +126,38 @@ if (rc == ECOS_OK) rc = cl1_clock_measure(&rates);
   `ECOS_ERR_TIMEOUT`，检查回退。仿真时限至少 15 ms。
 - `defines: [CL1_PLL_SD_TEST]`：需要 SD 存储卡模型，检查识别阶段临时修改 OD、
   互斥、转回参考时钟，以及申请无法产生的 100 kHz 后释放和恢复。无卡数据写入。
+
+## 学习片分档测频
+
+`tests/pll_sweep` 是单独的 ISRAM 测试，运行后会自动升到表中最高档，再退回参考时钟。
+先确认参考输入为 20 或 24 MHz，使用匹配的镜像。频率计以该输入为基准，无法自行
+识别晶振标称值。保持 UART0 静默，从复位配置启动，不初始化外部 SDRAM。
+
+| 参考输入 | CPU、AXI、AHB 各档（MHz） | APB 各档（MHz） |
+| --- | --- | --- |
+| 20 MHz | 20 → 40 → 80 → 160 → 20 | 20 → 20 → 40 → 80 → 20 |
+| 24 MHz | 24 → 48 → 96 → 192 → 24 | 24 → 24 → 48 → 96 → 24 |
+
+按上文构建步骤将 `driver_smoke` 换为 `pll_sweep`。默认 24 MHz；20 MHz 时在
+`validate` 前向副本的 `.ecos/project.config` 追加 `CONFIG_CL1_2606_OSC_HZ=20000000`。
+使用 `boot_sel=1`，预载 `build/cl1_pll_sweep.bin` 到 `0x01000000`，从该地址启动。
+每档用 CRU 检查四域频率，再写回并核对 1 KiB DSRAM。测试不依赖串口或 SD 卡。
+
+运行结束或怀疑卡住时，先暂停 CPU，保留现场。在已连接目标的 GDB 中执行：
+
+```gdb
+source components/soc/cl1-2606/tests/pll_sweep/report.gdb
+cl1-pll-report
+```
+
+- `0x01803ff0`：`0x13579bdf` 运行中，`0x5a5ac0de` 全部通过，`0xdeadc0de` 失败。
+  失败时 `0x01803fec/e8/e4` 依次为源码行号、期望值和实际值。
+- `0x01803fe0`：高字节为行号 0–4，低字节为阶段（1 切换、2 测频、3 访存）。
+  例如 `0x301` 表示已进入最高档切换。`0x01803fdc` 为额外回退的返回值，
+  `0xffffffff` 表示未尝试；`0x01803fd8` 为编译配置的参考频率（Hz）。
+- `0x01803f00` 起每行 32 字节，依次是主域目标 Hz、CPU/AXI/AHB/APB 实测 Hz、
+  `CLK_STATUS`、`CLK_DIV0` 和访存通过标志。仅本测试使用该固定邮箱。
+  通过表示完成一次数字功能测试，不等同于长期稳定性或模拟 PLL 锁定验证。
 
 ## RTL 测试条件
 
