@@ -13,6 +13,7 @@
     "drivers": "drivers",
     "devices": "devices",
     "docs": "docs",
+    "environments": "environments",
     "examples": "examples",
     "hal": "hal",
     "cli": "tools/ecos_cli/src"
@@ -38,6 +39,7 @@
       "drivers",
       "hal",
       "boards",
+      "environments",
       "examples",
       "docs",
       "devices",
@@ -50,6 +52,7 @@
       "tools/sdk-manifest.json"
     ],
     "exclude": [
+      "environments/abstract-machine",
       "boards/UserBSP",
       "components/core/tests",
       "components/soc/cl1-2606/tests",

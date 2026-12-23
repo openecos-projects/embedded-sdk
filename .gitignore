@@ -53,6 +53,10 @@ docs/sdk-3.0-development-boundary.md
 !devices
 !devices/**
 
+!environments/
+!environments/README.md
+!environments/abstract-machine
+
 !examples/
 !examples/**
 

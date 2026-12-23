@@ -28,6 +28,30 @@ class SdkContext:
             raise KeyError(f"SDK layout does not define resource: {name}") from exc
         return self.root / Path(*relative.split("/"))
 
+    def environment_roots(self) -> tuple[Path, ...]:
+        """Uninitialized submodules and links outside the SDK supply no resources."""
+        if "environments" not in self.manifest["layout"]:
+            return ()
+        directory = self.resource("environments")
+        if not directory.is_dir() or directory.is_symlink():
+            return ()
+        return tuple(
+            path for path in sorted(directory.iterdir())
+            if path.is_dir() and not path.is_symlink()
+        )
+
+    def example_manifests(self) -> tuple[tuple[Path, Path], ...]:
+        """Use the same search roots for the catalog and project creation."""
+        roots = [self.resource("examples").resolve()]
+        for environment in self.environment_roots():
+            examples = environment / "examples"
+            if examples.is_dir() and not examples.is_symlink():
+                roots.append(examples)
+        return tuple(
+            (root, path) for root in roots for path in sorted(root.rglob("ecos-example.yml"))
+            if not path.is_symlink()
+        )
+
     def board_roots(self) -> tuple[Path, ...]:
         sdk_boards = self.resource("boards")
         if sdk_boards.resolve() == self.user_bsp_root.resolve():

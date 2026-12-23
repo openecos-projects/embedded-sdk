@@ -181,6 +181,83 @@ class ProjectCreateTest(unittest.TestCase):
             )
             self.assertEqual(by_name["pwm-basic"]["requires"], ["pwm-output"])
 
+    def test_optional_environment_contributes_examples_and_components(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sdk = create_sdk(root / "sdk")
+            manifest_path = sdk / "tools/sdk-manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["layout"]["environments"] = "environments"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            env = sdk / "environments/optional"
+            env.mkdir(parents=True)
+            result, payload = self.run_list_json(sdk)
+            self.assertEqual(result, ExitCode.OK, payload)
+            self.assertNotIn("am-hello", [ex["name"] for ex in payload["data"]["examples"]])
+
+            (env / "ecos-component.yml").write_text(
+                "schema: 1\nid: am-runtime\nname: Test runtime\nsources: [runtime.c]\n",
+                encoding="utf-8",
+            )
+            (env / "runtime.c").touch()
+            example = env / "examples/hello"
+            example.mkdir(parents=True)
+            (example / "main.c").touch()
+            (example / "ecos-example.yml").write_text(
+                "schema: 1\nname: am-hello\nsources: [main.c]\ncomponents: [am-runtime]\n",
+                encoding="utf-8",
+            )
+            result, payload = self.run_list_json(sdk)
+            self.assertEqual(result, ExitCode.OK, payload)
+            entry = next(ex for ex in payload["data"]["examples"] if ex["name"] == "am-hello")
+            self.assertEqual(entry["path"], "environments/optional/examples/hello")
+            result, payload = self.run_json(sdk, "am-hello", "--path", str(root))
+            self.assertEqual(result, ExitCode.OK, payload)
+            self.assertTrue((root / "am-hello/main.c").is_file())
+
+            component = env / "ecos-component.yml"
+            duplicate = sdk / "components/ecos-component.yml"
+            duplicate.write_bytes(component.read_bytes())
+            result, payload = self.run_list_json(sdk)
+            self.assertNotEqual(result, ExitCode.OK)
+            self.assertIn("am-runtime", payload["diagnostics"][0]["message"])
+            duplicate.unlink()
+
+            template = example / "ecos-example.yml"
+            template.write_text("schema: 1\nname: hello\nsources: [main.c]\n", encoding="utf-8")
+            for result, payload in (self.run_list_json(sdk), self.run_json(sdk, "hello", "--dry-run")):
+                self.assertNotEqual(result, ExitCode.OK)
+                self.assertIn("ambiguous", payload["diagnostics"][0]["message"])
+            template.write_text("schema: 1\nname: broken\nsources: [../outside.c]\n", encoding="utf-8")
+            (example.parent / "outside.c").touch()
+            result, payload = self.run_list_json(sdk)
+            self.assertNotEqual(result, ExitCode.OK)
+            self.assertIn("outside.c", payload["diagnostics"][0]["message"])
+
+    @unittest.skipIf(sys.platform == "win32", "symlink creation may require elevated privileges")
+    def test_environment_does_not_copy_external_or_broken_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sdk = create_sdk(root / "sdk")
+            manifest_path = sdk / "tools/sdk-manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["layout"]["environments"] = "environments"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            examples = sdk / "environments/optional/examples"
+            examples.mkdir(parents=True)
+            examples.joinpath("broken").symlink_to(root / "missing", target_is_directory=True)
+            example = examples / "test"
+            example.mkdir()
+            (example / "ecos-example.yml").write_text(
+                "schema: 1\nname: external\nsources: [main.c]\n", encoding="utf-8"
+            )
+            (example / "main.c").touch()
+            (example / "link").symlink_to(manifest_path)
+            result, payload = self.run_json(sdk, "external", "--path", str(root))
+            self.assertNotEqual(result, ExitCode.OK)
+            self.assertIn("symlink", payload["diagnostics"][0]["message"])
+            self.assertFalse((root / "external").exists())
+
     def test_list_rejects_invalid_current_board_schema(self):
         with tempfile.TemporaryDirectory() as directory:
             sdk = create_sdk(Path(directory) / "sdk")

@@ -183,10 +183,10 @@ def resolve_example(context: SdkContext, example_name: str) -> Path:
     examples_root = context.resource("examples").resolve()
     candidates: set[Path] = set()
 
-    def add_candidate(path: Path) -> None:
+    def add_candidate(path: Path, root: Path) -> None:
         resolved = path.resolve()
         try:
-            resolved.relative_to(examples_root)
+            resolved.relative_to(root)
         except ValueError as exc:
             raise InvalidProjectArgument(
                 f"Example resolves outside the SDK examples directory: {path}"
@@ -195,9 +195,9 @@ def resolve_example(context: SdkContext, example_name: str) -> Path:
 
     direct = (examples_root / example_name).resolve()
     if direct.is_dir():
-        add_candidate(direct)
+        add_candidate(direct, examples_root)
 
-    for manifest_path in examples_root.rglob("ecos-example.yml"):
+    for root, manifest_path in context.example_manifests():
         try:
             manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError) as exc:
@@ -205,7 +205,7 @@ def resolve_example(context: SdkContext, example_name: str) -> Path:
                 f"cannot parse Example manifest {manifest_path}: {exc}"
             ) from exc
         if isinstance(manifest, dict) and manifest.get("name") == example_name:
-            add_candidate(manifest_path.parent)
+            add_candidate(manifest_path.parent, root)
 
     if not candidates:
         raise ExampleNotFound(
@@ -216,7 +216,13 @@ def resolve_example(context: SdkContext, example_name: str) -> Path:
         raise ExampleAmbiguous(
             f"SDK Example name is ambiguous: {example_name} ({locations})"
         )
-    return candidates.pop()
+    selected = candidates.pop()
+    if not selected.is_relative_to(examples_root):
+        # copytree follows links. Environment templates must be self-contained.
+        for item in selected.rglob("*"):
+            if item.is_symlink():
+                raise InvalidProjectArgument(f"Environment Example contains a symlink: {item}")
+    return selected
 
 
 def project_metadata(

@@ -27,7 +27,7 @@ SUPPORTED_BUILD_OUTPUTS = {
     "compile_commands",
 }
 REQUIRED_BUILD_OUTPUTS = {"elf", "bin", "hex", "map", "size", "compile_commands"}
-COMPONENT_RESOURCE_NAMES = ("components", "hal", "drivers", "devices", "boards")
+COMPONENT_RESOURCE_NAMES = ("components", "hal", "drivers", "devices", "boards", "environments")
 CMAKE_TARGET_PATTERN = re.compile(r"^ecos(?:::[a-z][a-z0-9_]*){2,}$")
 GPIO_CONTROLLER_MAX = 3
 GPIO_PIN_MAX = 255
@@ -1275,13 +1275,16 @@ def _component_candidates(context: SdkContext) -> dict[str, list[tuple[Path, dic
     for resource_name in COMPONENT_RESOURCE_NAMES:
         if resource_name not in context.manifest["layout"]:
             continue
-        resource_roots = (
-            context.board_roots()
-            if resource_name == "boards"
-            else (context.resource(resource_name),)
-        )
+        if resource_name == "boards":
+            resource_roots = context.board_roots()
+        elif resource_name == "environments":
+            resource_roots = context.environment_roots()
+        else:
+            resource_roots = (context.resource(resource_name),)
         for resource_root in resource_roots:
             for path in sorted(resource_root.rglob("ecos-component.yml")):
+                if resource_name == "environments" and path.is_symlink():
+                    continue
                 value = _read_manifest(path, "Component")
                 component_id = value.get("id")
                 if isinstance(component_id, str) and component_id:
@@ -1443,7 +1446,7 @@ def list_examples(context: SdkContext) -> dict[str, Any]:
 
     examples_root = context.resource("examples").resolve()
     discovered: dict[str, Path] = {}
-    for manifest_path in sorted(examples_root.rglob("ecos-example.yml")):
+    for _, manifest_path in context.example_manifests():
         value = _read_manifest(manifest_path, "Example")
         name = _string(value.get("name"), "Example.name", manifest_path)
         assert name is not None
@@ -1558,7 +1561,9 @@ def list_examples(context: SdkContext) -> dict[str, Any]:
         examples.append(
             {
                 "name": name,
-                "path": example_root.relative_to(examples_root).as_posix(),
+                "path": example_root.relative_to(
+                    examples_root if example_root.is_relative_to(examples_root) else context.root
+                ).as_posix(),
                 "components": list(example["components"]),
                 "requires": sorted(effective_requirements),
                 "supported_boards": supported_boards,
