@@ -1,4 +1,5 @@
 #include "ecos/libc/stdio.h"
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -85,6 +86,32 @@ int main(void)
     CHECK(snprintf(text, sizeof(text), "%p", p) == (int)out.used);
     CHECK(strcmp(text, address) == 0);
     CHECK(printf("%32p", p) < 0);
+
+    char numbers[80];
+    const char limits[] = "-2147483648:4294967295:-0007:   -7";
+    CHECK(snprintf(numbers, sizeof(numbers), "%d:%u:%05i:%5d", INT_MIN, UINT_MAX, -7, -7)
+          == (int)sizeof(limits) - 1);
+    CHECK(strcmp(numbers, limits) == 0);
+    const char wide[] = "-9223372036854775808:18446744073709551615:123456789ABCDEF0:42";
+    const char *format = "%lld:%llu:%llX:%u";
+    unsigned long long hex = 0x123456789abcdef0ULL;
+    CHECK(snprintf(NULL, 0, format, LLONG_MIN, ULLONG_MAX, hex, 42u) == (int)sizeof(wide) - 1);
+    CHECK(snprintf(numbers, sizeof(numbers), format, LLONG_MIN, ULLONG_MAX, hex, 42u)
+          == (int)sizeof(wide) - 1);
+    CHECK(strcmp(numbers, wide) == 0);
+    out.used = 0;
+    out.budget = 80;
+    CHECK(printf(format, LLONG_MIN, ULLONG_MAX, hex, 42u) == (int)sizeof(wide) - 1);
+    CHECK(out.used == sizeof(wide) - 1 && memcmp(out.bytes, wide, out.used) == 0);
+#if ULONG_MAX > UINT32_MAX
+    const char longs[] = "-9223372036854775808:18446744073709551615";
+#else
+    const char longs[] = "-2147483648:4294967295";
+#endif
+    CHECK(snprintf(numbers, sizeof(numbers), "%ld:%lu", LONG_MIN, ULONG_MAX) == (int)sizeof(longs) - 1);
+    CHECK(strcmp(numbers, longs) == 0);
+    CHECK(snprintf(buffer, 1, "%llu", ULLONG_MAX) == 20 && buffer[0] == '\0');
+    CHECK(snprintf(buffer, sizeof(buffer), "ok%ll") < 0 && strcmp(buffer, "ok") == 0);
     CHECK(ecos_stdio_set_writer(NULL, NULL) == 0);
     return 0;
 }

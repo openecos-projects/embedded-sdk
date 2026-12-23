@@ -81,7 +81,8 @@ SDK 4.0 移除了旧系统串口兼容接口。使用 `ecos/bsp/console.h` 中�
 - `stdio.h` 中的 `printf`、`vprintf`、`puts` 和 `putchar` 使用标准输出后端。
   `puts` 追加换行，BSP 负责将 LF 转为 CRLF。字符计数按转换前的字节计算。
   未绑定时写入或写入失败会返回负值，失败前可能已发出部分数据。
-- `snprintf` 和 `vsnprintf` 只写内存，无需初始化控制台。
+- `snprintf` 和 `vsnprintf` 只写内存，无需初始化控制台。成功时返回未截断的字节数，不包含结尾的 `\0`。容量为零时允许传入空指针，用于计算所需长度。
+- 整数格式 `%d`、`%i`、`%u`、`%x`、`%X` 支持 `l` 和 `ll` 长度修饰符。数字最小宽度上限为 31，超出时返回负值。`%p` 的宽度只作用于 `0x` 后的十六进制数字。
 - 文本输入使用 `bsp_console_read` 或 `bsp_console_try_read`，CR 会转换为 LF。
   原始数据收发使用 `ecos/driver/uart.h`，需由应用显式选择并初始化端口。
 

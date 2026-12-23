@@ -18,446 +18,170 @@ int puts(const char *str)
     return (int)size + 1;
 }
 
-// 辅助函数：将整数转换为字符串（十进制）
-static int itoa_decimal(int value, char *buffer, int min_width, char pad_char) {
-    char temp[12]; // 足够存储 32 位整数
-    int i = 0;
-    int is_negative = 0;
-    
-    if (value < 0) {
-        is_negative = 1;
-        value = -value;
-    }
-    
-    if (value == 0) {
-        temp[i++] = '0';
-    } else {
-        while (value > 0) {
-            temp[i++] = '0' + (value % 10);
-            value /= 10;
-        }
-    }
-    
-    int len = 0;
-    if (is_negative && pad_char == '0') {
-        buffer[len++] = '-';
-    }
+struct output {
+    char *next;
+    size_t remaining;
+};
 
-    while (i + is_negative < min_width) {
-        buffer[len++] = pad_char;
-        min_width--;
+/* A NULL output selects stdout. A zero-capacity output only counts bytes. */
+static int emit(struct output *out, const char *data, size_t size, int count)
+{
+    if (size > (size_t)(INT_MAX - count))
+        return -1;
+    if (!out) {
+        if (ecos_stdio_write(data, size) < 0)
+            return -1;
+    } else if (out->remaining) {
+        size_t n = size < out->remaining ? size : out->remaining;
+        memcpy(out->next, data, n);
+        out->next += n;
+        out->remaining -= n;
     }
-
-    if (is_negative && pad_char != '0') {
-        buffer[len++] = '-';
-    }
-    
-    // 反转数字
-    while (i > 0) {
-        buffer[len++] = temp[--i];
-    }
-    buffer[len] = '\0';
-    
-    return len;
+    return count + (int)size;
 }
 
-// 辅助函数：将整数转换为十六进制字符串
-static int itoa_hex(uintptr_t value, char *buffer, int uppercase, int min_width, char pad_char) {
-    char temp[sizeof(uintptr_t) * 2];
-    int i = 0;
-    const char *digits = uppercase ? "0123456789ABCDEF" : "0123456789abcdef";
-    
-    if (value == 0) {
-        temp[i++] = '0';
-    } else {
-        while (value > 0) {
-            temp[i++] = digits[value % 16];
-            value /= 16;
-        }
+/* The freestanding RV32 runtime has no 64-bit division helpers. Divide
+ * the upper word first, then carry the remainder through two halfwords.
+ * Each partial dividend is at most 9 * 65536 + 65535. */
+static unsigned divide_by_ten(unsigned long long *value)
+{
+    uint32_t low = (uint32_t)*value;
+    uint32_t high = (uint32_t)(*value >> 32);
+    if (!high) {
+        *value = low / 10;
+        return low % 10;
     }
-    
-    int len = 0;
-    while (i < min_width) {
-        buffer[len++] = pad_char;
-        min_width--;
-    }
-
-    // 反转数字
-    while (i > 0) {
-        buffer[len++] = temp[--i];
-    }
-    buffer[len] = '\0';
-    
-    return len;
+    uint32_t middle = ((high % 10) << 16) | (low >> 16);
+    uint32_t last = ((middle % 10) << 16) | (low & 0xffffu);
+    *value = ((unsigned long long)(high / 10) << 32) | ((middle / 10) << 16) | (last / 10);
+    return last % 10;
 }
 
-// vprintf 实现
-int vprintf(const char *fmt, va_list args) {
+static int format_output(struct output *out, const char *fmt, va_list args)
+{
     int count = 0;
-    char buffer[32];
-
     while (*fmt) {
+        if (*fmt != '%' || !fmt[1]) {
+            const char *start = fmt++;
+            while (*fmt && *fmt != '%')
+                ++fmt;
+            count = emit(out, start, (size_t)(fmt - start), count);
+            if (count < 0)
+                return -1;
+            continue;
+        }
+
+        ++fmt;
+        char buffer[32];
+        char pad = *fmt == '0' ? '0' : ' ';
+        unsigned width = 0;
+        while (*fmt >= '0' && *fmt <= '9') {
+            width = width * 10 + (unsigned)(*fmt++ - '0');
+            if (width >= sizeof(buffer))
+                return -1;
+        }
+        int longs = 0;
+        while (longs < 2 && *fmt == 'l') {
+            ++longs;
+            ++fmt;
+        }
+        if (!*fmt)
+            return -1;
+        char spec = *fmt++;
         const char *data = buffer;
         size_t length;
-        if (*fmt == '%' && *(fmt + 1)) {
-            fmt++; // 跳过 '%'
-            
-            char pad_char = ' ';
-            int min_width = 0;
-            
-            // 解析前导零
-            if (*fmt == '0') {
-                pad_char = '0';
-                fmt++;
-            }
-            
-            // 解析宽度
-            while (*fmt >= '0' && *fmt <= '9') {
-                min_width = min_width * 10 + (*fmt - '0');
-                if (min_width >= (int)sizeof(buffer))
+        if (!longs && spec == 's') {
+            data = va_arg(args, const char *);
+            if (!data)
+                data = "(null)";
+            length = strlen(data);
+        } else if (!longs && (spec == 'c' || spec == '%')) {
+            buffer[0] = spec == '%' ? '%' : (char)va_arg(args, int);
+            length = 1;
+        } else if (spec == 'd' || spec == 'i' || spec == 'u' || spec == 'x' ||
+                   spec == 'X' || (!longs && spec == 'p')) {
+            unsigned long long value;
+            int negative = 0;
+            if (spec == 'p') {
+                value = (uintptr_t)va_arg(args, void *);
+                /* ECOS applies the width to digits after the pointer prefix. */
+                count = emit(out, "0x", 2, count);
+                if (count < 0)
                     return -1;
-                fmt++;
+            } else if (spec == 'd' || spec == 'i') {
+                long long number = longs == 2 ? va_arg(args, long long) :
+                                   longs == 1 ? va_arg(args, long) : va_arg(args, int);
+                negative = number < 0;
+                /* Negate in unsigned arithmetic so LLONG_MIN is representable. */
+                value = negative ? 0ULL - (unsigned long long)number : (unsigned long long)number;
+            } else {
+                value = longs == 2 ? va_arg(args, unsigned long long) :
+                        longs == 1 ? va_arg(args, unsigned long) : va_arg(args, unsigned int);
             }
-            if (*fmt == '\0')
-                return -1;
 
-            switch (*fmt) {
-                case 'c': {
-                    buffer[0] = (char)va_arg(args, int);
-                    length = 1;
-                    break;
-                }
-                
-                case 's': {
-                    // 字符串
-                    const char *str = va_arg(args, const char*);
-                    if (str == NULL) {
-                        str = "(null)";
-                    }
-                    data = str;
-                    length = strlen(str);
-                    break;
-                }
-                
-                case 'd':
-                case 'i': {
-                    // 十进制整数
-                    int value = va_arg(args, int);
-                    length = itoa_decimal(value, buffer, min_width, pad_char);
-                    break;
-                }
-                case 'u': {
-                    unsigned int value = va_arg(args, unsigned int);
-                    length = itoa_decimal((int)value, buffer, min_width, pad_char);
-                    break;
-                }
-                case 'x':
-                case 'X': {
-                    unsigned int value = va_arg(args, unsigned int);
-                    length = itoa_hex(value, buffer, *fmt == 'X', min_width, pad_char);
-                    break;
-                }
-                
-                case 'p': {
-                    // 指针（作为十六进制处理）
-                    void *ptr = va_arg(args, void*);
-                    if (count > INT_MAX - 2 || ecos_stdio_write("0x", 2) < 0)
-                        return -1;
-                    count += 2;
-                    length = itoa_hex((uintptr_t)ptr, buffer, 0, min_width, pad_char);
-                    break;
-                }
-                
-                case '%': {
-                    // 字面量 '%'
-                    buffer[0] = '%';
-                    length = 1;
-                    break;
-                }
-
-                case 'l': {
-                    // 长整数处理 (简化)
-                    fmt++;
-                    if (*fmt == 'l') {
-                        fmt++;
-                    }
-                    if (*fmt == 'x' || *fmt == 'X') {
-                        unsigned long value = va_arg(args, unsigned long);
-                        length = itoa_hex(value, buffer, *fmt == 'X', min_width, pad_char);
-                    } else if (*fmt == 'd' || *fmt == 'i' || *fmt == 'u') {
-                        long value = va_arg(args, long);
-                        length = itoa_decimal(value, buffer, min_width, pad_char);
-                    } else {
-                        if (*fmt == '\0')
-                            return -1;
-                        buffer[0] = '%';
-                        buffer[1] = *fmt;
-                        length = 2;
-                    }
-                    break;
-                }
-                default:
-                    buffer[0] = '%';
-                    buffer[1] = *fmt;
-                    length = 2;
-                    break;
+            char *end = buffer + sizeof(buffer);
+            char *p = end;
+            if (spec == 'x' || spec == 'X' || spec == 'p') {
+                const char *digits = spec == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
+                do {
+                    *--p = digits[value & 15];
+                    value >>= 4;
+                } while (value);
+            } else {
+                do {
+                    *--p = (char)('0' + divide_by_ten(&value));
+                } while (value);
             }
-            fmt++;
+            if (negative && pad == ' ')
+                *--p = '-';
+            if (negative && pad == '0' && width)
+                --width;
+            while ((size_t)(end - p) < width)
+                *--p = pad;
+            if (negative && pad == '0')
+                *--p = '-';
+            data = p;
+            length = (size_t)(end - p);
         } else {
-            data = fmt++;
-            while (*fmt && *fmt != '%')
-                fmt++;
-            length = (size_t)(fmt - data);
+            buffer[0] = '%';
+            buffer[1] = spec;
+            length = 2;
         }
-        if (length > (size_t)(INT_MAX - count) || ecos_stdio_write(data, length) < 0)
+        count = emit(out, data, length, count);
+        if (count < 0)
             return -1;
-        count += (int)length;
     }
-    
     return count;
 }
 
-
-
-// vsnprintf 实现
-int vsnprintf(char *str, size_t size, const char *fmt, va_list args) {
-    if (size == 0) {
-        return 0;
-    }
-
-    int count = 0;          // 应该写入的总字符数（不含结尾 '\0'）
-    char *dest = str;
-    char buffer[32];        // 用于临时存储整数/十六进制转换的缓冲区
-    size_t remaining = size - 1;  // 留一个位置给 '\0'
-
-    while (*fmt) {
-        if (*fmt == '%' && *(fmt + 1)) {
-            fmt++; // 跳过 '%'
-
-            char pad_char = ' ';
-            int min_width = 0;
-
-            // 解析前导零
-            if (*fmt == '0') {
-                pad_char = '0';
-                fmt++;
-            }
-
-            // 解析宽度
-            while (*fmt >= '0' && *fmt <= '9') {
-                min_width = min_width * 10 + (*fmt - '0');
-                if (min_width >= (int)sizeof(buffer)) {
-                    *dest = '\0';
-                    return -1;
-                }
-                fmt++;
-            }
-            if (*fmt == '\0') {
-                *dest = '\0';
-                return -1;
-            }
-
-            switch (*fmt) {
-                case 'c': {
-                    char c = (char)va_arg(args, int);
-                    if (remaining > 0) {
-                        *dest++ = c;
-                        remaining--;
-                    }
-                    count++;
-                    break;
-                }
-
-                case 's': {
-                    const char *src = va_arg(args, const char*);
-                    if (src == NULL) {
-                        src = "(null)";
-                    }
-                    while (*src) {
-                        if (remaining > 0) {
-                            *dest++ = *src;
-                            remaining--;
-                        }
-                        count++;
-                        src++;
-                    }
-                    break;
-                }
-
-                case 'd':
-                case 'i': {
-                    int value = va_arg(args, int);
-                    int len = itoa_decimal(value, buffer, min_width, pad_char);
-                    for (int i = 0; i < len; i++) {
-                        if (remaining > 0) {
-                            *dest++ = buffer[i];
-                            remaining--;
-                        }
-                        count++;
-                    }
-                    break;
-                }
-
-                case 'u': {
-                    unsigned int value = va_arg(args, unsigned int);
-                    int len = itoa_decimal((int)value, buffer, min_width, pad_char);
-                    for (int i = 0; i < len; i++) {
-                        if (remaining > 0) {
-                            *dest++ = buffer[i];
-                            remaining--;
-                        }
-                        count++;
-                    }
-                    break;
-                }
-
-                case 'x': {
-                    unsigned int value = va_arg(args, unsigned int);
-                    int len = itoa_hex(value, buffer, 0, min_width, pad_char);
-                    for (int i = 0; i < len; i++) {
-                        if (remaining > 0) {
-                            *dest++ = buffer[i];
-                            remaining--;
-                        }
-                        count++;
-                    }
-                    break;
-                }
-
-                case 'X': {
-                    unsigned int value = va_arg(args, unsigned int);
-                    int len = itoa_hex(value, buffer, 1, min_width, pad_char);
-                    for (int i = 0; i < len; i++) {
-                        if (remaining > 0) {
-                            *dest++ = buffer[i];
-                            remaining--;
-                        }
-                        count++;
-                    }
-                    break;
-                }
-
-                case 'p': {
-                    void *ptr = va_arg(args, void*);
-                    // 处理 "0x" 前缀
-                    if (remaining > 0) {
-                        *dest++ = '0';
-                        remaining--;
-                    }
-                    count++;
-                    if (remaining > 0) {
-                        *dest++ = 'x';
-                        remaining--;
-                    }
-                    count++;
-                    int len = itoa_hex((uintptr_t)ptr, buffer, 0, min_width, pad_char);
-                    for (int i = 0; i < len; i++) {
-                        if (remaining > 0) {
-                            *dest++ = buffer[i];
-                            remaining--;
-                        }
-                        count++;
-                    }
-                    break;
-                }
-
-                case '%': {
-                    if (remaining > 0) {
-                        *dest++ = '%';
-                        remaining--;
-                    }
-                    count++;
-                    break;
-                }
-
-                case 'l': {
-                    fmt++;
-                    if (*fmt == 'l') {
-                        fmt++;
-                    }
-                    if (*fmt == 'x' || *fmt == 'X') {
-                        unsigned long value = va_arg(args, unsigned long);
-                        int len = itoa_hex(value, buffer, (*fmt == 'X'), min_width, pad_char);
-                        for (int i = 0; i < len; i++) {
-                            if (remaining > 0) {
-                                *dest++ = buffer[i];
-                                remaining--;
-                            }
-                            count++;
-                        }
-                    } else if (*fmt == 'd' || *fmt == 'i' || *fmt == 'u') {
-                        long value = va_arg(args, long);
-                        int len = itoa_decimal(value, buffer, min_width, pad_char);
-                        for (int i = 0; i < len; i++) {
-                            if (remaining > 0) {
-                                *dest++ = buffer[i];
-                                remaining--;
-                            }
-                            count++;
-                        }
-                    } else {
-                        if (*fmt == '\0') {
-                            *dest = '\0';
-                            return -1;
-                        }
-                        if (remaining > 0) {
-                            *dest++ = '%';
-                            remaining--;
-                        }
-                        count++;
-                        if (remaining > 0) {
-                            *dest++ = *fmt;
-                            remaining--;
-                        }
-                        count++;
-                    }
-                    break;
-                }
-
-                default: {
-                    if (remaining > 0) {
-                        *dest++ = '%';
-                        remaining--;
-                    }
-                    count++;
-                    if (remaining > 0) {
-                        *dest++ = *fmt;
-                        remaining--;
-                    }
-                    count++;
-                    break;
-                }
-            }
-        } else {
-            if (remaining > 0) {
-                *dest++ = *fmt;
-                remaining--;
-            }
-            count++;
-        }
-        fmt++;
-    }
-
-    *dest = '\0';   // 添加字符串终止符
-    return count;
+int vprintf(const char *fmt, va_list args)
+{
+    return format_output(NULL, fmt, args);
 }
 
-int snprintf(char *buffer, size_t size, const char *format, ...){
-    va_list args;
-    int result;
-    
-    va_start(args, format);
-    result = vsnprintf(buffer, size, format, args);
-    va_end(args);
-    
+int vsnprintf(char *str, size_t size, const char *fmt, va_list args)
+{
+    struct output out = { str, size ? size - 1 : 0 };
+    int result = format_output(&out, fmt, args);
+    if (size)
+        *out.next = '\0';
     return result;
 }
 
-// printf 实现
-int printf(const char *fmt, ...) {
+int snprintf(char *buffer, size_t size, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    int result = vsnprintf(buffer, size, format, args);
+    va_end(args);
+    return result;
+}
+
+int printf(const char *fmt, ...)
+{
     va_list args;
     va_start(args, fmt);
-    int ret = vprintf(fmt, args);
+    int result = vprintf(fmt, args);
     va_end(args);
-    return ret;
+    return result;
 }
