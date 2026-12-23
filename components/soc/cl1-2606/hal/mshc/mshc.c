@@ -36,7 +36,7 @@ static ecos_err_t fail(ecos_err_t err)
     RESET = 6u;
     uint32_t start = REG_CLINT_MTIME_LOW;
     while ((RESET & 6u) && !cl1_elapsed_ms(start, 100)) {}
-    CLOCK = 0;
+    cl1_sd_deinit();
     return err;
 }
 
@@ -91,7 +91,7 @@ static ecos_err_t set_clock(uint32_t hz)
     uint32_t actual;
     int rc = cl1_aux_clock(true, hz, &actual);
     if (rc != ECOS_OK) {
-        sd.ready = false;
+        cl1_sd_deinit();
         return rc;
     }
     sd.clock_hz = actual;
@@ -138,25 +138,7 @@ void cl1_sd_deinit(void)
     SD8(0x29) = 0;
     sd.ready = false;
     sd.clock_hz = 0;
-    REG_CRU_CLK_CTRL1 = REG_CRU_CLK_STATUS1 | (1u << 16);
-}
-
-/* The 8-bit even divider needs a PLL output <= 101.6 MHz for identification.
- * Only change OD on an unused PLL, never change CPU/bus clocks or N. */
-static ecos_err_t identification_clock(void)
-{
-    if (cl1_2606_pll_hz() > 254u * 400000u) {
-        if ((REG_CRU_CLK_STATUS & 0x111111u) != 0x111111u ||
-            (REG_CRU_CLK_STATUS1 & 0x11111u) != 0x11111u)
-            return ECOS_ERR_BUSY;
-        uint32_t vco = CL1_2606_OSC_HZ * ((REG_CRU_PLL_CTRL2 >> 8) & 63u);
-        if (vco < 500000000u || vco > 812800000u) return ECOS_ERR_UNSUPPORTED;
-        uint32_t ctrl = REG_CRU_PLL_CTRL3;
-        REG_CRU_PLL_CTRL3 = ctrl & ~1u;
-        REG_CRU_PLL_CTRL0 |= 3u << 12;
-        REG_CRU_PLL_CTRL3 = ctrl;
-    }
-    return set_clock(400000u);
+    cl1_aux_release(true);
 }
 
 static ecos_err_t host_init(uint32_t transfer_hz, unsigned width)
@@ -176,7 +158,7 @@ static ecos_err_t host_init(uint32_t transfer_hz, unsigned width)
     SD16(0x38) = SD16(0x3a) = 0;
     SD16(0x34) = 0x3bu;
     SD16(0x36) = 0xffffu;
-    ECOS_RETURN_ON_ERROR(identification_clock());
+    ECOS_RETURN_ON_ERROR(set_clock(400000u));
     start = REG_CLINT_MTIME_LOW;
     while (!cl1_elapsed_ms(start, 1)) {}
     return command(0, 0, 0, 0);
@@ -194,7 +176,7 @@ static ecos_err_t select_card(uint32_t transfer_hz, unsigned width)
     if (sd.io_functions) ECOS_RETURN_ON_ERROR(cl1_sdio_readb(0, 8, &sd.io_caps));
     ecos_err_t rc = cl1_sd_set_width(width);
     if (!rc) rc = cl1_sd_set_clock(transfer_hz);
-    if (rc != ECOS_OK) sd.ready = false;
+    if (rc != ECOS_OK) cl1_sd_deinit();
     return rc;
 }
 

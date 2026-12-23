@@ -33,12 +33,14 @@ build:
   capability_sources:
     cl1-2606-i2s:
       - hal/i2s/i2s.c
+      - hal/rcu/rcu.c
     dma:
       - hal/dma/dma.c
       - hal/interrupt/interrupt.c
       - hal/interrupt/trap.S
     cl1-2606-mshc:
       - hal/mshc/mshc.c
+      - hal/rcu/rcu.c
     clint:
       - hal/clint/clint.c
     gpio:
@@ -74,11 +76,13 @@ build:
   capability_include_dirs:
     cl1-2606-i2s:
       - hal/i2s/include
+      - ../../../hal/rcu/include
     dma:
       - ../../../hal/dma/include
       - ../../../hal/interrupt/include
     cl1-2606-mshc:
       - hal/mshc/include
+      - ../../../hal/rcu/include
     clint:
       - ../../../hal/clint/include
     gpio:

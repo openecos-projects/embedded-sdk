@@ -72,7 +72,7 @@ void cl1_i2s_deinit(void)
     if (enabled) {
         disable();
         enabled = 0;
-        REG_CRU_CLK_CTRL1 = REG_CRU_CLK_STATUS1 | (1u << 8);
+        cl1_aux_release(false);
     }
 }
 

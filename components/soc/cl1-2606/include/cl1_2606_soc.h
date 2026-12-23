@@ -143,9 +143,13 @@
 #define CL1_2606_CRU_BASE_ADDR         0x100A0000UL
 #define CRU_REG(offset)                CL1_2606_MMIO32(CL1_2606_CRU_BASE_ADDR + (offset))
 #define REG_CRU_CLK_CTRL               CRU_REG(0x08u)
+#define REG_CRU_MEASURE_EN             CRU_REG(0x0cu)
 #define REG_CRU_CLK_DIV0               CRU_REG(0x10u)
 #define REG_CRU_CLK_DIV1               CRU_REG(0x14u)
 #define REG_CRU_CLK_DIV2               CRU_REG(0x18u)
+#define REG_CRU_CPU_AXI_RATIO          CRU_REG(0x20u)
+#define REG_CRU_AHB_APB_RATIO          CRU_REG(0x24u)
+#define REG_CRU_FLASH_UART_RATIO       CRU_REG(0x28u)
 #define REG_CRU_PLL_CTRL0              CRU_REG(0x40u)
 #define REG_CRU_PLL_CTRL2              CRU_REG(0x48u)
 #define REG_CRU_PLL_CTRL3              CRU_REG(0x4cu)
@@ -155,7 +159,7 @@
 #define REG_CRU_CLK_STATUS1            CRU_REG(0x5cu)
 #define REG_CRU_RESET_STATUS           CRU_REG(0x104u)
 
-static inline uint32_t cl1_2606_pll_hz(void)
+static inline __attribute__((always_inline)) uint32_t cl1_2606_pll_hz(void)
 {
 #ifdef CONFIG_CL1_2606_SIM_PLL_PASSTHROUGH
     return CL1_2606_OSC_HZ;

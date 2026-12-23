@@ -53,9 +53,7 @@ CPU 时钟查询、CLINT、Timer0 经 PLIC 回调和 UART0 发送。参考时钟
   要求参考时钟为 4 MHz 的整数倍。轮询读 `TIMERS_RAW`，中断读各自的 EOI。
 - UART 0/1 分别位于 `0x10010000`、`0x10011000`，按各自 CRU 时钟取整分频。
   支持 5–8 数据位、无/奇/偶校验、1/2 停止位。5 位数据不支持 2 停止位。
-  `hal_rcu_pll_apply()` 仅允许所有域都在参考时钟时配置 CX55 PLL。`SELECT` 固定
-  X1，N 仅 6 位，主时钟分频须为非零偶数。`PLL_STATUS.ready` 来自稳定计数器，
-  不代表测得模拟锁定。操作不切换 Flash 和其他外设的时钟源。
+- `ecos_rcu_pll_apply()` 和 `ecos_rcu_pll_get_freq()` 可直接调用，见下文。
   本芯片没有通用 RDIV/CTRL 接口，`ecos_rcu_init()` 和 `ecos_rcu_deinit()`
   返回 `ECOS_ERR_UNSUPPORTED`，可直接查询时钟。
 - PLIC 使用 M 态 context 0、优先级 1–7。当前接出的源为 UART 1–2、Timer 3–6、
@@ -73,6 +71,60 @@ CPU 时钟查询、CLINT、Timer0 经 PLIC 回调和 UART0 发送。参考时钟
   FIFO，命令、地址和数据合计最多 128 字节，超出返回 `ECOS_ERR_UNSUPPORTED`。
 - 通用 DMA、I2S、SD 存储卡和 SDIO 功能卡的组件选择、缓冲区限制、时钟和
   诊断见 [数据传输与 IP 验收](IP.md)。
+
+## PLL 切换与恢复
+
+工程选择 `cl1-2606-clock` 和 `driver-rcu`，包含 `ecos/cl1_2606/clock.h` 和
+`ecos/driver/rcu.h`。在单核 M 态、外设空闲、尚未启用 SDRAM 时调用。例如：
+
+```c
+ecos_rcu_pll_config_t cfg = {
+    .n = 32, .select = ECOS_RCU_PLL_SELECT_X1, .od = ECOS_RCU_PLL_OD_2,
+    .cpu_div = 2, .axi_div = 2, .ahb_div = 4, .keep_apb = true,
+};
+ecos_err_t rc = ecos_rcu_pll_apply(ECOS_RCU_DEFAULT, &cfg);
+cl1_clock_rates_t rates;
+if (rc == ECOS_OK) rc = cl1_clock_measure(&rates);
+/* 完成高速区间后，调用 cl1_clock_use_reference() 返回参考时钟。 */
+```
+
+24 MHz 参考输入时，该配置得到 CPU/AXI 192 MHz、AHB 96 MHz、APB 24 MHz；
+20 MHz 时分别为 160、160、80、20 MHz。不要套用其他 SoC 的默认 PLL 参数。
+此目标按 24 MHz 参考输入、384 MHz CKOUT1 的时序约束设置上限，不代表硅片实测：
+
+- X1 固定，N 为 17–63，VCO 为 500–1200 MHz，OD 支持 /1、/2、/4、/8。
+  主分频必须是 2–254 的偶数。CPU、AXI、AHB 上限 192 MHz，APB 上限 96 MHz。
+  `keep_apb=false` 使用现有 APB 分频。若 APB 已选 PLL，`keep_apb=true` 返回
+  `ECOS_ERR_BUSY`，先显式回参考时钟再申请。动态配置不接受高于 24 MHz 的参考输入。
+- 停止 DMA、串口收发、I2C 和 SPI/QSPI，释放 MSHC 与 I2S。Flash、UART0 和辅助域
+  必须在参考时钟。切换期间需保证外部设备不发起通信，特别是 UART0：CRU 没有
+  CKOUT1 直测通道，驱动临时用空闲 UART0 的分频输出测频（不超过 48 MHz），
+  确认切回参考时钟并恢复分频后才切主域。Flash 时钟保持参考源。
+- 临界代码在 ISRAM 执行，保存并关闭 `mstatus.MIE`，退出时按原值恢复。重配前先把
+  主域切回参考时钟并测频。选择和分频写入后等待至少 20 µs 再读回。`READY` 仅为
+  稳定计数，超时 10 ms；额外 `settle_ticks` 以 CLINT 计，0 表示 200 tick，
+  最短 20 µs、最长 10 ms。调用可能屏蔽中断数毫秒，不用于实时中断处理。
+- `ecos_rcu_pll_get_freq()` 根据配置计算；`cl1_clock_measure()` 读取四个主域的
+  新测量窗口，以配置的参考频率换算 Hz，恢复原计数器使能。每个窗口为 1024 个
+  参考周期，切换校验允许 ±2 个目标时钟计数。测频只能校验相对频率，不能判断
+  晶振绝对误差、模拟锁定质量或时钟毛刺。
+- 检查失败时返回错误；已经开始重配时，先验证主域回到参考时钟，再恢复原 PLL
+  参数与分频，保持主域在参考时钟。若无法确认主域已脱离 PLL，停止重配并报错。
+  `cl1_clock_use_reference()` 不关闭 PLL。CPU 或总线完全停钟时软件无法自救。
+
+将构建示例目录替换成 `tests/pll_smoke`，使用可响应 N/OD 的 PLL 模型或受控的
+硬件测试环境。测试从复位配置启动，校验非法参数、I2S 占用、两次动态切换、
+中断状态、测频和返回参考时钟。邮箱 `0x01803ff0` 写 `0x5a5ac0de` 表示成功；
+失败为 `0xdeadc0de`，向下 4、8、12 字节依次是行号、期望值和实际值。
+附加用例在复制的 `ecos-example.yml` 加入以下一项，均不启用
+`CONFIG_CL1_2606_SIM_PLL_PASSTHROUGH`，以执行真实的切换代码：
+
+- `defines: [CL1_PLL_FAULT_TEST]`：模型给出 READY，但 CKOUT1 直通参考时钟，
+  预期 `ECOS_ERR_IO`，检查原配置和参考时钟。
+- `defines: [CL1_PLL_TIMEOUT_TEST]`：仅在 OD=/8 时强制 READY 为 0，预期
+  `ECOS_ERR_TIMEOUT`，检查回退。仿真时限至少 15 ms。
+- `defines: [CL1_PLL_SD_TEST]`：需要 SD 存储卡模型，检查识别阶段临时修改 OD、
+  互斥、转回参考时钟，以及申请无法产生的 100 kHz 后释放和恢复。无卡数据写入。
 
 ## RTL 测试条件
 
