@@ -1,5 +1,7 @@
 """Check that selecting the optional AM environment only affects AM firmware."""
+import importlib.util
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -59,6 +61,11 @@ class EnvironmentTest(unittest.TestCase):
                 symbols = inspect_elf(build / "retrosoc_fw.elf")["symbols"]
                 self.assertEqual(symbols["main"], symbols["_text_op"])
                 self.assertEqual("am_main" in symbols, example == "am-hello")
+                if (example == "am-hello" and importlib.util.find_spec("unicorn")
+                        and importlib.util.find_spec("elftools")):
+                    subprocess.run([
+                        sys.executable, str(AM / "tests/l4_elf.py"), str(build / "retrosoc_fw.elf"),
+                    ], check=True, timeout=30)
                 commands = json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))
                 for item in commands:
                     source = Path(item["file"]).resolve()

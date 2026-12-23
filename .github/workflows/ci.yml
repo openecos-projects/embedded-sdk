@@ -32,9 +32,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Fetch the pinned public AM environment for source-tree tests
+      - name: Prepare RV32 emulator tests and the pinned AM environment
         if: matrix.runner == 'ubuntu-24.04'
-        run: git submodule update --init -- environments/abstract-machine
+        run: |
+          python -m pip install unicorn==2.1.4 pyelftools==0.33
+          git submodule update --init -- environments/abstract-machine
       - name: Install SDK, run CLI tests, and build in a Unicode path
         if: matrix.runner != 'ubuntu-24.04'
         run: python tools/ci_host_smoke.py --report ci-report.json
@@ -53,7 +55,7 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         run: >-
           python tools/ci_host_smoke.py
-          --board ch32v103c8t6
+          --skip-tests --board ch32v103c8t6
           --report ch32v103-ci-report.json
       - uses: actions/upload-artifact@v4
         with:
