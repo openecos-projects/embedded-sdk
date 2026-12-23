@@ -32,7 +32,7 @@ typedef struct {
     uint8_t initialized;
 } ecos_esp01s_t;
 
-/* ESP01S is wired to the UART1 (hp block) pins on StarrySky L4 boards. */
+/* The StarrySky L4 example uses UART1 for the ESP01S module. */
 #define ECOS_ESP01S_CONFIG_DEFAULT \
     { ECOS_UART_PORT_1, 115200u }
 

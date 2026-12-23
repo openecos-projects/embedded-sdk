@@ -9,7 +9,7 @@
 #define REG_GPIO_0_PUB        (*(volatile uint32_t*)0x03000008)  // GPIO上拉使能寄存器
 #define REG_GPIO_0_PDB        (*(volatile uint32_t*)0x0300000c)  // GPIO下拉使能寄存器
 
-/* ========== HP_UART 寄存器组 ======= */
+/* ========== UART1 寄存器组 ======= */
 #define REG_UART_1_LCR        (*(volatile uint32_t*)0x03003000)  // UART线路控制寄存器
 #define REG_UART_1_DIV        (*(volatile uint32_t*)0x03003004)  // UART分频寄存器
 #define REG_UART_1_TRX        (*(volatile uint32_t*)0x03003008)  // UART收发寄存器

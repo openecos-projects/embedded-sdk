@@ -7,7 +7,6 @@ sources:
 include_dirs:
   - include
   - ../../boards/include
-  - ../../hal/sys_uart
 dependencies:
   - core-runtime
   - libc

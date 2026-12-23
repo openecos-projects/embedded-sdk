@@ -10,7 +10,7 @@
 #define UART_LSR_DATA_READY   0x01u
 #define UART_LSR_THR_EMPTY    0x20u
 
-/* UART1 (hp block): TX = GPIO0[25], RX = GPIO0[26], alternate function 0. */
+/* UART1: TX = GPIO0[25], RX = GPIO0[26], alternate function 0. */
 #define UART1_GPIO_MASK       ((uint32_t)0x3u << 25)
 #define UART1_LCR_8N1         0x1Fu
 #define UART1_FCR_RESET       0x0Fu
@@ -63,8 +63,7 @@ static ecos_err_t uart1_init(const hal_uart_config_t *config)
     uint32_t clock;
     uint32_t divisor;
 
-    /* Only the 8N1 frame format is supported for now; the legacy hp_uart
-     * LCR encodings for other formats are unverified on hardware. */
+    /* UART1 supports 8N1 here. Other LCR encodings remain unverified. */
     if (config->data_bits != 8u || config->stop_bits != 1u ||
         config->parity != HAL_UART_PARITY_NONE)
         return ECOS_ERR_UNSUPPORTED;

@@ -89,7 +89,7 @@ capabilities:
   - ram-64k
   - uart
   - gpio
-  - hp-uart
+  - uart-1
   - i2c
   - pwm
   - qspi

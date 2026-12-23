@@ -34,7 +34,7 @@
 #define REG_RNG_0_SEED         (*(volatile uint32_t*)0x20002004)  // RNG种子寄存器
 #define REG_RNG_0_VAL          (*(volatile uint32_t*)0x20002008)  // RNG随机数寄存器
 
-/* ========== HP_UART 寄存器组 ======= */
+/* ========== UART1 寄存器组 ======= */
 #define REG_UART_1_LCR        (*(volatile uint32_t*)0x20003000)  // UART线路控制寄存器
 #define REG_UART_1_DIV        (*(volatile uint32_t*)0x20003004)  // UART分频寄存器
 #define REG_UART_1_TRX        (*(volatile uint32_t*)0x20003008)  // UART收发寄存器

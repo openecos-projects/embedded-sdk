@@ -51,7 +51,27 @@ class CoreRuntimeTest(unittest.TestCase):
     def test_source_location_enabled(self):
         self.compile_and_run(1, source_location=1, log_level=0)
 
-    def test_bsp_console_installs_log_writer(self):
+    def test_stdio_without_console(self):
+        libc = SDK_ROOT / "components" / "libc"
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / "stdio-test"
+            subprocess.run([
+                HOST_CC, "-std=c11", "-Wall", "-Wextra", "-Werror", "-fno-builtin",
+                "-I", str(libc / "include"),
+                str(libc / "src" / "stdio.c"), str(libc / "src" / "stdio_port.c"),
+                str(libc / "src" / "string.c"), str(libc / "tests" / "test_stdio.c"),
+                "-o", str(executable),
+            ], check=True)
+            subprocess.run([str(executable)], check=True)
+
+    def test_bsp_console_installs_writers(self):
+        consoles = [SDK_ROOT / "components/bsp-legacy/src/console.c"]
+        consoles.extend(sorted((SDK_ROOT / "boards").glob("*/bsp/console.c")))
+        for console in consoles:
+            with self.subTest(console=console):
+                self.compile_console(console)
+
+    def compile_console(self, console: Path):
         with tempfile.TemporaryDirectory() as directory:
             executable = Path(directory) / "console-integration-test"
             command = [
@@ -71,15 +91,18 @@ class CoreRuntimeTest(unittest.TestCase):
                 str(SDK_ROOT / "drivers" / "uart" / "include"),
                 str(CORE_ROOT / "src" / "error.c"),
                 str(CORE_ROOT / "src" / "log.c"),
-                str(SDK_ROOT / "boards" / "StarrySkyL4_C1" / "bsp" / "console.c"),
+                # Prefer the host's assert.h over the SDK's firmware assertions.
+                "-iquote", str(SDK_ROOT / "components/libc/include"),
+                "-fno-builtin",
+                str(SDK_ROOT / "components/libc/src/stdio.c"),
+                str(SDK_ROOT / "components/libc/src/stdio_port.c"),
+                str(console),
                 str(CORE_ROOT / "tests" / "test_console_integration.c"),
                 "-o",
                 str(executable),
             ]
-            subprocess.run(command, check=True, capture_output=True, text=True)
-            subprocess.run(
-                [str(executable)], check=True, capture_output=True, text=True
-            )
+            subprocess.run(command, check=True)
+            subprocess.run([str(executable)], check=True)
 
 
 if __name__ == "__main__":

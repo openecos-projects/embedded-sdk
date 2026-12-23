@@ -147,7 +147,7 @@ typedef struct {
 
 typedef struct { ecos_esp01s_config_t config; uint8_t initialized; } ecos_esp01s_t;
 
-/* ESP01S 在 StarrySky L4 板上接 UART1（hp 块） */
+/* StarrySky L4 示例使用 UART1 连接 ESP01S */
 #define ECOS_ESP01S_CONFIG_DEFAULT { ECOS_UART_PORT_1, 115200u }
 
 ecos_err_t ecos_esp01s_init(ecos_esp01s_t *module, const ecos_esp01s_config_t *config);

@@ -5,8 +5,8 @@ cmake_target: ecos::libc::runtime
 sources:
   - src/string.c
   - src/stdio.c
+  - src/stdio_port.c
 include_dirs:
   - include
-  - ../../hal/sys_uart
 dependencies:
   - libgcc

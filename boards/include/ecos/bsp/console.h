@@ -10,7 +10,8 @@
 extern "C" {
 #endif
 
-/* Initialize the board-selected console. Returns 0 or a negative error code. */
+/* Initialize the board-selected console and bind stdout and logging on success.
+ * Returns 0 or a negative error code. */
 ecos_err_t bsp_console_init(void);
 
 /* Text output uses CRLF and returns input bytes consumed or a negative error. */

@@ -3,17 +3,19 @@
 
 #include <stdarg.h>
 #include <stddef.h>
-#include "hal_sys_uart.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+/* Output functions return a negative value on failure. */
+int putchar(int c);
+
 /**
  * @brief Formatted output to stdout
  * @param fmt Format string
  * @param ... Variable arguments
- * @return Number of characters written
+ * @return Number of characters written, or a negative error
  */
 int printf(const char *fmt, ...);
 

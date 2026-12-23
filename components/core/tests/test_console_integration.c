@@ -1,5 +1,7 @@
 #include "ecos/bsp/console.h"
 #include "ecos/driver/uart.h"
+#include "ecos/libc/stdio.h"
+#include "stdio.h"
 #include "ecos/log.h"
 
 #include <assert.h>
@@ -58,6 +60,7 @@ int main(void)
     assert(bsp_console_init() == ECOS_ERR_UNSUPPORTED);
     assert(ECOS_LOGI("console", "unavailable") == ECOS_ERR_NOT_INITIALIZED);
 
+    assert(printf("unavailable") < 0);
     uart_init_result = ECOS_OK;
     assert(bsp_console_init() == ECOS_OK);
     result = ECOS_LOGI("console", "ready");
@@ -65,6 +68,20 @@ int main(void)
     assert(uart_output_size == strlen("[I][console] ready\r\n"));
     assert(memcmp(uart_output, "[I][console] ready\r\n", uart_output_size) == 0);
 
+    uart_output_size = 0u;
+    assert(printf("id=%d\r", 7) == 5);
+    assert(puts("") == 1);
+    assert(uart_output_size == 6u);
+    assert(memcmp(uart_output, "id=7\r\n", 6u) == 0);
+    uart_write_budget = 2;
+    assert(printf("partial") < 0);
+    assert(uart_output_size == 8u);
+    uart_write_budget = -1;
+    assert(ecos_stdio_set_writer(NULL, NULL) == 0);
+    assert(puts("detached") < 0);
+    assert(ECOS_LOGI("console", "still bound") > 0);
+    assert(bsp_console_init() == ECOS_OK);
+    assert(putchar('!') == '!');
     uart_output_size = 0u;
     result = bsp_console_write(mixed_newlines, sizeof(mixed_newlines) - 1u);
     assert(result == (int)(sizeof(mixed_newlines) - 1u));

@@ -1,20 +1,20 @@
 #include "stdio.h"
 #include "string.h"
+#include "stdio_port.h"
+#include <limits.h>
 
-// 辅助函数：输出字符串
-static int puts_helper(const char *str) {
-    int count = 0;
-    while (*str) {
-        hal_sys_putchar(*str++);
-        count++;
-    }
-    return count;
+int putchar(int c)
+{
+    char byte = (char)c;
+    return ecos_stdio_write(&byte, 1u) < 0 ? -1 : (unsigned char)c;
 }
 
-int puts(const char *str) {
-    int count = puts_helper(str);
-    hal_sys_putchar('\n');
-    return count + 1;
+int puts(const char *str)
+{
+    size_t size = strlen(str);
+    if (size >= INT_MAX || ecos_stdio_write(str, size) < 0 || putchar('\n') < 0)
+        return -1;
+    return (int)size + 1;
 }
 
 // 辅助函数：将整数转换为字符串（十进制）
@@ -94,8 +94,10 @@ static int itoa_hex(unsigned long value, char *buffer, int uppercase, int min_wi
 int vprintf(const char *fmt, va_list args) {
     int count = 0;
     char buffer[32];
-    
+
     while (*fmt) {
+        const char *data = buffer;
+        size_t length;
         if (*fmt == '%' && *(fmt + 1)) {
             fmt++; // 跳过 '%'
             
@@ -111,15 +113,17 @@ int vprintf(const char *fmt, va_list args) {
             // 解析宽度
             while (*fmt >= '0' && *fmt <= '9') {
                 min_width = min_width * 10 + (*fmt - '0');
+                if (min_width >= (int)sizeof(buffer))
+                    return -1;
                 fmt++;
             }
-            
+            if (*fmt == '\0')
+                return -1;
+
             switch (*fmt) {
                 case 'c': {
-                    // 字符
-                    char c = (char)va_arg(args, int);
-                    hal_sys_putchar(c);
-                    count++;
+                    buffer[0] = (char)va_arg(args, int);
+                    length = 1;
                     break;
                 }
                 
@@ -129,7 +133,8 @@ int vprintf(const char *fmt, va_list args) {
                     if (str == NULL) {
                         str = "(null)";
                     }
-                    count += puts_helper(str);
+                    data = str;
+                    length = strlen(str);
                     break;
                 }
                 
@@ -137,50 +142,35 @@ int vprintf(const char *fmt, va_list args) {
                 case 'i': {
                     // 十进制整数
                     int value = va_arg(args, int);
-                    itoa_decimal(value, buffer, min_width, pad_char);
-                    count += puts_helper(buffer);
+                    length = itoa_decimal(value, buffer, min_width, pad_char);
                     break;
                 }
-                
                 case 'u': {
-                    // 无符号十进制整数
                     unsigned int value = va_arg(args, unsigned int);
-                    itoa_decimal((int)value, buffer, min_width, pad_char); // 简化处理
-                    count += puts_helper(buffer);
+                    length = itoa_decimal((int)value, buffer, min_width, pad_char);
                     break;
                 }
-                
-                case 'x': {
-                    // 小写十六进制
-                    unsigned int value = va_arg(args, unsigned int);
-                    itoa_hex(value, buffer, 0, min_width, pad_char);
-                    count += puts_helper(buffer);
-                    break;
-                }
-                
+                case 'x':
                 case 'X': {
-                    // 大写十六进制
                     unsigned int value = va_arg(args, unsigned int);
-                    itoa_hex(value, buffer, 1, min_width, pad_char);
-                    count += puts_helper(buffer);
+                    length = itoa_hex(value, buffer, *fmt == 'X', min_width, pad_char);
                     break;
                 }
                 
                 case 'p': {
                     // 指针（作为十六进制处理）
                     void *ptr = va_arg(args, void*);
-                    hal_sys_putchar('0');
-                    hal_sys_putchar('x');
+                    if (count > INT_MAX - 2 || ecos_stdio_write("0x", 2) < 0)
+                        return -1;
                     count += 2;
-                    itoa_hex((unsigned long)ptr, buffer, 0, min_width, pad_char);
-                    count += puts_helper(buffer);
+                    length = itoa_hex((unsigned long)ptr, buffer, 0, min_width, pad_char);
                     break;
                 }
                 
                 case '%': {
                     // 字面量 '%'
-                    hal_sys_putchar('%');
-                    count++;
+                    buffer[0] = '%';
+                    length = 1;
                     break;
                 }
 
@@ -192,34 +182,35 @@ int vprintf(const char *fmt, va_list args) {
                     }
                     if (*fmt == 'x' || *fmt == 'X') {
                         unsigned long value = va_arg(args, unsigned long);
-                        itoa_hex(value, buffer, *fmt == 'X', min_width, pad_char);
-                        count += puts_helper(buffer);
+                        length = itoa_hex(value, buffer, *fmt == 'X', min_width, pad_char);
                     } else if (*fmt == 'd' || *fmt == 'i' || *fmt == 'u') {
                         long value = va_arg(args, long);
-                        itoa_decimal(value, buffer, min_width, pad_char);
-                        count += puts_helper(buffer);
+                        length = itoa_decimal(value, buffer, min_width, pad_char);
                     } else {
-                        hal_sys_putchar('%');
-                        hal_sys_putchar(*fmt);
-                        count += 2;
+                        if (*fmt == '\0')
+                            return -1;
+                        buffer[0] = '%';
+                        buffer[1] = *fmt;
+                        length = 2;
                     }
                     break;
                 }
-                
-                default: {
-                    // 不支持的格式，输出原样
-                    hal_sys_putchar('%');
-                    hal_sys_putchar(*fmt);
-                    count += 2;
+                default:
+                    buffer[0] = '%';
+                    buffer[1] = *fmt;
+                    length = 2;
                     break;
-                }
             }
+            fmt++;
         } else {
-            // 普通字符
-            hal_sys_putchar(*fmt);
-            count++;
+            data = fmt++;
+            while (*fmt && *fmt != '%')
+                fmt++;
+            length = (size_t)(fmt - data);
         }
-        fmt++;
+        if (length > (size_t)(INT_MAX - count) || ecos_stdio_write(data, length) < 0)
+            return -1;
+        count += (int)length;
     }
     
     return count;

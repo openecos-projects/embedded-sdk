@@ -70,6 +70,33 @@ ECOS_GOTO_ON_ERROR(result_expression, error_variable, label)
 - `ECOS_GOTO_ON_ERROR` — 失败时把错误码赋给 `error_variable`（须为可赋值的
   `int`/`ecos_err_t` 左值）并 `goto label`，用于集中清理。
 
+<a id="stdout"></a>
+
+## SDK 4.0 标准输出与控制台迁移
+
+SDK 4.0 移除了旧系统串口兼容接口。使用 `ecos/bsp/console.h` 中的
+`bsp_console_init()` 初始化板载控制台并检查返回值。初始化成功后，BSP 同时绑定
+标准输出和日志后端。重复初始化会重新绑定两者，应用自定义的回调应在初始化后设置。
+
+- `stdio.h` 中的 `printf`、`vprintf`、`puts` 和 `putchar` 使用标准输出后端。
+  `puts` 追加换行，BSP 负责将 LF 转为 CRLF。字符计数按转换前的字节计算。
+  未绑定时写入或写入失败会返回负值，失败前可能已发出部分数据。
+- `snprintf` 和 `vsnprintf` 只写内存，无需初始化控制台。
+- 文本输入使用 `bsp_console_read` 或 `bsp_console_try_read`，CR 会转换为 LF。
+  原始数据收发使用 `ecos/driver/uart.h`，需由应用显式选择并初始化端口。
+
+### 替换标准输出后端
+
+包含 `ecos/libc/stdio.h`，调用 `ecos_stdio_set_writer(writer, context)`。
+回调签名为 `int writer(void *context, const char *data, size_t size)`，数据可以包含
+零字节。返回已消费的字节数，短写时 libc 继续提交剩余内容。返回负值、零或超过
+请求长度的计数会终止本次写入。回调应避免递归调用标准输出，调用方负责保证
+上下文有效，并串行执行绑定及写入。传入 `(NULL, NULL)` 可解除绑定。
+`ecos_log_set_writer` 独立控制日志输出。
+
+自定义板卡应在底层初始化成功后绑定两个后端。仓库内的 BSP 通过
+`boards/include/ecos/bsp/detail/console_writer.h` 共享绑定逻辑。
+
 ## 日志与 panic（ecos/log.h）
 
 ```c

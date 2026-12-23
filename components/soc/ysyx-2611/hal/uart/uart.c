@@ -55,8 +55,7 @@ static ecos_err_t uart1_init(const hal_uart_config_t *config)
     uint32_t clock;
     uint32_t divisor;
 
-    /* Only the 8N1 frame format is supported for now; the legacy hp_uart
-     * LCR encodings for other formats are unverified on hardware. */
+    /* UART1 supports 8N1 here. Other LCR encodings remain unverified. */
     if (config->data_bits != 8u || config->stop_bits != 1u ||
         config->parity != HAL_UART_PARITY_NONE)
         return ECOS_ERR_UNSUPPORTED;

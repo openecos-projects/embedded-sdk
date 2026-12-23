@@ -1,7 +1,7 @@
 #include "ecos/bsp/console.h"
 
 #include "ecos/driver/uart.h"
-#include "ecos/log.h"
+#include "ecos/bsp/detail/console_writer.h"
 
 #include <limits.h>
 
@@ -15,12 +15,6 @@ static int console_map_uart_result(int result)
     return ecos_err_is_known(result) ? result : ECOS_ERR_IO;
 }
 
-static int console_log_writer(void *context, const char *data, size_t size)
-{
-    (void)context;
-    return bsp_console_write(data, size);
-}
-
 ecos_err_t bsp_console_init(void)
 {
     ecos_uart_config_t config = ECOS_UART_CONFIG_DEFAULT;
@@ -32,7 +26,7 @@ ecos_err_t bsp_console_init(void)
     if (result != ECOS_OK)
         return console_map_uart_result(result);
     previous_was_carriage_return = 0u;
-    return ecos_log_set_writer(console_log_writer, NULL);
+    return console_bind_writers();
 }
 
 int bsp_console_write(const char *text, size_t size)

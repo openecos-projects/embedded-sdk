@@ -9,8 +9,9 @@
 
 ```c
 typedef enum {
-    ECOS_UART_PORT_0 = 0,   /* 控制台串口（sys UART） */
-    ECOS_UART_PORT_1,       /* hp 块串口（StarrySky L4 上接 ESP01S） */
+    ECOS_UART_PORT_0 = 0,   /* 当前板卡默认控制台 */
+    ECOS_UART_PORT_1,       /* StarrySky L4 示例用于连接 ESP01S */
+    ECOS_UART_PORT_2,       /* 端口可用性由 Target 决定 */
     ECOS_UART_PORT_COUNT
 } ecos_uart_port_t;
 
@@ -87,7 +88,8 @@ int main(void)
   `try_read` 或在专用任务中阻塞 `read`。
 - `ECOS_UART_PORT_0` 是控制台串口，`bsp_console_*` 与 `printf` 都走它；应用再
   对它 `init` 会重配控制台参数。
-- `ECOS_UART_PORT_1` 是 hp 块串口，StarrySky L4 板上连接到 ESP01S WiFi 模组，
-  一般经 [devices.md](devices.md) 的 `esp01s_at` 驱动使用。
+- 使用 UART1 的示例可在 `ecos-example.yml` 的 `requires` 中声明 `uart-1`。
+  该能力用于筛选 Target，板级引脚需另行确认。StarrySky L4 示例通过
+  [ESP01S 驱动](devices.md) 使用 UART1。参见 [SDK 4.0 迁移说明](../../drivers/uart/README.md)。
 - 文本控制台语义（CRLF、CR→LF 归一化）只在 BSP console 层；UART 驱动收发的是
   原始字节。

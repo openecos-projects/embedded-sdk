@@ -8,4 +8,4 @@ components:
   - driver-timer
 requires:
   - console
-  - hp-uart
+  - uart-1
