@@ -286,6 +286,31 @@ def _contains(regions: list[dict[str, Any]], address: int, size: int = 1) -> boo
     return any(region["origin"] <= address and end <= region["end"] for region in regions)
 
 
+def _validate_loads(elf: dict[str, Any], regions: list[dict[str, Any]], target: str) -> None:
+    executable = False
+    for segment in elf["segments"]:
+        address, size = segment["virtual_address"], segment["memory_size"]
+        load, length = segment["physical_address"], segment["file_size"]
+        if regions and size and not _contains(regions, address, size):
+            raise ArtifactValidationError(f"LOAD VMA 0x{address:x} exceeds Target memory")
+        if regions and length and not _contains(regions, load, length):
+            raise ArtifactValidationError(f"LOAD LMA 0x{load:x} exceeds Target memory")
+        if segment["flags"] & 1 and address <= elf["entry"] < address + length:
+            executable = True
+        if segment["flags"] & 3 == 3:
+            # FCC emits code in one dedicated 32 KiB NOLOAD buffer on C2.
+            members = [s for s in elf["sections"] if s["flags"] & SHF_ALLOC and s["size"]
+                       and s["address"] < address + size and address < s["address"] + s["size"]]
+            if not (target == "ysyx-c2" and length == 0 and size == 32768
+                    and len(members) == 1 and members[0]["name"] == ".fcc_exec"
+                    and members[0]["type"] == SHT_NOBITS and members[0]["size"] == size
+                    and members[0]["address"] == address == elf["symbols"].get("fcc_code_buffer")
+                    and address % 16 == 0):
+                raise ArtifactValidationError(f"unexpected writable executable LOAD at 0x{address:x}")
+    if not executable:
+        raise ArtifactValidationError("firmware entry is not in an executable file-backed LOAD")
+
+
 def _validate_elf(elf: dict[str, Any], resolved: dict[str, Any]) -> dict[str, Any]:
     cpu = resolved["target"]["cpu"]
     march = cpu["march"]
@@ -297,6 +322,12 @@ def _validate_elf(elf: dict[str, Any], resolved: dict[str, Any]) -> dict[str, An
         raise ArtifactValidationError(
             "Target rv32e requires the ELF RVE architecture flag"
         )
+    if elf["rve"] != (cpu["abi"] == "ilp32e"):
+        raise ArtifactValidationError("firmware RVE flag does not match Target ABI")
+    if elf["endianness"] != "little" or elf["type"] != 2:
+        raise ArtifactValidationError("expected a little-endian executable ELF")
+    if elf["flags"] & 6 != {"f": 2, "d": 4, "q": 6}.get(cpu["abi"][-1], 0):
+        raise ArtifactValidationError("firmware floating-point ABI does not match Target")
     start = elf["symbols"].get("_start")
     if start is None:
         raise ArtifactValidationError("firmware ELF does not define _start")
@@ -311,6 +342,15 @@ def _validate_elf(elf: dict[str, Any], resolved: dict[str, Any]) -> dict[str, An
         raise ArtifactValidationError(
             f"firmware entry 0x{elf['entry']:x} is outside declared Target memory"
         )
+    _validate_loads(elf, regions, resolved["target"].get("id", ""))
+    symbols = elf["symbols"]
+    sp = symbols.get("_stack_pointer")
+    if sp is not None and (sp % (4 if elf["rve"] else 16) or (regions and not _contains(regions, sp - 1))):
+        raise ArtifactValidationError("invalid initial stack pointer")
+    if "_heap_start" in symbols and "_heap_end" in symbols:
+        lo, hi = symbols["_heap_start"], symbols["_heap_end"]
+        if lo > hi or (regions and not any(r["origin"] <= lo <= hi <= r["end"] for r in regions)):
+            raise ArtifactValidationError("invalid heap bounds")
     for section in elf["sections"]:
         if (
             regions

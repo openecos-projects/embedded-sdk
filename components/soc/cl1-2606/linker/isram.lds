@@ -39,7 +39,8 @@ SECTIONS
     } > dsram
 
     _heap_start = ALIGN(16);
-    _heap_end = ORIGIN(dsram) + LENGTH(dsram);
+    /* Only the RTL fixture reserves its fixed result mailbox. */
+    _heap_end = DEFINED(__rtl_mailbox) ? __rtl_mailbox : ORIGIN(dsram) + LENGTH(dsram);
     _stack_top = ORIGIN(isram) + LENGTH(isram);
     _stack_pointer = _stack_top;
     _stack_bottom = _data_load + SIZEOF(.data);

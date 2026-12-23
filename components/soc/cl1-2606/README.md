@@ -163,7 +163,8 @@ cl1-pll-report
 ## RTL 测试条件
 
 `tests/rtl_smoke` 是另一套仿真专用无板卡工程，使用 24 MHz、ISRAM preload 和 DSRAM
-结果邮箱。默认仅执行 I2C 探测，不写 EEPROM。仅在已确认使用 Verilator 直通时钟和 EEPROM 模型时，
+结果邮箱。此工程将堆上界限制在 `0x01803fe0`，避免覆盖阶段与结果字。其他 ISRAM 工程仍可使用完整 DSRAM。
+默认仅执行 I2C 探测，不写 EEPROM。仅在已确认使用 Verilator 直通时钟和 EEPROM 模型时，
 在测试工程副本的 `.ecos/project.config` 中启用 `CONFIG_CL1_2606_SIM_PLL_PASSTHROUGH=y`，
 并在 `ecos-example.yml` 中加入 `defines: [CL1_EEPROM_MODEL_WRITE_TEST]`，才会写读仿真 EEPROM 的
 `0x0010`、`0x0011`。不要将此镜像用于实板。

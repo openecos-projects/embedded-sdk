@@ -345,6 +345,11 @@ ecos monitor [--project PATH] [--port PORT] [--baudrate RATE]
 工具链、源码指纹和配置指纹。`flash` 只接受摘要完整、配置未过期且符合当前 Board 的产物清单，
 不会猜测固件文件名。
 
+生成清单前，CLI 校验小端可执行 ELF 的位宽、RVE 与浮点 ABI 标志、入口所在的可执行文件段、
+LOAD 的运行和加载地址范围、已导出的栈指针对齐及堆边界。这些检查不能替代实际 ISA 或板级测试。
+默认拒绝可写且可执行的 LOAD；仅 C2 可使用独立的 32 KiB `.fcc_exec` 无文件内容段，
+起点必须与 16 字节对齐的 `fcc_code_buffer` 一致。它用于 FCC 运行时生成的代码，不可与普通数据混放。
+
 StarrySky L4C1 的 mass-storage provider 在 GNU/Linux、macOS 和 Windows 上由 Python 查找
 卷标，也允许 `--device` 显式指定挂载目录。`monitor` 使用 PySerial 发现或打开串口；JSON
 模式必须通过 `--timeout` 或 `--expect` 保证命令能够结束。

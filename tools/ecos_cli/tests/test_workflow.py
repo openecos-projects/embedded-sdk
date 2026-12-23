@@ -125,9 +125,30 @@ def fake_elf() -> dict:
         "flags": artifacts.EF_RISCV_RVE,
         "rve": True,
         "sections": [],
-        "segments": [],
+        "segments": [{"virtual_address": 0x1000, "physical_address": 0x1000,
+                      "memory_size": 32, "file_size": 32, "flags": 5}],
         "symbols": {"_start": 0x1000, "main": 0x1010},
     }
+
+
+class ElfContractTest(unittest.TestCase):
+    def test_invalid_loads_and_runtime_bounds(self):
+        resolved = {"target": {"cpu": {"march": "rv32e", "abi": "ilp32e"},
+                               "memory": {"ram": {"origin": 0x1000, "size": 256}}}}
+        artifacts._validate_elf(fake_elf(), resolved)
+        for field, value, message in (("flags", 7, "writable executable"),
+                                      ("flags", 4, "executable file-backed"),
+                                      ("physical_address", 0x10f0, "LMA"),
+                                      ("memory_size", 257, "VMA")):
+            elf = fake_elf()
+            elf["segments"][0][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(artifacts.ArtifactValidationError, message):
+                artifacts._validate_elf(elf, resolved)
+        for changes in ({"_stack_pointer": 0x1041}, {"_heap_start": 0x1040, "_heap_end": 0x1010}):
+            elf = fake_elf()
+            elf["symbols"].update(changes)
+            with self.assertRaises(artifacts.ArtifactValidationError):
+                artifacts._validate_elf(elf, resolved)
 
 
 class ConfigurationWorkflowTest(unittest.TestCase):

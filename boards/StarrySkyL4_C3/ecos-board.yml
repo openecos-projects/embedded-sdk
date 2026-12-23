@@ -25,9 +25,7 @@ resources:
       pin: 5
       label: GPIO1[5]
       initial_level: high
-  i2c-bus:
-    driver: driver-i2c
-    controller: 0
+  # No confirmed external I2C bus; keep SoC i2c separate from Board wiring.
   qspi-bus:
     driver: driver-qspi
     controller: 0

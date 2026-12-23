@@ -50,6 +50,10 @@ class Cl12606Test(unittest.TestCase):
                 elf, = (app / "build").glob("*.elf")
                 image = inspect_elf(elf)
                 self.assertEqual(image["entry"], 0x20000000 if name == "driver_smoke" else 0x01000000)
+                symbols = image["symbols"]
+                self.assertGreaterEqual(symbols["_stack_top"] - symbols["_stack_bottom"], 4096)
+                self.assertLessEqual(symbols["_bss_end"], symbols["_heap_start"])
+                self.assertEqual(symbols["_heap_end"], 0x01803fe0 if name == "rtl_smoke" else 0x01810000)
                 if name == "driver_smoke":
                     address = image["symbols"]["read_cookie"]
                     self.assertTrue(0x01000000 <= address < 0x01010000)

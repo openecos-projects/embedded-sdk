@@ -24,6 +24,34 @@ class HalContractTest(unittest.TestCase):
         for path in (SDK / "components/soc").glob("*/Kconfig"):
             self.assertNotRegex(path.read_text(encoding="utf-8"), legacy, str(path))
 
+    def test_target_backend_and_board_resource_contracts(self):
+        targets = {}
+        for manifest in (SDK / "components/soc").glob("*/ecos-soc.yml"):
+            target = yaml.safe_load(manifest.read_text(encoding="utf-8"))
+            targets[target["id"]] = target
+            build = target["build"]
+            sources = build["capability_sources"]
+            self.assertLessEqual(sources.keys(), set(target["capabilities"]), manifest)
+            for capability, entries in sources.items():
+                with self.subTest(target=target["id"], capability=capability):
+                    paths = [(manifest.parent / entry).resolve() for entry in entries]
+                    self.assertTrue(paths)
+                    self.assertEqual(len(paths), len(set(paths)))
+                    for path in paths:
+                        self.assertTrue(path.is_file(), path)
+                        self.assertTrue(path.is_relative_to(SDK / "components/soc"), path)
+        for manifest in (SDK / "boards").glob("*/ecos-board.yml"):
+            board = yaml.safe_load(manifest.read_text(encoding="utf-8"))
+            target = targets[board["target"]]
+            resources = board.get("resources", {})
+            if board["id"] in ("starrysky-l4-c2", "starrysky-l4-c3"):
+                self.assertNotIn("i2c-bus", resources)
+                self.assertIn("i2c", target["capabilities"])
+            for resource, capability in (("i2c-bus", "i2c"), ("qspi-bus", "qspi"),
+                                         ("gpio-demo", "gpio"), ("console", "uart")):
+                if resource in resources:
+                    self.assertIn(capability, target["build"]["capability_sources"], manifest)
+
     def test_2512_backend_selection(self):
         soc = SDK / "components/soc"
         family = soc / "ysyx-2512-common"

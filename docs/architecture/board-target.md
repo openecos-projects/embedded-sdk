@@ -19,7 +19,7 @@
 
 1. 用 `ecos target describe` 查看芯片能力，如 `uart`、`i2c`。
 2. 用 `ecos board describe` 查看引出的资源，如 `console`、`i2c-bus`。核对原理图、引脚复用与外部接线。
-3. 用 `ecos project list` 查看示例的 `supported_boards`。CLI 还会检查示例的 `unsupported_boards`。例如 AHT20 示例排除了 L4C2、L4C3，即使板级清单中有 `i2c-bus`。
+3. 用 `ecos project list` 查看示例的 `supported_boards`。CLI 还会检查示例的 `unsupported_boards`。例如 L4C2、L4C3 的 Target 支持 `i2c`，但外接总线未确认引出，Board 不声明 `i2c-bus`。这与现有五个 I2C 示例的板卡限制一致。需要原理图和实板确认后才能开放。
 4. 用 `ecos validate --project PATH` 检查工程。能力匹配和链接成功后仍须实测电气连接、时钟和外设行为。
 
 [CL1-2606 无板卡测试](../../components/soc/cl1-2606/README.md) 使用公共 UART Driver，提供 Flash XIP 和 ISRAM 两种启动示例。普通 `hello` 和 `am-hello` 需要 `console`，单独指定该 Target 无法满足这个要求。
