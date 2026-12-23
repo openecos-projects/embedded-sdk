@@ -16,6 +16,9 @@ typedef struct {
     void *arg;
     bool initialized;
     volatile uint32_t events;
+    /* Progress outlives W1C event flags. Once disabled, BLOCK_TS is not a
+     * reliable indication of how many destination writes were committed. */
+    volatile enum { DMA_READY, DMA_RUNNING, DMA_DONE, DMA_UNKNOWN } progress;
 } channel_t;
 
 static channel_t channels[CHANNELS];
@@ -84,6 +87,7 @@ static void dma_irq(void *unused)
         if (!((done | error) & bit) || !s->callback) continue;
         uint32_t flags = (done & bit ? HAL_DMA_FLAG_COMPLETE : 0u) |
                          (error & bit ? HAL_DMA_FLAG_ERROR : 0u);
+        s->progress = flags & HAL_DMA_FLAG_ERROR ? DMA_UNKNOWN : DMA_DONE;
         clear(n, flags);
         cl1_dma_sync();
         s->events |= flags;
@@ -102,6 +106,7 @@ ecos_err_t hal_dma_init(hal_dma_channel_t n, const hal_dma_config_t *config)
     mask_channel(n, false);
     clear(n, ALL_FLAGS);
     channels[n].config = *config;
+    channels[n].progress = DMA_READY;
     channels[n].initialized = true;
     return ECOS_OK;
 }
@@ -130,6 +135,12 @@ ecos_err_t hal_dma_clear_flags(hal_dma_channel_t n, uint32_t flags)
     if (!flags || (flags & ~ALL_FLAGS)) return ECOS_ERR_INVALID_ARGUMENT;
     uint32_t status;
     __asm__ volatile("csrrci %0, mstatus, 8" : "=r"(status) :: "memory");
+    /* A polling client may acknowledge completion without reading count. */
+    if (channels[n].progress == DMA_RUNNING) {
+        uint32_t bit = 1u << n;
+        if (RAW_ERROR & bit) channels[n].progress = DMA_UNKNOWN;
+        else if (RAW_DONE & bit) channels[n].progress = DMA_DONE;
+    }
     clear(n, flags);
     channels[n].events &= ~(flags & HAL_DMA_FLAG_GLOBAL ? ALL_FLAGS : flags);
     if (status & 8u) __asm__ volatile("csrsi mstatus, 8" ::: "memory");
@@ -144,6 +155,7 @@ ecos_err_t hal_dma_set_count(hal_dma_channel_t n, uint16_t count)
     config.count = count;
     ECOS_RETURN_ON_ERROR(validate(&config));
     channels[n].config.count = count;
+    channels[n].progress = DMA_READY;
     return ECOS_OK;
 }
 
@@ -151,15 +163,24 @@ ecos_err_t hal_dma_get_count(hal_dma_channel_t n, uint16_t *count)
 {
     ECOS_RETURN_ON_ERROR(check(n));
     if (!count) return ECOS_ERR_INVALID_ARGUMENT;
+    const channel_t *s = &channels[n];
+    uint16_t total = s->config.count;
+    if (s->progress == DMA_READY) {
+        *count = total;
+        return ECOS_OK;
+    }
+    uint32_t active = ENABLE & (1u << n);
+    uint32_t transferred = CH(n, 0x1c) & 31u;
     uint32_t flags;
     ECOS_RETURN_ON_ERROR(hal_dma_get_flags(n, &flags));
-    uint16_t total = channels[n].config.count;
-    if (flags & HAL_DMA_FLAG_COMPLETE) *count = 0;
-    else if (!(ENABLE & (1u << n))) *count = total;
-    else {
-        uint32_t transferred = CH(n, 0x1c) & 31u;
+    if ((flags & HAL_DMA_FLAG_ERROR) || s->progress == DMA_UNKNOWN)
+        return ECOS_ERR_INVALID_STATE;
+    if ((flags & HAL_DMA_FLAG_COMPLETE) || s->progress == DMA_DONE)
+        *count = 0;
+    else if (!active)
+        return ECOS_ERR_INVALID_STATE;
+    else
         *count = transferred < total ? total - transferred : 0;
-    }
     return ECOS_OK;
 }
 
@@ -202,6 +223,7 @@ ecos_err_t hal_dma_start(hal_dma_channel_t n)
     mask_channel(n, false);
     clear(n, ALL_FLAGS);
     s->events = 0;
+    s->progress = DMA_RUNNING;
     CH(n, 0x00) = tx ? c->memory_address : c->peripheral_address;
     CH(n, 0x08) = tx ? c->peripheral_address : c->memory_address;
     CH(n, 0x18) = ctl;
@@ -223,6 +245,10 @@ ecos_err_t hal_dma_stop(hal_dma_channel_t n)
     while (ENABLE & (1u << n))
         if (cl1_elapsed_ms(start, 100)) return ECOS_ERR_TIMEOUT;
     cl1_dma_sync();
+    if (channels[n].progress == DMA_RUNNING) {
+        uint32_t bit = 1u << n;
+        channels[n].progress = (RAW_DONE & bit) && !(RAW_ERROR & bit) ? DMA_DONE : DMA_UNKNOWN;
+    }
     return ECOS_OK;
 }
 

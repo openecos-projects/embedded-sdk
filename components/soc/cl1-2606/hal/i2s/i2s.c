@@ -67,13 +67,14 @@ ecos_err_t cl1_i2s_stop(void)
     return ECOS_OK;
 }
 
-void cl1_i2s_deinit(void)
+ecos_err_t cl1_i2s_deinit(void)
 {
     if (enabled) {
         disable();
         enabled = 0;
-        cl1_aux_release(false);
     }
+    /* Also retry a failed release after the peripheral was stopped. */
+    return cl1_aux_release(false);
 }
 
 ecos_err_t cl1_i2s_set_dma(unsigned directions)

@@ -25,5 +25,6 @@ static inline bool cl1_elapsed_ms(uint32_t start, uint32_t ms)
 
 /* Both clients stop their peripheral before changing its clock. */
 ecos_err_t cl1_aux_clock(bool sd, uint32_t limit, uint32_t *actual);
-void cl1_aux_release(bool sd);
+/* Idempotent. A failed restore retains ownership for a subsequent retry. */
+ecos_err_t cl1_aux_release(bool sd);
 #endif

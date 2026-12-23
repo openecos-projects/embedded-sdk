@@ -38,6 +38,19 @@ int main(void)
     CHECK(hz == CONFIG_CL1_2606_OSC_HZ && ecos_clint_get_frequency_hz() == hz / 4u);
     CHECK(ecos_uart_init(ECOS_UART_PORT_0, &uart) == ECOS_OK);
     CHECK(ecos_timer_init(0, &period) == ECOS_OK);
+    /* Restart a latched period, then stop a second expired period. */
+    CHECK(ecos_timer_start(0) == ECOS_OK);
+    for (unsigned round = 0; round < 2; ++round) {
+        CHECK(ecos_clint_get_mtime(&start) == ECOS_OK);
+        while (ecos_timer_is_expired(0) == 0) {
+            CHECK(ecos_clint_get_mtime(&now) == ECOS_OK);
+            CHECK(now.low - start.low < hz / 40u);
+        }
+        CHECK(ecos_timer_is_expired(0) == 1);
+        if (round == 0) CHECK(ecos_timer_start(0) == ECOS_OK);
+        else CHECK(ecos_timer_stop(0) == ECOS_OK);
+        CHECK(ecos_timer_is_expired(0) == 0);
+    }
     CHECK(ecos_timer_register_callback(0, tick, (void *)1, 1) == ECOS_OK);
     CHECK(ecos_timer_deinit(0) == ECOS_ERR_BUSY);
     CHECK(ecos_clint_get_mtime(&start) == ECOS_OK);

@@ -79,7 +79,11 @@ ecos_err_t hal_timer_start(hal_timer_id_t timer)
     if (cl1_2606_timer_initialized[timer] == 0u)
         return ECOS_ERR_NOT_INITIALIZED;
 
-    TIMER_CONTROL(timer) |= TIMER_CONTROL_ENABLE;
+    /* Restart, even when already enabled. Mask the source while acknowledging
+     * the previous period, then restore the configured mode and IRQ mask. */
+    uint32_t control = TIMER_CONTROL(timer);
+    timer_stop_and_clear(timer);
+    TIMER_CONTROL(timer) = control | TIMER_CONTROL_ENABLE;
     __asm__ volatile("fence iorw, iorw" : : : "memory");
     return ECOS_OK;
 }
@@ -91,7 +95,9 @@ ecos_err_t hal_timer_stop(hal_timer_id_t timer)
     if (cl1_2606_timer_initialized[timer] == 0u)
         return ECOS_ERR_NOT_INITIALIZED;
 
-    TIMER_CONTROL(timer) &= ~TIMER_CONTROL_ENABLE;
+    uint32_t control = TIMER_CONTROL(timer);
+    timer_stop_and_clear(timer);
+    TIMER_CONTROL(timer) = control & ~TIMER_CONTROL_ENABLE;
     __asm__ volatile("fence iorw, iorw" : : : "memory");
     return ECOS_OK;
 }

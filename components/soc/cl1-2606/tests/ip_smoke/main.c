@@ -130,6 +130,9 @@ static int dma_test(void)
         CHECK(ecos_dma_get_count(i, &remaining) == ECOS_OK && remaining == 0);
         CHECK(ecos_dma_clear_flags(i, ECOS_DMA_FLAG_GLOBAL) == ECOS_OK);
         CHECK(ecos_dma_get_flags(i, &flags) == ECOS_OK && !flags);
+        CHECK(ecos_dma_get_count(i, &remaining) == ECOS_OK && remaining == 0);
+        CHECK(ecos_dma_set_count(i, 8) == ECOS_OK);
+        CHECK(ecos_dma_get_count(i, &remaining) == ECOS_OK && remaining == 8);
         CHECK(ecos_dma_deinit(i) == ECOS_OK);
         for (unsigned j = 32*i; j < 32*i+31; ++j) CHECK(rx[j] == tx[j]);
         CHECK(rx[32*i+31] == 0);
@@ -165,7 +168,7 @@ static int audio_test(void)
     }
 #endif
     CHECK(cl1_i2s_stop() == ECOS_OK);
-    cl1_i2s_deinit();
+    CHECK(cl1_i2s_deinit() == ECOS_OK);
     return 0;
 fail:
     return 1;
@@ -197,7 +200,7 @@ int main(void)
     CHECK(cl1_sdio_enable(1, false) == ECOS_OK);
     CHECK(cl1_sdio_readb(1, 0x12345, &value) == ECOS_ERR_IO);
     CHECK(!cl1_sd_status().ready && (cl1_sd_status().response & 0x100u));
-    cl1_sd_deinit();
+    CHECK(cl1_sd_deinit() == ECOS_OK);
 #elif !defined(CL1_SKIP_SD)
     CHECK(cl1_sd_init(CONFIG_CL1_2606_OSC_HZ, 1) == ECOS_OK);
     CHECK(cl1_sd_read(0, rx, 0, CL1_SD_PIO) == ECOS_ERR_INVALID_ARGUMENT);
@@ -224,7 +227,7 @@ int main(void)
     CHECK(cl1_sd_read(0, rx, 1, CL1_SD_SDMA) == ECOS_OK);
     for (unsigned i = 0; i < 128; ++i) CHECK(tx[i] == rx[i]);
 #endif
-    cl1_sd_deinit();
+    CHECK(cl1_sd_deinit() == ECOS_OK);
 #endif
     MAIL(0) = 0x5a5ac0de;
     return 0;

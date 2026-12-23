@@ -162,7 +162,10 @@ cl1-pll-report
 ## RTL 测试条件
 
 `tests/rtl_smoke` 是另一套仿真专用无板卡工程，使用 24 MHz、ISRAM preload 和 DSRAM
-结果邮箱。它会写仿真 EEPROM 的 `0x0010`、`0x0011`，不作为实板启动示例。
+结果邮箱。默认仅执行 I2C 探测，不写 EEPROM。仅在已确认使用 Verilator 直通时钟和 EEPROM 模型时，
+在测试工程副本的 `.ecos/project.config` 中启用 `CONFIG_CL1_2606_SIM_PLL_PASSTHROUGH=y`，
+并在 `ecos-example.yml` 中加入 `defines: [CL1_EEPROM_MODEL_WRITE_TEST]`，才会写读仿真 EEPROM 的
+`0x0010`、`0x0011`。不要将此镜像用于实板。
 
 ```sh
 work=$(mktemp -d)
@@ -180,5 +183,5 @@ hexdump -v -e '/4 "%08x\n"' "$work/app/build/cl1_smoke.bin" > "$work/app.mem"
 覆盖 `misa`、启动数据搬运、BSS、片内堆、时钟查询、CLINT、四路 Timer 轮询、Timer3 中断、
 GPIO 与 PLIC 映射及占用冲突、双 UART 初始化、UART0 发送、UART1 7E2 内部回环、
 SSI 默认与显式分频、帧宽、片选参数和 FIFO 边界、
-I2C NACK 和 EEPROM 写读。
+I2C NACK 和可选的 EEPROM 模型写读。
 此测试不验证 Flash 取指、动态 PLL 切换、外部 SDRAM 或 SD 卡读写。

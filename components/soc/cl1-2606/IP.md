@@ -24,7 +24,10 @@ SSI、I2S、MSHC 的传输函数使用轮询。无板级引脚分配、外部器
   整数倍的空间。驱动使用本版 CL1 的 `fence.i` 和 `fence` 语义维护缓存。
 - 轮询 `ecos_dma_get_flags` 时检查 COMPLETE 和 ERROR；不要只看剩余量。
   回调须在 start 前注册并使能全局中断，所有通道共享一个 PLIC 优先级（1–7）。
-  中断路径锁存标志，应用通过 `ecos_dma_clear_flags` 清除。释放通道用 deinit。
+  中断路径锁存标志，应用通过 `ecos_dma_clear_flags` 清除。清标志不重置已完成的进度。
+  `get_count` 在初始化或 `set_count` 后返回配置量，完成后返回 0；未确认完成的停止
+  或错误不推测实际写入量，返回 `ECOS_ERR_INVALID_STATE`。再次 start 是新传输，不是续传。
+  释放通道用 deinit。
 - 外设端必须固定地址，驱动根据 FIFO 地址及方向选择高有效握手。默认 TX/RX 请求号：
   UART0 0/1，UART1 2/3，I2C 4/5，I2S 6/7，SSI 8/9。未使用 `SSI_QSPI_DMA_REMAP`。
   应用还要配置对应 IP 的 DMA 请求使能、阈值和传输格式。不能把 DMA 完成当成串行总线空闲。
@@ -37,7 +40,8 @@ SSI、I2S、MSHC 的传输函数使用轮询。无板级引脚分配、外部器
 参数是采样率上限，`actual` 返回整数 Hz，可能低于目标值。PLL 的偶数分频超出
 2–254 时返回不支持。外部 Codec 若需要精确采样率，应先核对返回值与实测 BCLK。
 先 `cl1_i2s_write` 预装左右声道帧，再 `cl1_i2s_start`，接收用 `cl1_i2s_read`。
-读写返回实际完成帧数或负错误码，须处理短传输。结束时 stop、deinit。
+读写返回实际完成帧数或负错误码，须处理短传输；短传输不区分超时和 FIFO 异常。
+结束时 stop、deinit。检查 `cl1_i2s_deinit()` 返回值，时钟恢复失败后重复 deinit 重试。
 
 使用 DMA 时，先用 `cl1_i2s_set_dma` 选方向，按 `CL1_I2S_DMA_TX_ADDRESS` /
 `CL1_I2S_DMA_RX_ADDRESS` 配置通用 DMA，再启动。该方向的 PIO 返回 BUSY。
@@ -55,8 +59,8 @@ ecos_err_t read_first_sector(void)
     ecos_err_t rc = cl1_sd_init(20000000, 1);
     if (!rc) rc = cl1_sd_read(0, sector, 1, CL1_SD_SDMA);
     /* 失败时在重新初始化前读取 cl1_sd_status()。 */
-    cl1_sd_deinit();
-    return rc;
+    ecos_err_t recovery = cl1_sd_deinit();
+    return recovery != ECOS_OK ? recovery : rc;
 }
 ```
 
@@ -81,7 +85,10 @@ ecos_err_t read_first_sector(void)
   例如 24 MHz 输入、96 MHz PLL 时，指定 20 MHz 会得到 16 MHz，不能视为 20 MHz 实测。
 - `cl1_sd_status()` 返回最近命令、参数、响应、OCR、RCA（已左移 16 位）、位宽、
   时钟和错误现场。命令/数据失败时保存 `present/normal/error`，复位命令和数据线，
-  `ready=false`，重新识别后才能继续。不要自动重放失败写入。`error` 的 `0x10` 表示
+  `ready=false`，重新识别后才能继续。`operation_error` 保留原始操作错误；若恢复也失败，
+  优先返回 `recovery_error`。复位超时保留时钟并置 `reset_pending`，不得复用 SDMA 缓冲区。
+  重试 `cl1_sd_deinit()` 确认复位及辅助时钟归还成功；无法恢复时走板级复位流程。
+  不要自动重放失败写入。`error` 的 `0x10` 表示
   数据超时，`0x20` 表示数据 CRC；卡 DAT0 返回的 `101` 是线上 CRC 状态，和寄存器编码不同。
 
 ## 构建与验收

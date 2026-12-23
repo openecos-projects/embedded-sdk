@@ -13,6 +13,9 @@ typedef struct {
     uint16_t normal, error;
     uint8_t command, width, io_functions, io_caps;
     bool ready;
+    /* Do not reuse SDMA buffers until reset_pending clears. */
+    bool reset_pending;
+    ecos_err_t operation_error, recovery_error;
 } cl1_sd_status_t;
 
 /* One host, serialized calls. Frequencies are upper bounds. Sector size is 512. */
@@ -32,7 +35,8 @@ ecos_err_t cl1_sdio_read(unsigned function, uint32_t address, bool increment,
                          void *buffer, uint16_t bytes);
 ecos_err_t cl1_sdio_write(unsigned function, uint32_t address, bool increment,
                           const void *buffer, uint16_t bytes);
-void cl1_sd_deinit(void);
+/* Retry a pending reset or clock release; check the result before reuse. */
+ecos_err_t cl1_sd_deinit(void);
 cl1_sd_status_t cl1_sd_status(void);
 
 #ifdef __cplusplus

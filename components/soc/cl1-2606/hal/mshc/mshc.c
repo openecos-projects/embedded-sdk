@@ -32,12 +32,12 @@ static ecos_err_t fail(ecos_err_t err)
     sd.normal = NORMAL;
     sd.error = ERROR;
     sd.ready = false;
+    sd.operation_error = err;
+    sd.reset_pending = true;
     /* Preserve evidence and require re-identification after an uncertain write. */
-    RESET = 6u;
-    uint32_t start = REG_CLINT_MTIME_LOW;
-    while ((RESET & 6u) && !cl1_elapsed_ms(start, 100)) {}
-    cl1_sd_deinit();
-    return err;
+    if (!(RESET & 7u)) RESET = 6u;
+    ecos_err_t recovery = cl1_sd_deinit();
+    return recovery != ECOS_OK ? recovery : err;
 }
 
 static ecos_err_t wait_event(uint16_t mask)
@@ -91,8 +91,9 @@ static ecos_err_t set_clock(uint32_t hz)
     uint32_t actual;
     int rc = cl1_aux_clock(true, hz, &actual);
     if (rc != ECOS_OK) {
-        cl1_sd_deinit();
-        return rc;
+        sd.operation_error = rc;
+        ecos_err_t recovery = cl1_sd_deinit();
+        return recovery != ECOS_OK ? recovery : rc;
     }
     sd.clock_hz = actual;
     /* Pad CLK is driven by CRU, not by the SDHCI frequency-select field. */
@@ -132,20 +133,33 @@ ecos_err_t cl1_sd_set_width(unsigned width)
     return ECOS_OK;
 }
 
-void cl1_sd_deinit(void)
+ecos_err_t cl1_sd_deinit(void)
 {
+    sd.ready = false;
+    if (sd.reset_pending) {
+        uint32_t start = REG_CLINT_MTIME_LOW;
+        while (RESET & 7u) {
+            if (cl1_elapsed_ms(start, 100)) {
+                /* Keep the clock and ownership until reset is confirmed. */
+                sd.recovery_error = ECOS_ERR_TIMEOUT;
+                return sd.recovery_error;
+            }
+        }
+        cl1_dma_sync();
+        sd.reset_pending = false;
+    }
     CLOCK = 0;
     SD8(0x29) = 0;
-    sd.ready = false;
     sd.clock_hz = 0;
-    cl1_aux_release(true);
+    sd.recovery_error = cl1_aux_release(true);
+    return sd.recovery_error;
 }
 
 static ecos_err_t host_init(uint32_t transfer_hz, unsigned width)
 {
     if ((width != 1 && width != 4) || transfer_hz < 100000u || transfer_hz > 25000000u)
         return ECOS_ERR_INVALID_ARGUMENT;
-    cl1_sd_deinit();
+    ECOS_RETURN_ON_ERROR(cl1_sd_deinit());
     sd = (cl1_sd_status_t){ .width = 1 };
     RESET = 7u;
     uint32_t start = REG_CLINT_MTIME_LOW;
@@ -176,7 +190,10 @@ static ecos_err_t select_card(uint32_t transfer_hz, unsigned width)
     if (sd.io_functions) ECOS_RETURN_ON_ERROR(cl1_sdio_readb(0, 8, &sd.io_caps));
     ecos_err_t rc = cl1_sd_set_width(width);
     if (!rc) rc = cl1_sd_set_clock(transfer_hz);
-    if (rc != ECOS_OK) cl1_sd_deinit();
+    if (rc != ECOS_OK && sd.ready) {
+        sd.operation_error = rc;
+        ECOS_RETURN_ON_ERROR(cl1_sd_deinit());
+    }
     return rc;
 }
 

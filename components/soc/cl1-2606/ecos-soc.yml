@@ -123,6 +123,7 @@ build:
     - size
     - compile_commands
 capabilities:
+  - cl1-2606-clock
   - dma
   - cl1-2606-i2s
   - cl1-2606-mshc

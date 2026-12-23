@@ -86,11 +86,16 @@ int main(void)
     CHECK(REG(0x10030014) == 120);
     CHECK(hal_i2c_probe(0, 0x56) == 0);
     CHECK(hal_i2c_probe(0, 0x57) == 1);
+#ifdef CL1_EEPROM_MODEL_WRITE_TEST
+#ifndef CONFIG_CL1_2606_SIM_PLL_PASSTHROUGH
+#error "EEPROM writes require the Verilator model configuration"
+#endif
     const uint8_t payload[] = {0, 16, 0x55, 0xaa};
     uint8_t rx[2];
     CHECK(hal_i2c_write(0, 0x57, payload, sizeof payload) == 0);
     CHECK(hal_i2c_write_read(0, 0x57, payload, 2, rx, 2) == 0);
     CHECK(rx[0] == 0x55 && rx[1] == 0xaa);
+#endif
     CHECK(hal_i2c_deinit(0) == 0);
     const hal_timer_config_t period = {100};
     CHECK(hal_timer_init(3, &period) == 0);

@@ -44,7 +44,7 @@ int main(void)
     CHECK(cl1_i2s_init(CL1_I2S_TX, 750000u, &rate), ECOS_OK);
     CHECK(ecos_rcu_pll_apply(0, &c), ECOS_ERR_BUSY);
     CHECK(cl1_clock_use_reference(), ECOS_ERR_BUSY);
-    cl1_i2s_deinit();
+    CHECK(cl1_i2s_deinit(), ECOS_OK);
     CHECK(CRU(0x10), div);
     CHECK(CRU(0x40), od);
     CHECK(CRU(0x48), n);
@@ -63,7 +63,7 @@ int main(void)
     CHECK(cl1_sd_status().ready, false);
     CHECK(CRU(0x40), od);
     CHECK(CRU(0x14), aux);
-    cl1_sd_deinit();
+    CHECK(cl1_sd_deinit(), ECOS_OK);
 #endif
     __asm__ volatile("csrsi mstatus, 8" ::: "memory");
 #if defined(CL1_PLL_FAULT_TEST) || defined(CL1_PLL_TIMEOUT_TEST)

@@ -4,4 +4,4 @@ name: CL1-2606 clock monitoring and recovery
 cmake_target: ecos::cl1_2606::clock
 include_dirs: [include]
 dependencies: [driver-rcu]
-requires: [rcu]
+requires: [rcu, cl1-2606-clock]

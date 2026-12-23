@@ -388,9 +388,10 @@ ecos_err_t cl1_aux_clock(bool sd, uint32_t limit, uint32_t *actual)
     return rc;
 }
 
-void cl1_aux_release(bool sd)
+ecos_err_t cl1_aux_release(bool sd)
 {
     uint32_t irq = irq_save();
-    (void)aux_locked(sd, 0, NULL);
+    ecos_err_t rc = aux_locked(sd, 0, NULL);
     irq_restore(irq);
+    return rc;
 }

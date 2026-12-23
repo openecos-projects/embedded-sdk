@@ -17,7 +17,8 @@ typedef struct { int16_t left, right; } cl1_i2s_frame_t;
 ecos_err_t cl1_i2s_init(unsigned directions, uint32_t max_rate_hz, uint32_t *rate_hz);
 ecos_err_t cl1_i2s_start(void);
 ecos_err_t cl1_i2s_stop(void);
-void cl1_i2s_deinit(void);
+/* On clock restoration failure the interface is stopped; retry deinit. */
+ecos_err_t cl1_i2s_deinit(void);
 int cl1_i2s_write(const cl1_i2s_frame_t *frames, size_t count);
 int cl1_i2s_read(cl1_i2s_frame_t *frames, size_t count);
 ecos_err_t cl1_i2s_set_dma(unsigned directions);
