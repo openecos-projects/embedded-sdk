@@ -226,7 +226,8 @@ def build_project(
         f"-DCMAKE_MAKE_PROGRAM={_cmake_path(ninja)}",
         f"-DCMAKE_TOOLCHAIN_FILE={_cmake_path(toolchain_file)}",
         f"-DECOS_TOOLCHAIN_ROOT={_cmake_path(toolchain_root)}",
-        f"-DECOS_TARGET_DIR={_cmake_path(target_root)}",
+        # Only application CMake wrappers use this to include the selected Target.
+        *([f"-DECOS_TARGET_DIR={_cmake_path(target_root)}"] if build_file.parent == root else []),
         f"-DECOS_PROJECT_CONFIG={_cmake_path(project_config)}",
         "-DFIRMWARE_NAME=retrosoc_fw",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",

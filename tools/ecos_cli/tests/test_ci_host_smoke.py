@@ -10,6 +10,23 @@ from tools import ci_host_smoke
 
 
 class CiBoardSelectionTest(unittest.TestCase):
+    def test_warnings_only_allow_reviewed_fcc_segment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            (project / "build").mkdir()
+            artifact = project / "build/artifacts.json"
+            warning = "ld: warning: fw.elf has a LOAD segment with RWX permissions"
+            for target, flags in (("ysyx-c2", 7), ("ysyx-c2", 5), ("other", 7)):
+                artifact.write_text(json.dumps({"project": {"target": target},
+                                                "elf": {"segments": [{"flags": flags}]}}))
+                if target == "ysyx-c2" and flags == 7:
+                    ci_host_smoke._check_warnings(warning, project)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        ci_host_smoke._check_warnings(warning, project)
+                with self.assertRaises(RuntimeError):
+                    ci_host_smoke._check_warnings(warning + "\nfile.c: warning: unexpected", project)
+
     def test_builds_only_selected_boards_and_compatible_examples(self):
         boards = ["starrysky-l4-c1", "starrysky-t1-pico", "starrysky-c2"]
         builds = []
@@ -23,14 +40,14 @@ class CiBoardSelectionTest(unittest.TestCase):
                     {"name": "c2-only", "supported_boards": ["starrysky-c2"]},
                 ]}
             if args[:2] == ["board", "describe"]:
-                return {"cpu": {"march": "rv32im", "abi": "ilp32"}}
+                return {"target": "demo", "cpu": {"march": "rv32im", "abi": "ilp32"}}
             if args[:2] == ["project", "create"]:
                 project = Path(args[args.index("--path") + 1]) / args[args.index("--name") + 1]
                 board = args[args.index("--board") + 1]
                 builds.append((board, args[2]))
                 (project / "build").mkdir(parents=True)
                 (project / "build/artifacts.json").write_text(json.dumps({
-                    "project": {"board": board},
+                    "project": {"board": board, "target": "demo"},
                     "firmware": {"isa": "rv32im", "abi": "ilp32"},
                     "elf": {"class": "ELF32"},
                 }))

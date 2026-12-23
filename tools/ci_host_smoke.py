@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,21 @@ except ModuleNotFoundError:  # Support importing this script as tools.ci_host_sm
 SDK_ROOT = Path(__file__).resolve().parent.parent
 CLI_SOURCE = SDK_ROOT / "tools/ecos.py"
 PYTHON_SOURCE = SDK_ROOT / "tools/ecos_cli/src"
+
+
+def _check_warnings(stderr: str, project: Path) -> None:
+    warnings = [line for line in stderr.splitlines() if re.search(r"\bwarning:", line, re.I)]
+    if not warnings:
+        return
+    artifact = json.loads((project / "build/artifacts.json").read_text(encoding="utf-8"))
+    # The CLI has already validated C2's isolated .fcc_exec NOLOAD buffer.
+    if (artifact["project"]["target"] == "ysyx-c2" and len(warnings) == 1
+            and any(s["flags"] & 3 == 3 for s in artifact["elf"]["segments"])
+            and re.search(r"\bld(?:\.exe)?: warning: .+\.elf has a LOAD segment with RWX permissions$",
+                          warnings[0])):
+        print(f"Reviewed FCC execution buffer: {warnings[0]}", flush=True)
+        return
+    raise RuntimeError(f"unreviewed firmware warnings in {project.name}:\n" + "\n".join(warnings))
 
 
 def _json_command(
@@ -54,6 +70,8 @@ def _json_command(
             f"{' '.join(args)} failed ({result.returncode}):\n"
             f"{result.stdout}\n{result.stderr}"
         )
+    if args[0] == "build":
+        _check_warnings(result.stderr, Path(args[args.index("--project") + 1]))
     data = payload.get("data")
     if not isinstance(data, dict):
         raise RuntimeError(f"{' '.join(args)} returned no data")
@@ -191,6 +209,7 @@ def _build_matrix(
             expected_class = "ELF32" if cpu["march"].startswith("rv32") else "ELF64"
             if (
                 artifact["project"]["board"] != board_id
+                or artifact["project"]["target"] != board["target"]
                 or artifact["firmware"]["isa"] != cpu["march"]
                 or artifact["firmware"]["abi"] != cpu["abi"]
                 or artifact["elf"]["class"] != expected_class

@@ -52,7 +52,7 @@ active SDK、工程 pin 或工具链配置。
 - L4C1、L4C2、L4C3 的共享 HAL、独立 RNG、镜像布局及链接测试；
 - CL1-2606 的五个无板卡工程和两种启动入口，参阅 [Target 文档](../components/soc/cl1-2606/README.md)；
 - 未拉取 AM 时构建普通 `hello`，初始化公开子模块后分别构建 `hello` 和 `am-hello`。发布归档保留 `environments/README.md` 并排除 `environments/abstract-machine`；
-- 按 `ecos project list` 的兼容列表创建并无头构建 CH32V103 示例，验证 ELF / ISA / ABI / 容量契约；
+- Ubuntu x64 通过 `python tools/ci_host_smoke.py --all-examples` 构建已发现的全部兼容组合，含 RV64、AM 和 CH32V103。CH32V103 结果并入 `ci-report.json` 与固件矩阵。示例编译出现未审核警告即失败；仅允许通过 ELF 校验的 C2 FCC 专用执行段警告；
 - 发布路径完整性，确认 CH32 Target/Board、公共 Driver/HAL、示例、Skill 与其显式
   安装器进入 SDK 包，用户 BSP、测试工程和内部资料不进入制品；
 - 开发通道不能作为正式版本发布，RC / 正式标签必须与清单精确匹配；

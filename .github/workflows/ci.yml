@@ -40,23 +40,11 @@ jobs:
       - name: Install SDK, run CLI tests, and build in a Unicode path
         if: matrix.runner != 'ubuntu-24.04'
         run: python tools/ci_host_smoke.py --report ci-report.json
-      - name: Build and package compatible examples for StarrySky boards
+      - name: Build and package every compatible Board / Example pair
         if: matrix.runner == 'ubuntu-24.04'
         run: >-
-          python tools/ci_host_smoke.py
-          --board starrysky-l4-c1
-          --board starrysky-l4-c2
-          --board starrysky-l4-c3
-          --board starrysky-t1-pico
-          --board starrysky-c2
-          --board starrysky-l5
+          python tools/ci_host_smoke.py --all-examples
           --report ci-report.json --firmware-dir ci-firmware
-      - name: Build experimental CH32V103 peripheral and PFIC interrupt examples
-        if: matrix.runner == 'ubuntu-24.04'
-        run: >-
-          python tools/ci_host_smoke.py
-          --skip-tests --board ch32v103c8t6
-          --report ch32v103-ci-report.json
       - uses: actions/upload-artifact@v4
         with:
           name: ecos-ci-${{ matrix.runner }}
@@ -67,12 +55,6 @@ jobs:
         with:
           name: ecos-firmware-matrix-${{ github.sha }}
           path: ci-firmware
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: matrix.runner == 'ubuntu-24.04'
-        with:
-          name: ecos-ci-ch32v103-${{ github.sha }}
-          path: ch32v103-ci-report.json
           if-no-files-found: error
 
   python-minimum:
