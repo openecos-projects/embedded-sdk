@@ -1,8 +1,7 @@
 #include "ecos/hal/archinfo.h"
-#include "hal_archinfo.h"
 #include "ysyx_2611_soc.h"
 
-#include <stdio.h>
+#include <stddef.h>
 
 static int archinfo_id_is_valid(hal_archinfo_id_t id)
 {
@@ -25,37 +24,4 @@ ecos_err_t hal_archinfo_get_chip_id(hal_archinfo_id_t id, uint64_t *value)
 
     *value = ((uint64_t)REG_ARCHINFO_0_IDH << 32) | REG_ARCHINFO_0_IDL;
     return ECOS_OK;
-}
-
-/* ---- SDK 2.x compatibility API ---- */
-
-void hal_archinfo_info(void) {
-    printf("SYS: %x IDL: %x IDH: %x\n",
-           (unsigned int)REG_ARCHINFO_0_SYS,
-           (unsigned int)REG_ARCHINFO_0_IDL,
-           (unsigned int)REG_ARCHINFO_0_IDH);
-}
-
-void hal_archinfo_set_sys(uint32_t val) {
-    REG_ARCHINFO_0_SYS = val;
-}
-
-void hal_archinfo_set_idl(uint32_t val) {
-    REG_ARCHINFO_0_IDL = val;
-}
-
-void hal_archinfo_set_idh(uint32_t val) {
-    REG_ARCHINFO_0_IDH = val;
-}
-
-uint32_t hal_archinfo_get_sys(void) {
-    return REG_ARCHINFO_0_SYS;
-}
-
-uint32_t hal_archinfo_get_idl(void) {
-    return REG_ARCHINFO_0_IDL;
-}
-
-uint32_t hal_archinfo_get_idh(void) {
-    return REG_ARCHINFO_0_IDH;
 }

@@ -1,5 +1,4 @@
 #include "ecos/hal/crc.h"
-#include "hal_crc.h"
 #include "ysyx_2512_1_soc.h"
 
 #include <stddef.h>
@@ -54,26 +53,4 @@ ecos_err_t hal_crc_read(hal_crc_id_t id, uint32_t *result)
 
     *result = REG_CRC_0_DATA;
     return ECOS_OK;
-}
-
-/* ---- SDK 2.x compatibility API ---- */
-
-void hal_crc_set_ctrl(uint32_t val) {
-    REG_CRC_0_CTRL = val;
-}
-
-void hal_crc_set_init(uint32_t val) {
-    REG_CRC_0_INIT = val;
-}
-
-void hal_crc_set_xorv(uint32_t val) {
-    REG_CRC_0_XORV = val;
-}
-
-void hal_crc_set_data(uint32_t val) {
-    REG_CRC_0_DATA = val;
-}
-
-uint32_t hal_crc_get_val(void) {
-    return REG_CRC_0_DATA;
 }

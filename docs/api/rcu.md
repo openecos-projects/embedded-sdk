@@ -123,4 +123,3 @@ int main(void)
 - ysyx-2512-1 与 ysyx-2512-2 提供 RDIV/CTRL 接口，PLL 接口返回
   `ECOS_ERR_UNSUPPORTED`；cl1-2512（T1-Pico）提供 PLL 接口，
   `ecos_rcu_init()`/`ecos_rcu_deinit()` 返回 `ECOS_ERR_UNSUPPORTED`。
-- 不要与 2.x 遗留头文件 `hal/rcu/hal_rcu.h` 混用。

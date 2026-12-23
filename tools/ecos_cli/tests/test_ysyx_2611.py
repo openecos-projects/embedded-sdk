@@ -41,7 +41,6 @@ class Ysyx2611Test(unittest.TestCase):
             command = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                        "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                        "-I" + str(SOC / "include"),
-                       "-I" + str(SDK_ROOT / "hal/pwm"),
                        "-I" + str(SDK_ROOT / "components/core/include")]
             for peripheral in ("gpio", "uart", "timer", "clint", "qspi", "pwm"):
                 command += ["-I" + str(SDK_ROOT / "hal" / peripheral / "include"),

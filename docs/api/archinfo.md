@@ -55,4 +55,3 @@ int main(void)
 - SYS/IDL/IDH 字段的具体编码由 SoC 定义，SDK 不做解释。
 - ysyx-c2、ysyx-l3-1、ysyx-2512-1 与 ysyx-2512-2 提供该 IP；
   CL1-2512（T1-Pico）没有。
-- 不要与 2.x 遗留头文件 `hal/archinfo/hal_archinfo.h` 混用。

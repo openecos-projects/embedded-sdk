@@ -67,4 +67,3 @@ int main(void)
 - 播种后建议给硬件若干周期再读取第一个值（示例中用 `ecos_timer_delay_ms`
   延时 1 ms）。
 - ysyx-l3-1、ysyx-2512-1 与 ysyx-2512-2 提供该 IP；CL1-2512（T1-Pico）没有。
-- 不要与 2.x 遗留头文件 `hal/rng/hal_rng.h` 混用。

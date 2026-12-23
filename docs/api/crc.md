@@ -73,4 +73,3 @@ int main(void)
   默认配置是板测验证过的组合，修改 `mode` 前请查阅数据手册。
 - 每轮计算从 `ecos_crc_init()` 开始；连续计算需重新 init。
 - ysyx-l3-1、ysyx-2512-1 与 ysyx-2512-2 提供该 IP；CL1-2512（T1-Pico）没有。
-- 不要与 2.x 遗留头文件 `hal/crc/hal_crc.h` 混用。

@@ -56,21 +56,18 @@ build:
       - ../../../hal/clint/include
     archinfo:
       - ../../../hal/archinfo/include
-      - ../../../hal/archinfo
     crc:
       - ../../../hal/crc/include
-      - ../../../hal/crc
     gpio:
       - ../../../hal/gpio/include
     i2c:
       - ../../../hal/i2c/include
     pwm:
-      - ../../../hal/pwm
+      - ../../../hal/pwm/include
     qspi:
       - ../../../hal/qspi/include
     rng:
       - ../../../hal/rng/include
-      - ../../../hal/rng
     rcu:
       - ../../../hal/rcu/include
     rtc:

@@ -1,6 +1,5 @@
 #include "ecos/hal/pwm.h"
 
-#include "hal_pwm.h"
 #include "ysyx_2512_2_soc.h"
 
 #include <stddef.h>
@@ -72,14 +71,6 @@ static void pwm_configure_channel_pin(hal_pwm_id_t pwm,
 
     REG_GPIO_1_IOFCFG |= bit;
     REG_GPIO_1_PINMUX &= ~bit;
-}
-
-static void pwm_configure_all_pins(void)
-{
-    uint32_t pins = (uint32_t)0xFFu << PWM_GPIO1_PIN_BASE;
-
-    REG_GPIO_1_IOFCFG |= pins;
-    REG_GPIO_1_PINMUX &= ~pins;
 }
 
 static uint32_t pwm_scale_percent(uint32_t value, uint8_t percent)
@@ -217,54 +208,4 @@ ecos_err_t hal_pwm_stop(hal_pwm_id_t pwm)
         return result;
     *registers.control = PWM_CONTROL_STOP;
     return ECOS_OK;
-}
-
-/* SDK 2.x compatibility wrappers for existing L4 projects and devices. */
-uint8_t pwm_hal_init(void *hal, uint8_t timer_id, pwm_config_t *config)
-{
-    ecos_err_t result;
-
-    (void)hal;
-    if (config == NULL || !pwm_id_is_valid((hal_pwm_id_t)timer_id))
-        return 1u;
-
-    pwm_configure_all_pins();
-    result = pwm_init_registers(
-        (hal_pwm_id_t)timer_id, config->pscr, config->cmp, config->cmp
-    );
-    if (result == ECOS_OK)
-        pwm_period_ticks[timer_id] = config->cmp;
-    return result == ECOS_OK ? 0u : 1u;
-}
-
-uint8_t pwm_hal_set_compare(void *hal,
-                            uint8_t timer_id,
-                            pwm_channel_t channel,
-                            uint32_t compare)
-{
-    pwm_registers_t registers;
-    int result;
-
-    (void)hal;
-    if (!pwm_id_is_valid((hal_pwm_id_t)timer_id) ||
-        channel < PWM_CH0 || channel >= PWM_CH_MAX)
-        return 1u;
-
-    result = pwm_get_registers((hal_pwm_id_t)timer_id, &registers);
-    if (result != ECOS_OK)
-        return 1u;
-    *registers.duty[channel] = compare;
-    return 0u;
-}
-
-uint8_t pwm_hal_enable(void *hal, uint8_t timer_id)
-{
-    (void)hal;
-    return hal_pwm_start((hal_pwm_id_t)timer_id) == ECOS_OK ? 0u : 1u;
-}
-
-uint8_t pwm_hal_disable(void *hal, uint8_t timer_id)
-{
-    (void)hal;
-    return hal_pwm_stop((hal_pwm_id_t)timer_id) == ECOS_OK ? 0u : 1u;
 }
