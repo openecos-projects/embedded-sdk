@@ -1,5 +1,5 @@
 #include "ecos/hal/gpio.h"
-#include "ysyx_2512_1_soc.h"
+#include "ysyx_2512_soc.h"
 
 #include <stddef.h>
 

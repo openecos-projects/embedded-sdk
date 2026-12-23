@@ -19,6 +19,27 @@ class HalContractTest(unittest.TestCase):
     def test_no_module_root_headers(self):
         self.assertEqual(sorted(HAL.glob("*/*.h")), [])
 
+    def test_no_retired_uart_options(self):
+        legacy = re.compile(r"^\s*(?:menu)?config\s+DRIVER_(?:SYS|HP)_UART\b", re.M)
+        for path in (SDK / "components/soc").glob("*/Kconfig"):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), legacy, str(path))
+
+    def test_2512_backend_selection(self):
+        soc = SDK / "components/soc"
+        family = soc / "ysyx-2512-common"
+        shared = ("archinfo", "crc", "gpio", "i2c", "pwm", "qspi", "rcu", "rtc", "timer", "uart")
+        for target in (soc / "ysyx-2512-1", soc / "ysyx-2512-2"):
+            build = yaml.safe_load((target / "ecos-soc.yml").read_text(encoding="utf-8"))["build"]
+            includes = {(target / entry).resolve() for entry in build["include_dirs"]}
+            self.assertIn(family / "include", includes)
+            for name in (*shared, "rng"):
+                with self.subTest(target=target.name, capability=name):
+                    root = target if name == "rng" else family
+                    expected = root / "hal" / name / f"{name}.c"
+                    self.assertTrue(expected.is_file(), expected)
+                    sources = build["capability_sources"][name]
+                    self.assertEqual([(target / item).resolve() for item in sources], [expected])
+
     def test_no_legacy_timer_wrappers(self):
         legacy = re.compile(r"\b(?:hal_delay_(?:us|ms|s)|hal_sys_tick_init|hal_get_sys_tick|delay_ms)\s*\(")
         for path in (SDK / "components/soc").glob("*/hal/timer/timer.c"):

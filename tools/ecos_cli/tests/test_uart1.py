@@ -46,18 +46,16 @@ class Uart1Test(unittest.TestCase):
     @unittest.skipUnless(shutil.which("cc"), "a host C compiler is required")
     def test_2512_uart_registers(self):
         uart = SDK_ROOT / "hal/uart"
-        for target in ("ysyx-2512-1", "ysyx-2512-2"):
-            with self.subTest(target=target), tempfile.TemporaryDirectory() as directory:
-                path = Path(directory)
-                # Only substitute the MMIO definitions. Compile the production backend.
-                header = path / (target.replace("-", "_") + "_soc.h")
-                shutil.copyfile(uart / "tests/uart_2512_registers.h", header)
-                executable = path / "uart-test"
-                subprocess.run([
-                    "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
-                    "-DCONFIG_CPU_FREQ_MHZ=50", "-I", str(path),
-                    "-I", str(uart / "include"), "-I", str(SDK_ROOT / "components/core/include"),
-                    str(SDK_ROOT / "components/soc" / target / "hal/uart/uart.c"),
-                    str(uart / "tests/test_uart_2512.c"), "-o", str(executable),
-                ], check=True)
-                subprocess.run([str(executable)], check=True, timeout=5)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            # Only substitute the MMIO definitions. Compile the shared production backend.
+            shutil.copyfile(uart / "tests/uart_2512_registers.h", path / "ysyx_2512_soc.h")
+            executable = path / "uart-test"
+            subprocess.run([
+                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                "-DCONFIG_CPU_FREQ_MHZ=50", "-I", str(path),
+                "-I", str(uart / "include"), "-I", str(SDK_ROOT / "components/core/include"),
+                str(SDK_ROOT / "components/soc/ysyx-2512-common/hal/uart/uart.c"),
+                str(uart / "tests/test_uart_2512.c"), "-o", str(executable),
+            ], check=True)
+            subprocess.run([str(executable)], check=True, timeout=5)

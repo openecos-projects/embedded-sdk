@@ -127,7 +127,7 @@ class StarrySkyL4C1BuildTest(unittest.TestCase):
                 (SDK_ROOT / "drivers/i2c/src/i2c.c").resolve(), compiled_sources
             )
             self.assertIn(
-                (SDK_ROOT / "components/soc/ysyx-2512-1/hal/i2c/i2c.c").resolve(),
+                (SDK_ROOT / "components/soc/ysyx-2512-common/hal/i2c/i2c.c").resolve(),
                 compiled_sources,
             )
             text = firmware.with_suffix(".txt").read_text(encoding="utf-8")
@@ -191,16 +191,19 @@ class StarrySkyL4C1BuildTest(unittest.TestCase):
             self.assertIn("#define ECOS_BOARD_DISPLAY_RESET_PIN 30u", resources)
             self.assertIn("#define ECOS_BOARD_DISPLAY_BACKLIGHT_PIN 31u", resources)
             compile_commands = project_root / "build" / "compile_commands.json"
-            compiled_sources = {
-                Path(item["file"]).resolve()
+            commands = {
+                Path(item["file"]).resolve(): item["command"].split()
                 for item in json.loads(compile_commands.read_text(encoding="utf-8"))
             }
+            qspi = SDK_ROOT / "components/soc/ysyx-2512-common/hal/qspi/qspi.c"
             for source in (
                 SDK_ROOT / "drivers/qspi/src/qspi.c",
                 SDK_ROOT / "devices/st7735/src/ecos_st7735.c",
-                SDK_ROOT / "components/soc/ysyx-2512-1/hal/qspi/qspi.c",
+                qspi,
             ):
-                self.assertIn(source.resolve(), compiled_sources)
+                self.assertIn(source.resolve(), commands)
+            optimizations = [arg for arg in commands[qspi.resolve()] if arg.startswith("-O")]
+            self.assertEqual(optimizations[-1:], ["-O0"])
             text = firmware.with_suffix(".txt").read_text(encoding="utf-8")
             for symbol in (
                 "<main>",
@@ -258,7 +261,7 @@ class StarrySkyL4C1BuildTest(unittest.TestCase):
                 (SDK_ROOT / "drivers/pwm/src/pwm.c").resolve(), compiled_sources
             )
             self.assertIn(
-                (SDK_ROOT / "components/soc/ysyx-2512-1/hal/pwm/pwm.c").resolve(),
+                (SDK_ROOT / "components/soc/ysyx-2512-common/hal/pwm/pwm.c").resolve(),
                 compiled_sources,
             )
             text = firmware.with_suffix(".txt").read_text(encoding="utf-8")
@@ -376,7 +379,7 @@ class StarrySkyL4C1BuildTest(unittest.TestCase):
                 (SDK_ROOT / "drivers/timer/src/timer.c").resolve(), compiled_sources
             )
             self.assertIn(
-                (SDK_ROOT / "components/soc/ysyx-2512-1/hal/timer/timer.c").resolve(),
+                (SDK_ROOT / "components/soc/ysyx-2512-common/hal/timer/timer.c").resolve(),
                 compiled_sources,
             )
             self.assertIn(
@@ -457,7 +460,7 @@ class StarrySkyL4C1BuildTest(unittest.TestCase):
                 (SDK_ROOT / "drivers/gpio/src/gpio.c").resolve(), compiled_sources
             )
             self.assertIn(
-                (SDK_ROOT / "components/soc/ysyx-2512-1/hal/gpio/gpio.c").resolve(),
+                (SDK_ROOT / "components/soc/ysyx-2512-common/hal/gpio/gpio.c").resolve(),
                 compiled_sources,
             )
             self.assertIn(

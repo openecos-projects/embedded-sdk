@@ -1,5 +1,5 @@
 #include "ecos/hal/uart.h"
-#include "ysyx_2512_2_soc.h"
+#include "ysyx_2512_soc.h"
 
 #include <limits.h>
 

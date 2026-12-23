@@ -1,9 +1,18 @@
-# StarrySky L4 启动与链接布局
+# StarrySky L4 共享 HAL、启动与链接布局
 
 L4-C1、L4-C2 使用 `ysyx-2512-1`，L4-C3 使用 `ysyx-2512-2`。两个 Target 各自定义
 CPU、内存、外设能力和工具链。它们通过 `ecos-soc.yml` 引用本目录的启动代码和
 [链接脚本](linker/sections.lds)，通过各自的 `CMakeLists.txt` 引用
 [固件构建规则](cmake/firmware.cmake)。旧的独立 `flash.ld` 未用于 L4 启动，已移除。
+
+## 外设实现
+
+两个 Target 通过 `build.capability_sources` 按需选择 [共享 HAL](hal/) 中的 ARCHINFO、CRC、
+GPIO、I2C、PWM、QSPI、RCU、RTC、Timer 和 UART 后端。寄存器定义集中在
+[ysyx_2512_soc.h](include/ysyx_2512_soc.h)，原 Target 头文件保留为兼容入口。
+
+RNG 仍由各 Target 单独实现。`ysyx-2512-1` 先使能再写种子，`ysyx-2512-2` 先写种子再使能。
+引入新的硬件差异时，可在对应 Target 的清单中单独选择后端。
 
 ## 内存与启动
 

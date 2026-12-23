@@ -1,10 +1,10 @@
 #include "ecos/hal/i2c.h"
-#include "ysyx_2512_2_soc.h"
+#include "ysyx_2512_soc.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
-#define YSYX_2512_2_I2C_COUNT 1u
+#define YSYX_2512_I2C_COUNT 1u
 #define I2C_GPIO0_SCL_PIN 27u
 #define I2C_GPIO0_SDA_PIN 28u
 #define I2C_GPIO0_PINS (((uint32_t)1u << I2C_GPIO0_SCL_PIN) | \
@@ -21,11 +21,11 @@
 #define I2C_STATUS_TRANSFER_IN_PROGRESS 0x02u
 #define I2C_TRANSFER_TIMEOUT 100000u
 
-static uint8_t i2c_initialized[YSYX_2512_2_I2C_COUNT];
+static uint8_t i2c_initialized[YSYX_2512_I2C_COUNT];
 
 static int i2c_id_is_valid(hal_i2c_id_t i2c)
 {
-    return i2c < YSYX_2512_2_I2C_COUNT;
+    return i2c < YSYX_2512_I2C_COUNT;
 }
 
 static void i2c_configure_pins(void)
@@ -112,7 +112,7 @@ static ecos_err_t i2c_start(uint8_t address, uint8_t read_direction)
 
 int hal_i2c_get_instance_count(void)
 {
-    return (int)YSYX_2512_2_I2C_COUNT;
+    return (int)YSYX_2512_I2C_COUNT;
 }
 
 ecos_err_t hal_i2c_init(hal_i2c_id_t i2c,

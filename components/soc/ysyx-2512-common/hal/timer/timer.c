@@ -1,6 +1,6 @@
 #include "ecos/hal/timer.h"
 #include "ecos/hal/timer_interrupt.h"
-#include "ysyx_2512_1_soc.h"
+#include "ysyx_2512_soc.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -11,7 +11,7 @@
 
 #define TIMER_CONTROL_STOP  0x00u
 #define TIMER_CONTROL_START 0x0Du
-#define YSYX_2512_1_TIMER_COUNT 4u
+#define YSYX_2512_TIMER_COUNT 4u
 
 typedef struct {
     volatile uint32_t *control;
@@ -20,11 +20,11 @@ typedef struct {
     volatile uint32_t *status;
 } timer_registers_t;
 
-static uint8_t timer_initialized[YSYX_2512_1_TIMER_COUNT];
+static uint8_t timer_initialized[YSYX_2512_TIMER_COUNT];
 
 static int timer_id_is_valid(hal_timer_id_t timer)
 {
-    return timer < YSYX_2512_1_TIMER_COUNT;
+    return timer < YSYX_2512_TIMER_COUNT;
 }
 
 static int timer_get_registers(hal_timer_id_t timer,
@@ -74,7 +74,7 @@ static void timer_stop_and_clear(const timer_registers_t *registers)
 
 int hal_timer_get_instance_count(void)
 {
-    return (int)YSYX_2512_1_TIMER_COUNT;
+    return (int)YSYX_2512_TIMER_COUNT;
 }
 
 ecos_err_t hal_timer_init(hal_timer_id_t timer,

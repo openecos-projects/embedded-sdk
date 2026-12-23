@@ -1,5 +1,5 @@
 #include "ecos/hal/qspi.h"
-#include "ysyx_2512_2_soc.h"
+#include "ysyx_2512_soc.h"
 
 #define GPIO_BIT(pin)             ((uint32_t)1u << (pin))
 #define QSPI_GPIO0_MASK           (GPIO_BIT(12) | GPIO_BIT(13) | \

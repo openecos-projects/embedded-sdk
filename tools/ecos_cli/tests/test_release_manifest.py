@@ -36,6 +36,8 @@ class ReleaseManifestTest(unittest.TestCase):
         excludes = sdk_manifest.release_excludes(manifest)
         for relative in (
             "components/soc/ch32v103/ecos-soc.yml",
+            "components/soc/ysyx-2512-common/include/ysyx_2512_soc.h",
+            "components/soc/ysyx-2512-common/hal/qspi/qspi.c",
             "components/soc/ysyx-2512-common/linker/sections.lds",
             "components/soc/ysyx-2512-common/startup/start.S",
             "components/soc/ysyx-2512-common/startup/loader.c",

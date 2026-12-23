@@ -3,12 +3,6 @@ config SOC_YSYX_2512_2
     default y
 
 menu "Peripheral Drivers"
-    config DRIVER_SYS_UART
-        bool "SYS_UART Driver Support"
-        default y
-        help
-            Enable SYS_UART driver for serial communication
-
     config DRIVER_GPIO
         bool "GPIO Driver Support"
         default y

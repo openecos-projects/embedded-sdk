@@ -1,5 +1,5 @@
 #include "ecos/hal/rcu.h"
-#include "ysyx_2512_1_soc.h"
+#include "ysyx_2512_soc.h"
 
 #include <stddef.h>
 
@@ -40,7 +40,7 @@ ecos_err_t hal_rcu_get_status(hal_rcu_id_t id, uint32_t *status)
 
 ecos_err_t hal_rcu_pll_apply(hal_rcu_id_t id, const hal_rcu_pll_config_t *config)
 {
-    /* ysyx-2512-1 无 PLL，仅提供 RDIV/CTRL 接口。 */
+    /* ysyx-2512 无 PLL，仅提供 RDIV/CTRL 接口。 */
     (void)id;
     (void)config;
     return ECOS_ERR_UNSUPPORTED;

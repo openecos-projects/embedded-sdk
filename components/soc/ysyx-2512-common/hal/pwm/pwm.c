@@ -1,11 +1,11 @@
 #include "ecos/hal/pwm.h"
 
-#include "ysyx_2512_1_soc.h"
+#include "ysyx_2512_soc.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
-#define YSYX_2512_1_PWM_COUNT 2u
+#define YSYX_2512_PWM_COUNT 2u
 #define PWM_CHANNELS_PER_CONTROLLER 4u
 #define PWM_GPIO1_PIN_BASE 14u
 #define PWM_CONTROL_STOP 0u
@@ -18,12 +18,12 @@ typedef struct {
     volatile uint32_t *duty[HAL_PWM_CHANNEL_COUNT];
 } pwm_registers_t;
 
-static uint8_t pwm_initialized[YSYX_2512_1_PWM_COUNT];
-static uint32_t pwm_period_ticks[YSYX_2512_1_PWM_COUNT];
+static uint8_t pwm_initialized[YSYX_2512_PWM_COUNT];
+static uint32_t pwm_period_ticks[YSYX_2512_PWM_COUNT];
 
 static int pwm_id_is_valid(hal_pwm_id_t pwm)
 {
-    return pwm < YSYX_2512_1_PWM_COUNT;
+    return pwm < YSYX_2512_PWM_COUNT;
 }
 
 static int pwm_channel_is_valid(hal_pwm_channel_t channel)
@@ -126,7 +126,7 @@ static ecos_err_t pwm_init_registers(hal_pwm_id_t pwm,
 
 int hal_pwm_get_instance_count(void)
 {
-    return (int)YSYX_2512_1_PWM_COUNT;
+    return (int)YSYX_2512_PWM_COUNT;
 }
 
 ecos_err_t hal_pwm_init(hal_pwm_id_t pwm, const hal_pwm_config_t *config)

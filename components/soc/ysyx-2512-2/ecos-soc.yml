@@ -31,29 +31,30 @@ build:
     - ../ysyx-2512-common/startup/loader.c
   include_dirs:
     - include
+    - ../ysyx-2512-common/include
   capability_sources:
     archinfo:
-      - hal/archinfo/archinfo.c
+      - ../ysyx-2512-common/hal/archinfo/archinfo.c
     crc:
-      - hal/crc/crc.c
+      - ../ysyx-2512-common/hal/crc/crc.c
     gpio:
-      - hal/gpio/gpio.c
+      - ../ysyx-2512-common/hal/gpio/gpio.c
     i2c:
-      - hal/i2c/i2c.c
+      - ../ysyx-2512-common/hal/i2c/i2c.c
     pwm:
-      - hal/pwm/pwm.c
+      - ../ysyx-2512-common/hal/pwm/pwm.c
     qspi:
-      - hal/qspi/qspi.c
+      - ../ysyx-2512-common/hal/qspi/qspi.c
     rng:
       - hal/rng/rng.c
     rcu:
-      - hal/rcu/rcu.c
+      - ../ysyx-2512-common/hal/rcu/rcu.c
     rtc:
-      - hal/rtc/rtc.c
+      - ../ysyx-2512-common/hal/rtc/rtc.c
     timer:
-      - hal/timer/timer.c
+      - ../ysyx-2512-common/hal/timer/timer.c
     uart:
-      - hal/uart/uart.c
+      - ../ysyx-2512-common/hal/uart/uart.c
   capability_include_dirs:
     archinfo:
       - ../../../hal/archinfo/include

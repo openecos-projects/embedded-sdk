@@ -142,7 +142,7 @@ set_source_files_properties("${FAMILY_ROOT}/startup/loader.c" PROPERTIES
     COMPILE_OPTIONS "-O0"
 )
 # QSPI polling is timing-sensitive on the verified L4 implementation.
-set_source_files_properties("${SOC_ROOT}/hal/qspi/qspi.c" PROPERTIES
+set_source_files_properties("${FAMILY_ROOT}/hal/qspi/qspi.c" PROPERTIES
     COMPILE_OPTIONS "-O0"
 )
 
