@@ -4,14 +4,14 @@
 `Hello, World!` 的启动日志。它用于验证 SDK 工程创建、Target 构建、板级串口和
 日志输出链路是否正常。
 
-## 支持板卡
+## 板卡选择示例
 
 | 板卡 | `--board` 参数 | 支持状态 |
 | --- | --- | --- |
 | StarrySky L4C1 | `starrysky-l4-c1` 或 `l4c1` | 支持 |
 | StarrySky T1-Pico | `starrysky-t1-pico` 或 `t1-pico` | 支持 |
 
-当前示例要求板卡提供 `console` 资源。以上两块板卡均已提供对应的 UART Console BSP。
+当前示例要求板卡提供 `console` 资源。上表仅列两个用法，完整兼容列表以 `ecos project list` 为准。程序只输出一次启动日志，不接收串口输入。
 
 ## 创建和构建
 

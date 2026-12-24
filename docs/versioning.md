@@ -42,6 +42,8 @@ git switch --detach adf5293dae197fbcce6c364fe3232ebd4a710c89
 
 ## 3. 开发验证与证据边界
 
+硬件声明变更后运行 `python3 tools/hardware_matrix.py --check`。按[证据等级](hardware/validation.md)分别记录每个子项；复测基线见 [P0 验收报告](hardware/p0-report.md)，不得用旧报告替代新版本签收。
+
 所有本地编译工程和产物必须放在 `testdir/` 下，配置使用无头命令，不运行交互式
 `menuconfig`。测试应使用隔离的 `ECOS_SDK_REGISTRY`，不要为了通过测试改写用户全局
 active SDK、工程 pin 或工具链配置。

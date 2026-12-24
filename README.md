@@ -6,7 +6,7 @@
 
 参阅 [4.0 架构](docs/architecture/README.md)、[Board 与 Target 对照表](docs/architecture/board-target.md)及 [CL1-2606 无板卡开发](components/soc/cl1-2606/README.md)。源码用户可以按需初始化 [Abstract Machine 子模块](environments/README.md)，普通工程无需下载 AM。
 
-当前分支 `4.0-dev` 使用 SDK `4.0.0-dev.0` 和 CLI `4.0.0.dev0`。
+当前分支 `4.0-dev` 使用 SDK `4.0.0-dev.0` 和 CLI `4.0.0.dev0`。查看[硬件支持矩阵](docs/hardware/matrix.md)和 [P0 验收报告](docs/hardware/p0-report.md)，区分可构建示例与实际硬件验证范围。
 
 SDK `3.1.1` 新增实验性 CH32V103 支持。RTC 备份域修复已纳入，实机复测待完成。详见[发布说明](docs/release-notes-3.1.1.md)。
 版本与发布规则见 [docs/versioning.md](docs/versioning.md)。

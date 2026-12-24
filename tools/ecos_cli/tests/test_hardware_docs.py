@@ -1,0 +1,51 @@
+"""Keep the hardware reference in sync without requiring any attached devices."""
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tools import hardware_matrix, hardware_record
+from test_workflow import prepare_wlink_project
+
+ROOT = Path(__file__).resolve().parents[3]
+DOCS = ROOT / "docs/hardware"
+
+
+class HardwareDocsTest(unittest.TestCase):
+    def test_matrix_is_current_and_native_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bsp = Path(tmp) / "user-bsp"
+            (bsp / "invalid").mkdir(parents=True)
+            (bsp / "invalid/ecos-board.yml").write_text("not: [valid", encoding="utf-8")
+            with patch.dict("os.environ", ECOS_USER_BSP_ROOT=str(bsp)):
+                reference = hardware_matrix.render()
+        self.assertNotIn("`am-hello`", reference)
+        self.assertEqual(reference, (DOCS / "matrix.md").read_text(encoding="utf-8"),
+                         "Regenerate with python3 tools/hardware_matrix.py")
+
+    def test_local_references_ship_in_release(self):
+        manifest = hardware_matrix.sdk_manifest.load_manifest(ROOT)
+        included = hardware_matrix.sdk_manifest.release_paths(manifest)
+        excluded = hardware_matrix.sdk_manifest.release_excludes(manifest)
+        for page in DOCS.glob("*.md"):
+            for link in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", page.read_text(encoding="utf-8")):
+                if "://" in link:
+                    continue
+                with self.subTest(page=page.name, link=link):
+                    path = (page.parent / link).resolve()
+                    self.assertTrue(path.is_file(), path)
+                    relative = path.relative_to(ROOT)
+                    self.assertTrue(any(relative.is_relative_to(p) for p in included))
+                    self.assertFalse(any(relative.is_relative_to(p) for p in excluded))
+
+    def test_record_is_unmeasured_and_rejects_modified_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, app, _ = prepare_wlink_project(Path(tmp))
+            record = hardware_record.draft(app, "BOOT-TX", "hex")
+            self.assertEqual(record["status"], "BLOCKED")
+            self.assertIsNone(record["evidence_level"])
+            self.assertTrue(record["image"]["path"].endswith(".hex"))
+            (app / record["image"]["path"]).write_bytes(b"invalid")
+            with self.assertRaises(hardware_record.artifacts.ArtifactManifestError):
+                hardware_record.draft(app, "BOOT-TX", "hex")

@@ -4,6 +4,7 @@
 
 ## 4.0 开发入口
 
+- [硬件支持与验收](hardware/README.md) — [清单矩阵](hardware/matrix.md)、[实机清单](hardware/board-checklist.md)、[RTL 清单](hardware/rtl-checklist.md)与 [P0 报告](hardware/p0-report.md)
 - [架构与依赖](architecture/README.md) — 软件分层、构建依赖、硬件资源及运行环境
 - [Board 与 Target 对照表](architecture/board-target.md) — 当前板卡和无板卡芯片
 - [CL1-2606](../components/soc/cl1-2606/README.md) — Flash XIP、ISRAM、时钟及无板卡测试

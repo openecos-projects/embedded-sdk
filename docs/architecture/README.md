@@ -6,6 +6,7 @@ ECOS SDK 面向 ECOS 硬件生态，主要支持 RISC-V。应用通过公共 Dri
 | --- | --- |
 | 判断功能应放在哪一层 | [软件分层](layers.md) |
 | 为已有芯片增加板卡或检查板级资源 | [Board 与 Target](board-target.md) |
+| 查外设、profile 和验证证据 | [硬件支持与验收](../hardware/README.md) |
 | 为芯片接入外设 | [Driver 与 HAL](hal-driver.md) |
 | 复用同系列芯片的实现 | [SoC Family](soc-family.md) |
 | 运行 AM 程序或排查入口冲突 | [可选运行环境](environment.md) |
