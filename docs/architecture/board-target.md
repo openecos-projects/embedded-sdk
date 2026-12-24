@@ -12,8 +12,8 @@
 | `starrysky-l4-c3` | `ysyx-2512-2` |
 | `starrysky-l5` | `ysyx-2611` |
 | `starrysky-t1-pico` | `cl1-2512` |
+| [`starrysky-t2-pico`](../../boards/StarrySkyT2Pico/README.md) | `cl1-2606` |
 | `ch32v103c8t6` | `ch32v103` |
-| 尚无配套 Board | `cl1-2606` |
 
 ## 如何判断工程是否兼容
 

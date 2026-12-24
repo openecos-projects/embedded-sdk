@@ -69,6 +69,10 @@ ecos_err_t read_first_sector(void)
   CMD24/25，多块时自动 CMD12。SDMA 缓冲区必须 16 字节对齐且完全位于单个片内 RAM；
   PIO 不要求对齐。调用者负责核对卡容量、有效 LBA 和缓冲区长度。低速 SDMA 应拆分块数，
   单次等待数据完成的上限为 1 秒。没有热插拔检测，卡检测在集成中固定有效。
+- [T2-Pico](../../../boards/StarrySkyT2Pico/README.md) 的板级配置限制数据写入为 1 bit。
+  CMD24/25 和 CMD53 写入前自动切换，下次读数据时恢复所选宽度。SD 存储卡写入后
+  额外检查 DAT0 和 CMD13。识别时默认使用 80 MHz / 240，约 333.3 kHz。
+  关闭启动外部堆以允许临时调整 PLL。无板卡仿真仍使用显式选择的读写宽度。
 - 纯 I/O 卡用 `cl1_sdio_init`（CMD5），再 `cl1_sdio_enable(fn, true)` 使能功能并等待
   IOReady。`cl1_sdio_readb/writeb` 使用 CMD52；`cl1_sdio_read/write` 使用 CMD53 字节模式，
   一次 1–512 字节，`increment=false` 固定 FIFO 地址，`true` 递增。实际长度须符合设备

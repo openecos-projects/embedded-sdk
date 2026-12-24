@@ -13,6 +13,7 @@
 | --- | --- | --- | --- |
 | StarrySky L4C1 | `starrysky-l4-c1` 或 `l4c1` | 支持 | 已提供类型化 `gpio-demo` 板级资源 |
 | StarrySky T1-Pico | `starrysky-t1-pico` 或 `t1-pico` | 支持 | 已提供类型化 `gpio-demo` 板级资源 |
+| StarrySky T2-Pico | `starrysky-t2-pico` 或 `t2-pico` | 支持 | 已提供类型化 `gpio-demo` 板级资源 |
 | CH32V103C8T6 | `ch32v103c8t6` | 实验性 | PA0 输入、PA1 输出，需外接测试线 |
 
 当前示例要求板卡同时提供 `console`、`gpio-demo` 资源，并要求对应 Target 支持
@@ -28,6 +29,7 @@ Board 清单生成 `ecos/board_resources.h`。
 | --- | --- | --- | --- |
 | StarrySky L4C1 | `GPIO1[7]`（按键 0） | `GPIO1[5]`（LED 0） | 低电平点亮 |
 | StarrySky T1-Pico | `GPIOA7`（Button，默认上拉） | `GPIOD4`（LED 0） | 低电平点亮 |
+| StarrySky T2-Pico | `GPIOB6`（Button，默认上拉） | `GPIOB7`（LED 0） | 低电平点亮 |
 | CH32V103C8T6 | `PA0`（外接输入） | `PA1`（外接输出） | 由测试线和仪器观察 |
 
 示例将输入引脚的原始电平直接写入输出引脚。对于低电平有效的按键，按下时 LED
@@ -44,6 +46,7 @@ ecos build
 ```
 
 使用 StarrySky T1-Pico 时，将创建命令中的板卡参数改为 `--board t1-pico`。
+使用 [T2-Pico](../../../../boards/StarrySkyT2Pico/README.md) 时，改用 `--board t2-pico`。
 
 CH32V103C8T6 测试：
 

@@ -66,6 +66,68 @@ static ecos_err_t st7735_data32x32(ecos_st7735_t *display, uint32_t data)
     );
 }
 
+static const uint8_t madctl[] = { 0xC8u, 0xA8u, 0x08u, 0x68u };
+
+#ifdef CONFIG_ST7735_INIT_MINIMAL
+/* Keep the parameters of one command in a single 8-bit SPI transaction on
+ * CS0. The generic QSPI command/address interface uses CS0 exclusively. */
+static ecos_err_t st7735_send(ecos_st7735_t *display, uint8_t command,
+                              const uint8_t *data, size_t count)
+{
+    ST7735_TRY(st7735_command(display, command));
+    ST7735_TRY(ecos_gpio_set_level(
+        display->config.dc_port, display->config.dc_pin, ECOS_GPIO_LEVEL_HIGH
+    ));
+    if (count > 1u && display->config.chip_select == ECOS_QSPI_CS_0)
+        return ecos_qspi_write(display->config.qspi, data[0], 8u, 0u, 0u,
+                               data + 1, count - 1u);
+    for (size_t i = 0; i < count; ++i)
+        ST7735_TRY(st7735_data8(display, data[i]));
+    return ECOS_OK;
+}
+
+static ecos_err_t st7735_axis(ecos_st7735_t *display, uint8_t command,
+                              uint16_t start, uint16_t end)
+{
+    const uint8_t bounds[] = { start >> 8, start & 0xFFu, end >> 8, end & 0xFFu };
+
+    return st7735_send(display, command, bounds, sizeof(bounds));
+}
+
+static ecos_err_t st7735_init_sequence(ecos_st7735_t *display)
+{
+    static const struct {
+        uint8_t command;
+        uint8_t count;
+        uint8_t delay_ms;
+        uint8_t data[3];
+    } sequence[] = {
+        { 0x01u, 0u, 150u, { 0u } },
+        { 0x11u, 0u, 150u, { 0u } },
+        { 0xB1u, 3u,   0u, { 0x01u, 0x2Cu, 0x2Du } },
+        { 0xB4u, 1u,   0u, { 0x07u } },
+        { 0xC0u, 3u,   0u, { 0xA2u, 0x02u, 0x84u } },
+        { 0xC1u, 1u,   0u, { 0xC5u } },
+        { 0xC2u, 2u,   0u, { 0x0Au, 0x00u } },
+        { 0xC5u, 1u,   0u, { 0x0Eu } },
+        { 0x20u, 0u,   0u, { 0u } },
+        { 0x36u, 1u,   0u, { 0u } }, /* MADCTL depends on rotation. */
+        { 0x3Au, 1u,  10u, { 0x05u } },
+        { 0x13u, 0u,  10u, { 0u } },
+        { 0x29u, 0u, 100u, { 0u } },
+    };
+
+    ST7735_TRY(ecos_timer_delay_ms(ECOS_TIMER_DEFAULT, 120u));
+    for (size_t i = 0; i < sizeof(sequence) / sizeof(sequence[0]); ++i) {
+        const uint8_t *data = sequence[i].command == 0x36u ?
+                              &madctl[display->config.rotation] : sequence[i].data;
+        ST7735_TRY(st7735_send(display, sequence[i].command, data, sequence[i].count));
+        if (sequence[i].delay_ms)
+            ST7735_TRY(ecos_timer_delay_ms(ECOS_TIMER_DEFAULT, sequence[i].delay_ms));
+    }
+    return ECOS_OK;
+}
+#else
 static ecos_err_t st7735_init_sequence(ecos_st7735_t *display)
 {
     static const uint8_t frame_rate[] = { 0x01u, 0x2Cu, 0x2Du };
@@ -78,7 +140,6 @@ static ecos_err_t st7735_init_sequence(ecos_st7735_t *display)
         0x30u, 0x30u, 0x39u, 0x3Fu, 0x00u, 0x07u, 0x03u, 0x10u,
     };
     size_t index;
-    uint8_t madctl;
 
     ST7735_TRY(ecos_timer_delay_ms(ECOS_TIMER_DEFAULT, 120u));
     ST7735_TRY(st7735_command(display, 0x11u));
@@ -117,21 +178,7 @@ static ecos_err_t st7735_init_sequence(ecos_st7735_t *display)
     ST7735_TRY(st7735_data8(display, 0x0Eu));
 
     ST7735_TRY(st7735_command(display, 0x36u));
-    switch (display->config.rotation) {
-    case 0u:
-        madctl = 0xC8u;
-        break;
-    case 1u:
-        madctl = 0xA8u;
-        break;
-    case 2u:
-        madctl = 0x08u;
-        break;
-    default:
-        madctl = 0x68u;
-        break;
-    }
-    ST7735_TRY(st7735_data8(display, madctl));
+    ST7735_TRY(st7735_data8(display, madctl[display->config.rotation]));
 
     ST7735_TRY(st7735_command(display, 0xE0u));
     for (index = 0; index < sizeof(gamma_positive); ++index)
@@ -149,6 +196,7 @@ static ecos_err_t st7735_init_sequence(ecos_st7735_t *display)
     ST7735_TRY(st7735_command(display, 0x29u));
     return ECOS_OK;
 }
+#endif
 
 ecos_err_t ecos_st7735_init(ecos_st7735_t *display,
                             const ecos_st7735_config_t *config)
@@ -164,6 +212,15 @@ ecos_err_t ecos_st7735_init(ecos_st7735_t *display,
         return ECOS_ERR_INVALID_ARGUMENT;
     qspi_config.clock_divider = config->qspi_clock_divider;
     ST7735_TRY(ecos_qspi_init(config->qspi, &qspi_config));
+#ifdef CONFIG_ST7735_INIT_MINIMAL
+    ST7735_TRY(ecos_gpio_set_level(
+        config->dc_port, config->dc_pin, ECOS_GPIO_LEVEL_LOW
+    ));
+    if (config->reset_port != ECOS_GPIO_PORT_COUNT)
+        ST7735_TRY(ecos_gpio_set_level(
+            config->reset_port, config->reset_pin, ECOS_GPIO_LEVEL_LOW
+        ));
+#endif
     ST7735_TRY(ecos_gpio_configure(
         config->dc_port, config->dc_pin, &gpio_config
     ));
@@ -171,6 +228,9 @@ ecos_err_t ecos_st7735_init(ecos_st7735_t *display,
         ST7735_TRY(ecos_gpio_configure(
             config->reset_port, config->reset_pin, &gpio_config
         ));
+#ifdef CONFIG_ST7735_INIT_MINIMAL
+        ST7735_TRY(ecos_timer_delay_ms(ECOS_TIMER_DEFAULT, 20u));
+#endif
         ST7735_TRY(ecos_gpio_set_level(
             config->reset_port, config->reset_pin, ECOS_GPIO_LEVEL_HIGH
         ));
@@ -223,6 +283,11 @@ ecos_err_t ecos_st7735_set_window(ecos_st7735_t *display,
         return ECOS_ERR_INVALID_ARGUMENT;
     x_end = (uint16_t)x_end_value;
     y_end = (uint16_t)y_end_value;
+#ifdef CONFIG_ST7735_INIT_MINIMAL
+    ST7735_TRY(st7735_axis(display, 0x2Au, x + display->config.horizontal_offset, x_end));
+    ST7735_TRY(st7735_axis(display, 0x2Bu, y + display->config.vertical_offset, y_end));
+    return st7735_send(display, 0x2Cu, NULL, 0u);
+#else
     ST7735_TRY(st7735_command(display, 0x2Au));
     ST7735_TRY(st7735_data16(
         display, (uint16_t)(x + display->config.horizontal_offset)
@@ -234,6 +299,7 @@ ecos_err_t ecos_st7735_set_window(ecos_st7735_t *display,
     ));
     ST7735_TRY(st7735_data16(display, y_end));
     return st7735_command(display, 0x2Cu);
+#endif
 }
 
 ecos_err_t ecos_st7735_write_pixels(ecos_st7735_t *display, const uint32_t *data,

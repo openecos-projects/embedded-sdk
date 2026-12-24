@@ -1,6 +1,6 @@
 # SDRAM 初始化与 4 KiB 读写示例
 
-例程名：`sdram-init`。当前兼容板卡：StarrySky T1-Pico（`starrysky-t1-pico`）。
+例程名：`sdram-init`。支持 StarrySky T1-Pico 和 [T2-Pico](../../../../boards/StarrySkyT2Pico/README.md)。
 需使用实际装有 SDRAM 的板卡，并连接供电、下载器及 UART 控制台；无需额外接线。
 
 ## 创建、构建和运行
@@ -13,9 +13,10 @@ ecos flash
 ecos monitor
 ```
 
-T1-Pico 控制台默认 115200 波特率。可用 `ecos monitor --port /dev/ttyUSB0` 指定串口。
+T2-Pico 使用 `--board t2-pico`，示例通过 `.ecos/project.config` 启用外部堆。
+两块板卡的控制台默认 115200 波特率。可用 `ecos monitor --port /dev/ttyUSB0` 指定串口。
 先打开监视终端，再复位，避免漏掉一次性日志。
-CI 对应固件为 `sdram-init-starrysky-t1-pico.bin`，按板卡下载流程烧录。
+使用 CI 固件时，请按文件名中的板卡 ID 选择对应镜像。
 
 ## 测试步骤与预期结果
 

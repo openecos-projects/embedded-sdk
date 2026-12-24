@@ -23,6 +23,9 @@
 #define BLOCK 512u
 
 static cl1_sd_status_t sd;
+#ifdef CONFIG_BOARD_SD_WRITE_1BIT
+static unsigned read_width;
+#endif
 
 cl1_sd_status_t cl1_sd_status(void) { return sd; }
 
@@ -113,7 +116,7 @@ ecos_err_t cl1_sd_set_clock(uint32_t hz)
     return set_clock(hz);
 }
 
-ecos_err_t cl1_sd_set_width(unsigned width)
+static ecos_err_t set_width(unsigned width)
 {
     if (!sd.ready) return ECOS_ERR_NOT_INITIALIZED;
     if (width != 1 && width != 4) return ECOS_ERR_INVALID_ARGUMENT;
@@ -126,12 +129,50 @@ ecos_err_t cl1_sd_set_width(unsigned width)
     } else {
         if (sd.width == width) return ECOS_OK;
         ECOS_RETURN_ON_ERROR(command(55, sd.rca, R1, 0));
+#ifdef CONFIG_BOARD_SD_WRITE_1BIT
+        if (!(sd.response & (1u << 5))) return fail(ECOS_ERR_IO); /* APP_CMD */
+#endif
         ECOS_RETURN_ON_ERROR(command(6, width == 4 ? 2 : 0, R1, 0));
     }
     HOST = (HOST & ~2u) | (width == 4 ? 2u : 0u);
+    if (!!(HOST & 2u) != (width == 4)) return fail(ECOS_ERR_IO);
     sd.width = width;
     return ECOS_OK;
 }
+
+ecos_err_t cl1_sd_set_width(unsigned width)
+{
+    ECOS_RETURN_ON_ERROR(set_width(width));
+#ifdef CONFIG_BOARD_SD_WRITE_1BIT
+    read_width = width;
+#endif
+    return ECOS_OK;
+}
+
+#ifdef CONFIG_BOARD_SD_WRITE_1BIT
+/* Switch before the next data command. Never retry a completed write to
+ * restore the read width. CMD52 uses the command line only. */
+static ecos_err_t prepare_width(bool writing)
+{
+    unsigned width = writing ? 1u : read_width;
+    if (sd.width != width) ECOS_RETURN_ON_ERROR(set_width(width));
+    return !!(HOST & 2u) == (width == 4) ? ECOS_OK : fail(ECOS_ERR_IO);
+}
+
+static ecos_err_t wait_card_ready(void)
+{
+    const uint32_t dat0 = 1u << 20;
+    uint32_t start = REG_CLINT_MTIME_LOW;
+    while ((PRESENT & (dat0 | 2u)) != dat0)
+        if (cl1_elapsed_ms(start, 1000)) return fail(ECOS_ERR_TIMEOUT);
+    do {
+        ECOS_RETURN_ON_ERROR(command(13, sd.rca, R1, 0));
+        /* READY_FOR_DATA and CURRENT_STATE == TRAN. */
+        if ((sd.response & 0x1f00u) == 0x900u) return ECOS_OK;
+    } while (!cl1_elapsed_ms(start, 1000));
+    return fail(ECOS_ERR_TIMEOUT);
+}
+#endif
 
 ecos_err_t cl1_sd_deinit(void)
 {
@@ -172,7 +213,7 @@ static ecos_err_t host_init(uint32_t transfer_hz, unsigned width)
     SD16(0x38) = SD16(0x3a) = 0;
     SD16(0x34) = 0x3bu;
     SD16(0x36) = 0xffffu;
-    ECOS_RETURN_ON_ERROR(set_clock(400000u));
+    ECOS_RETURN_ON_ERROR(set_clock(CL1_2606_SD_IDENT_HZ));
     start = REG_CLINT_MTIME_LOW;
     while (!cl1_elapsed_ms(start, 1)) {}
     return command(0, 0, 0, 0);
@@ -247,11 +288,16 @@ static ecos_err_t transfer(uint32_t lba, uint8_t *rx, const uint8_t *tx,
         ++cmd;
         xfer |= 0x26u; /* multiblock, block count, auto CMD12 */
     }
+    uintptr_t addr = (uintptr_t)(rx ? rx : tx);
     if (mode == CL1_SD_SDMA) {
-        uintptr_t addr = (uintptr_t)(rx ? rx : tx);
         /* One physical SRAM bank cannot cross a 512 KiB SDMA boundary. */
         if (!cl1_dma_ram(addr, blocks * BLOCK) || (addr & 15u))
             return ECOS_ERR_INVALID_ARGUMENT;
+    }
+#ifdef CONFIG_BOARD_SD_WRITE_1BIT
+    ECOS_RETURN_ON_ERROR(prepare_width(tx != 0));
+#endif
+    if (mode == CL1_SD_SDMA) {
         cl1_dma_sync();
         SD32(0) = addr;
         xfer |= 1u;
@@ -269,6 +315,9 @@ static ecos_err_t transfer(uint32_t lba, uint8_t *rx, const uint8_t *tx,
     if (!rc) rc = wait_event(DATA_DONE);
     if (mode == CL1_SD_SDMA) cl1_dma_sync();
     if (!rc && blocks > 1 && SD16(6)) return fail(ECOS_ERR_IO);
+#ifdef CONFIG_BOARD_SD_WRITE_1BIT
+    if (!rc && tx) return wait_card_ready();
+#endif
     return rc;
 }
 
@@ -343,6 +392,9 @@ static ecos_err_t io_bytes(unsigned fn, uint32_t addr, bool inc, uint8_t *rx,
     ECOS_RETURN_ON_ERROR(io_address(fn, addr));
     if ((!rx && !tx) || !bytes || bytes > BLOCK || (inc && addr + bytes > 0x20000u))
         return ECOS_ERR_INVALID_ARGUMENT;
+#ifdef CONFIG_BOARD_SD_WRITE_1BIT
+    ECOS_RETURN_ON_ERROR(prepare_width(tx != 0));
+#endif
     uint32_t arg = (tx ? 0x80000000u : 0u) | (fn << 28) | (inc ? 1u << 26 : 0u) |
                    (addr << 9) | (bytes & 0x1ffu);
     SD16(4) = bytes;

@@ -4,6 +4,12 @@
 #include "cl1_2606_soc.h"
 #include "ecos/error.h"
 
+#ifdef CONFIG_BOARD_SD_IDENT_HZ
+#define CL1_2606_SD_IDENT_HZ CONFIG_BOARD_SD_IDENT_HZ
+#else
+#define CL1_2606_SD_IDENT_HZ 400000u
+#endif
+
 /* The NIC decode windows are larger than the physical RAMs. */
 static inline bool cl1_dma_ram(uintptr_t addr, uint32_t bytes)
 {

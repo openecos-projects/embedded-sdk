@@ -1,4 +1,4 @@
-"""Boardless CL1-2606 project contracts. Never execute the generated images."""
+"""CL1-2606 project contracts. Never execute the generated images."""
 import json
 import shutil
 import sys
@@ -57,3 +57,63 @@ class Cl12606Test(unittest.TestCase):
                 if name == "driver_smoke":
                     address = image["symbols"]["read_cookie"]
                     self.assertTrue(0x01000000 <= address < 0x01010000)
+
+    def test_t2_pico_resources(self):
+        board = json.loads(self.cli("board", "describe", "t2-pico"))["data"]
+        self.assertEqual(board["id"], "starrysky-t2-pico")
+        self.assertEqual(board["target"], "cl1-2606")
+        self.assertEqual(board["profiles"], ["flash_xip"])
+        self.assertEqual(board["flash"]["volume_label"], "YSYX-HFPLNK")
+        self.assertEqual(board["flash"]["copy_count"], 1)
+        self.assertEqual(board["monitor"]["baudrate"], 115200)
+        resources = board["resources"]
+        self.assertEqual(resources["console"]["instance"], 0)
+        for name, signal, pin in (("button", "input", 6), ("led", "output", 7)):
+            self.assertEqual(resources[name]["active_level"], "low")
+            for item in (resources[name]["instances"][0], resources["gpio-demo"][signal]):
+                self.assertEqual((item["controller"], item["pin"]), (1, pin))
+        self.assertEqual(resources["qspi-bus"]["clock_divider"], 20)
+        display = resources["display"]
+        self.assertEqual(display["dc_gpio"], {"controller": 0, "pin": 0})
+        self.assertEqual(display["reset_gpio"], {"controller": 0, "pin": 1})
+        self.assertEqual((display["width"], display["height"]), (128, 128))
+        self.assertEqual((display["horizontal_offset"], display["vertical_offset"]), (2, 3))
+
+    def test_t2_pico_example_defaults(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.cli("project", "create", "sdram-init", "--board", "t2-pico", "--path", temp)
+            config = Path(temp) / "sdram-init/.ecos/project.config"
+            self.assertIn("CONFIG_BOARD_SDRAM_HEAP=y", config.read_text(encoding="utf-8"))
+            for name in ("gpio-interrupt", "llm-chat"):
+                with self.subTest(example=name):
+                    self.cli("project", "create", name, "--board", "t2-pico",
+                             "--path", temp, success=False)
+
+    @unittest.skipUnless(sys.platform == "linux" and build_dependencies_ready(),
+                         "requires Linux and the managed RISC-V build tools")
+    def test_t2_pico_flash_and_external_heap(self):
+        workspace = ROOT / "testdir"
+        workspace.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=workspace) as temp:
+            self.cli("project", "create", "hello", "--board", "t2-pico", "--path", temp)
+            app = Path(temp) / "hello"
+            for setting in (None, "y", "n"):
+                with self.subTest(external_heap=setting):
+                    if setting:
+                        (app / ".ecos/project.config").write_text(
+                            f"CONFIG_BOARD_SDRAM_HEAP={setting}\n", encoding="utf-8")
+                    self.cli("build", "--project", str(app))
+                    config = (app / ".ecos/generated/sdkconfig.h").read_text(encoding="utf-8")
+                    self.assertIn("#define CONFIG_CL1_2606_OSC_HZ 20000000\n", config)
+                    self.assertIn("#define CONFIG_ST7735_INIT_MINIMAL 1\n", config)
+                    self.assertIn("#define CONFIG_BOARD_SD_WRITE_1BIT 1\n", config)
+                    self.assertIn("#define CONFIG_BOARD_SD_IDENT_HZ 333334\n", config)
+                    self.assertNotIn("#define CONFIG_CL1_2606_ISRAM_BOOT ", config)
+                    self.assertNotIn("#define CONFIG_CL1_2606_SIM_PLL_PASSTHROUGH ", config)
+                    elf, = (app / "build").glob("*.elf")
+                    image = inspect_elf(elf)
+                    self.assertEqual(image["entry"], 0x20000000)
+                    symbols = image["symbols"]
+                    self.assertEqual(symbols["_stack_top"], 0x01010000)
+                    self.assertEqual(symbols["_heap_end"], 0x01810000)
+                    self.assertEqual("hal_sdram_init" in symbols, setting == "y")

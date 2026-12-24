@@ -21,6 +21,8 @@ typedef struct {
 /* One host, serialized calls. Frequencies are upper bounds. Sector size is 512. */
 ecos_err_t cl1_sd_init(uint32_t transfer_hz, unsigned width);
 ecos_err_t cl1_sd_set_clock(uint32_t hz);
+/* With CONFIG_BOARD_SD_WRITE_1BIT this selects the read width. Data writes
+ * switch to 1 bit and the next read restores the selected width. */
 ecos_err_t cl1_sd_set_width(unsigned width);
 ecos_err_t cl1_sd_read(uint32_t lba, void *buffer, uint16_t blocks, cl1_sd_mode_t mode);
 ecos_err_t cl1_sd_write(uint32_t lba, const void *buffer, uint16_t blocks, cl1_sd_mode_t mode);
