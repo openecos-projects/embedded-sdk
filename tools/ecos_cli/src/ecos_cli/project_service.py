@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
-from . import artifacts, configuration, project_model
+from . import artifacts, configuration, hardware_model, project_model
 from .build_contract import BuildLayout
 from .project_metadata import (
     PROJECT_SCHEMA_VERSION,
@@ -176,6 +176,43 @@ def _stage_project(
             and not _path_exists(destination)
         ):
             backup.replace(destination)
+
+
+def explain_compatibility(
+    context: SdkContext, example_name: str, source: Path, requested_board: str
+) -> dict[str, Any]:
+    """Resolve the default configuration without selecting a project destination."""
+    catalog = HardwareCatalog(context)
+    board, target = catalog.resolve_board(requested_board)
+    get_candidates = project_model.component_discovery(context)
+    project_model.validate_example_source(
+        context, source, example_name, get_candidates=get_candidates
+    )
+    metadata = project_metadata(
+        context, example_name=example_name, project_name=example_name,
+        board=board, target=target, profile=None,
+    )
+    reasons: list[dict[str, str]] = []
+    try:
+        project_model.resolve_project(
+            context, example_source=source, metadata_override=metadata,
+            get_candidates=get_candidates, catalog=catalog,
+        )
+    except hardware_model.CapabilityMismatchError as exc:
+        if exc.excluded:
+            reasons.append({
+                "kind": "explicit_exclusion", "name": board,
+                "check": "Example.unsupported_boards",
+            })
+        elif exc.missing:
+            reasons = hardware_model.missing_reasons(catalog, exc.missing)
+        else:
+            raise
+    return {
+        "sdk": {"id": context.sdk_id, "version": context.version},
+        "example": example_name, "board": board, "target": target,
+        "compatible": not reasons, "reasons": reasons,
+    }
 
 
 def create_from_example(

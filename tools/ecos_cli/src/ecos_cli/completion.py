@@ -41,7 +41,7 @@ SDK_COMMANDS = (
     "available", "install", "update", "register", "list", "current", "use", "pin",
     "unregister", "uninstall", "doctor",
 )
-PROJECT_COMMANDS = ("list", "info", "create", "set-board", "set-target", "set-profile", "migrate")
+PROJECT_COMMANDS = ("list", "info", "create", "explain", "set-board", "set-target", "set-profile", "migrate")
 RESOURCE_COMMANDS = ("list", "describe")
 SCHEMA_COMMANDS = ("list", "describe", "validate")
 
@@ -123,6 +123,7 @@ _ecos_complete() {{
         esac
     elif [[ "$cmd" == "project" && "$cur" == -* ]]; then
         case "$sub" in
+            explain) candidates="--board --format --help" ;;
             list) candidates="--example --format --help" ;;
             create) candidates="--name --path --board --target --profile --dry-run --force --format --help" ;;
             migrate) candidates="--project --rollback --dry-run --format --help" ;;
@@ -212,6 +213,7 @@ _ecos() {{
         esac
     elif [[ "$words[2]" == "project" && "$PREFIX" == -* ]]; then
         case "$words[3]" in
+            explain) candidates=(--board --format --help) ;;
             list) candidates=(--example --format --help) ;;
             create) candidates=(--name --path --board --target --profile --dry-run --force --format --help) ;;
             migrate) candidates=(--project --rollback --dry-run --format --help) ;;
@@ -298,7 +300,8 @@ complete -c ecos -f -n '__fish_seen_subcommand_from create' -l dry-run
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l force
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l format -a 'text json'
 complete -c ecos -f -n '__fish_seen_subcommand_from project; and __fish_seen_subcommand_from list' -l example -r
-complete -c ecos -f -n '__fish_seen_subcommand_from project; and __fish_seen_subcommand_from list' -l format -a 'text json'
+complete -c ecos -f -n '__fish_seen_subcommand_from project; and __fish_seen_subcommand_from list explain' -l format -a 'text json'
+complete -c ecos -f -n '__fish_seen_subcommand_from project; and __fish_seen_subcommand_from explain' -l board -r
 complete -c ecos -f -n '__fish_seen_subcommand_from board target component driver device; and __fish_seen_subcommand_from list describe' -l format -a 'text json'
 complete -c ecos -f -n '__fish_seen_subcommand_from schema; and __fish_seen_subcommand_from describe validate' -a '{" ".join(SCHEMA_KINDS)}'
 complete -c ecos -f -n '__fish_seen_subcommand_from schema; and __fish_seen_subcommand_from list describe validate' -l format -a 'text json'
@@ -411,6 +414,7 @@ Register-ArgumentCompleter -Native -CommandName ecos -ScriptBlock {{
         $candidates = switch ($subcommand) {{
             'list' {{ '--example', '--format', '--help' }}
             'create' {{ '--name', '--path', '--board', '--target', '--profile', '--dry-run', '--force', '--format', '--help' }}
+            'explain' {{ '--board', '--format', '--help' }}
             'migrate' {{ '--project', '--rollback', '--dry-run', '--format', '--help' }}
             'info' {{ '--project', '--format', '--help' }}
             'set-board' {{ '--project', '--dry-run', '--format', '--help' }}

@@ -75,6 +75,7 @@ def print_help() -> None:
     print("  device list|describe             Inspect Device Driver bus dependencies")
     print("  schema list|describe|validate    Inspect and check manifest schemas")
     print("  project list                     List SDK examples and compatible Boards")
+    print("  project explain EXAMPLE --board ID  Explain Example/Board compatibility")
     print("  project create EXAMPLE           Create a project from an SDK example")
     print("  project migrate [SELECTOR]       Preview, migrate or roll back a project SDK")
     print("  project info                     Inspect the selected project state")

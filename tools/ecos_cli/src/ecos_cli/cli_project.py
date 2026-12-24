@@ -35,6 +35,10 @@ def create_project_parser() -> argparse.ArgumentParser:
         "--example", metavar="NAME", help="resolve compatibility for one SDK Example"
     )
     add_output_format(listing, help_text="output format")
+    explain = commands.add_parser("explain", help="explain Example and Board compatibility")
+    explain.add_argument("example", metavar="EXAMPLE")
+    explain.add_argument("--board", required=True, metavar="ID")
+    add_output_format(explain)
     info = commands.add_parser("info", help="inspect the selected project")
     info.add_argument("--project", type=Path, default=Path.cwd())
     add_output_format(info)
@@ -249,6 +253,8 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
     try:
         if args.project_command == "list":
             data = project_model.list_examples(sdk_context, example_name=args.example)
+        elif args.project_command == "explain":
+            data = project.explain_compatibility(sdk_context, args.example, args.board)
         elif args.project_command == "info":
             data = project.project_info(sdk_context, args.project)
         elif args.project_command == "create":
@@ -288,6 +294,15 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
             emit_json(envelope(command, "ok", data))
         elif args.project_command == "list":
             _print_project_list(data, ConsoleProgress())
+        elif args.project_command == "explain":
+            console = ConsoleProgress()
+            status = "compatible" if data["compatible"] else "incompatible"
+            console.info(f"{data['example']} / {data['board']} ({data['target']}): {status}")
+            for reason in data["reasons"]:
+                if reason["kind"] == "explicit_exclusion":
+                    console.info(f"  - explicitly excluded by {reason['check']}")
+                else:
+                    console.info(f"  - missing {reason['name']}: check {reason['check']}")
         elif args.project_command == "create":
             _print_project_data(data, ConsoleProgress())
         elif args.project_command == "info":

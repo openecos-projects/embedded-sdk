@@ -87,6 +87,14 @@ def resolve_example(context: SdkContext, example_name: str) -> Path:
     return candidates.pop()
 
 
+def explain_compatibility(
+    context: SdkContext, example_name: str, requested_board: str
+) -> dict[str, Any]:
+    example_name = normalize_example_name(example_name)
+    source = resolve_example(context, example_name)
+    return project_service.explain_compatibility(context, example_name, source, requested_board)
+
+
 def create_project(
     context: SdkContext,
     example: str,

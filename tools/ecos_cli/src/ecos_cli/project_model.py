@@ -285,6 +285,13 @@ def validate_example_source(
     }
 
 
+def _available_requirements(target: dict[str, Any], board: Optional[dict[str, Any]]) -> set[str]:
+    available = set(target["capabilities"])
+    if board is not None:
+        available.update(board["resources"])
+    return available
+
+
 def list_examples(
     context: SdkContext, *, example_name: Optional[str] = None
 ) -> dict[str, Any]:
@@ -413,10 +420,8 @@ def list_examples(
             for component in components:
                 requested.update(component["requires"])
             target = targets[board["target"]]
-            available = set(target["capabilities"])
-            available.update(board["resources"])
             if (
-                requested.issubset(available)
+                requested.issubset(_available_requirements(target, board))
                 and board["id"] not in example["unsupported_boards"]
             ):
                 supported_boards.append(board["id"])
@@ -697,7 +702,8 @@ def resolve_project(
     example = _resolve_example(root, example_name, inputs)
     if board is not None and board["id"] in example["unsupported_boards"]:
         raise CapabilityMismatchError(
-            f"Example {example_name!r} does not support Board {board['id']!r}"
+            f"Example {example_name!r} does not support Board {board['id']!r}",
+            excluded=True,
         )
     requested_components = list(
         context.manifest.get("build", {}).get("core_components", [])
@@ -717,14 +723,13 @@ def resolve_project(
     requested_capabilities = set(example["requires"])
     for component in components:
         requested_capabilities.update(component["requires"])
-    available_capabilities = set(target["capabilities"])
-    if board is not None:
-        available_capabilities.update(board["resources"])
+    available_capabilities = _available_requirements(target, board)
     missing = sorted(requested_capabilities.difference(available_capabilities))
     if missing:
         selected = board["id"] if board else target_id
         raise CapabilityMismatchError(
-            f"{selected} cannot satisfy required capabilities: {', '.join(missing)}"
+            f"{selected} cannot satisfy required capabilities: {', '.join(missing)}",
+            missing=tuple(missing),
         )
 
     target_core_sources = list(target["build"]["sources"])

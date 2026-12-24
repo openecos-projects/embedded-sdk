@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from . import selection
+from . import schema_contract, selection
 from .build_contract import DEFAULT_BUILD_OUTPUTS, REQUIRED_BUILD_OUTPUTS, SUPPORTED_BUILD_OUTPUTS
 from .manifests import (
     ManifestValidationError,
@@ -30,6 +30,43 @@ GPIO_PIN_MAX = 255
 
 class CapabilityMismatchError(ProjectModelError):
     """The selected hardware cannot satisfy an application requirement."""
+
+    def __init__(
+        self, message: str, *, excluded: bool = False, missing: tuple[str, ...] = ()
+    ) -> None:
+        super().__init__(message)
+        self.excluded = excluded
+        self.missing = missing
+
+
+def missing_reasons(catalog: HardwareCatalog, missing: tuple[str, ...]) -> list[dict[str, str]]:
+    """Use known declarations to suggest which manifest fields to check."""
+    board_names = set(schema_contract.load_schema("board")["properties"]["resources"]["properties"])
+    target_names: set[str] = set()
+    for path in catalog.paths:
+        try:
+            resources = catalog.read_board(path).get("resources", {})
+        except ManifestValidationError:
+            continue  # Unrelated declarations are only hints.
+        if isinstance(resources, dict):
+            board_names.update(resources)
+    for path in (catalog.context.resource("components") / "soc").glob("*/ecos-soc.yml"):
+        try:
+            _, target = catalog.read_target(path.parent.name)
+        except (selection.TargetNotFound, ManifestValidationError):
+            continue
+        target_names.update(target.get("capabilities", []))
+
+    reasons = []
+    for name in missing:
+        if name in board_names and name not in target_names:
+            kind, check = "board_resource", "Board.resources"
+        elif name in target_names and name not in board_names:
+            kind, check = "target_capability", "Target.capabilities"
+        else:
+            kind, check = "requirement", "Board.resources / Target.capabilities"
+        reasons.append({"kind": kind, "name": name, "check": check})
+    return reasons
 
 
 def _mapping(value: Any, field: str, path: Path) -> dict[str, Any]:

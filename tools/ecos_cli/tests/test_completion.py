@@ -32,6 +32,7 @@ class CompletionTest(unittest.TestCase):
                 self.assertIn("set-board", generated)
                 self.assertIn("set-target", generated)
                 self.assertIn("set-profile", generated)
+                self.assertIn("explain", generated)
                 self.assertIn("info", generated)
                 self.assertIn("board", generated)
                 self.assertIn("target", generated)
