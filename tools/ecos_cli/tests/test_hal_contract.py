@@ -48,9 +48,20 @@ class HalContractTest(unittest.TestCase):
                 self.assertNotIn("i2c-bus", resources)
                 self.assertIn("i2c", target["capabilities"])
             for resource, capability in (("i2c-bus", "i2c"), ("qspi-bus", "qspi"),
+                                         ("led", "gpio"), ("button", "gpio"),
                                          ("gpio-demo", "gpio"), ("console", "uart")):
                 if resource in resources:
                     self.assertIn(capability, target["build"]["capability_sources"], manifest)
+
+    def test_cl1_backend_selection(self):
+        soc = SDK / "components/soc"
+        for target in (soc / "cl1-2512", soc / "cl1-2606"):
+            build = yaml.safe_load((target / "ecos-soc.yml").read_text(encoding="utf-8"))["build"]
+            for name in ("gpio", "clint", "uart", "i2c", "timer"):
+                with self.subTest(target=target.name, capability=name):
+                    root = soc / "cl1-common" if name in ("gpio", "clint") else target
+                    paths = [(target / item).resolve() for item in build["capability_sources"][name]]
+                    self.assertIn(root / "hal" / name / f"{name}.c", paths)
 
     def test_2512_backend_selection(self):
         soc = SDK / "components/soc"

@@ -45,9 +45,9 @@ build:
       - hal/mshc/mshc.c
       - hal/rcu/rcu.c
     clint:
-      - hal/clint/clint.c
+      - ../cl1-common/hal/clint/clint.c
     gpio:
-      - hal/gpio/gpio.c
+      - ../cl1-common/hal/gpio/gpio.c
     gpio-interrupt:
       - hal/gpio/gpio_interrupt.c
       - hal/interrupt/interrupt.c

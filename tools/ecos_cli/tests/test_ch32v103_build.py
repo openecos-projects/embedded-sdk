@@ -198,7 +198,7 @@ class CH32V103BuildTest(unittest.TestCase):
             for source in (
                 "components/soc/ch32v103/startup/start.S",
                 "components/soc/ch32v103/hal/uart/uart.c",
-                "boards/CH32V103C8T6/bsp/console.c",
+                "boards/common/console.c",
                 "drivers/uart/src/uart.c",
             ):
                 self.assertIn(SDK_ROOT / source, compiled)

@@ -55,6 +55,7 @@
     "exclude": [
       "environments/abstract-machine",
       "boards/UserBSP",
+      "boards/tests",
       "components/LightCoroutine/tests",
       "components/core/tests",
       "components/fcc/tests",

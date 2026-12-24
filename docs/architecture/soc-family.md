@@ -11,6 +11,12 @@ L4 的 `ysyx-2512-1` 与 `ysyx-2512-2` 是两个可选 Target。`ysyx-2512-commo
 
 RNG 的寄存器写入顺序是保留差异的实例。`ysyx-2512-1` 先使能再写入种子，`ysyx-2512-2` 先写入种子再使能。若新型号增加硬件差异，在对应清单中选择专用后端，并检查其他型号继续使用共享文件。
 
+## CL1 系列
+
+`cl1-2512` 和 `cl1-2606` 的 `capability_sources` 直接引用 `cl1-common/hal/` 下的基础 GPIO 和 CLINT。每个 Target 的 `include/cl1_hal_config.h` 选择本型号的寄存器定义、端口数、引脚上限和时基。CL1-2512 有 A 至 D 四个端口，CL1-2606 只有 A 和 B。两款板卡的 CLINT 均为 5 MHz，CL1-2606 仍按振荡器配置计算频率。
+
+GPIO 中断和 PLIC 仍由型号单独实现，保留中断源、优先级和阈值检查差异。UART 波特率配置、I²C 传输与错误恢复、Timer 通道数及中断状态各有差异，继续由独立后端维护。RCU、SDRAM、DMA、MSHC 沿用各自的能力声明。
+
 ## 回归检查
 
 - 在三块 L4 板卡分别构建示例，检查 `compile_commands.json` 中同一外设只编译一次，RNG 来自正确的 Target。

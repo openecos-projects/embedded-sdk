@@ -194,7 +194,7 @@ __attribute__((noreturn)) void hal_exception_handler(uint32_t cause, uint32_t pc
         for source in (
             "components/soc/cl1-2512/startup/start.S",
             "components/soc/cl1-2512/hal/uart/uart.c",
-            "boards/StarrySkyT1Pico/bsp/console.c",
+            "boards/common/console.c",
             "drivers/uart/src/uart.c",
         ):
             self.assertIn((SDK_ROOT / source).resolve(), compiled_sources)
@@ -221,9 +221,9 @@ __attribute__((noreturn)) void hal_exception_handler(uint32_t cause, uint32_t pc
             for item in json.loads(compile_commands.read_text(encoding="utf-8"))
         }
         for source in (
-            "components/soc/cl1-2512/hal/gpio/gpio.c",
+            "components/soc/cl1-common/hal/gpio/gpio.c",
             "components/soc/cl1-2512/hal/timer/timer.c",
-            "boards/StarrySkyT1Pico/bsp/led.c",
+            "boards/common/led.c",
             "drivers/gpio/src/gpio.c",
             "drivers/timer/src/timer.c",
         ):
@@ -262,7 +262,7 @@ __attribute__((noreturn)) void hal_exception_handler(uint32_t cause, uint32_t pc
         }
         self.assertIn((project_root / "main.c").resolve(), compiled_sources)
         for source in (
-            "components/soc/cl1-2512/hal/gpio/gpio.c",
+            "components/soc/cl1-common/hal/gpio/gpio.c",
             "drivers/gpio/src/gpio.c",
         ):
             self.assertIn((SDK_ROOT / source).resolve(), compiled_sources)

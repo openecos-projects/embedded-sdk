@@ -1,37 +1,45 @@
 #include "ecos/hal/gpio.h"
-#include "cl1_2512_soc.h"
+#include "cl1_hal_config.h"
 
 #include <stddef.h>
 
-static volatile uint32_t *const gpio_output_registers[CL1_2512_GPIO_PORT_COUNT] = {
+static volatile uint32_t *const gpio_output_registers[CL1_GPIO_PORT_COUNT] = {
     &REG_GPIO_0_SWPORTA_DR,
     &REG_GPIO_0_SWPORTB_DR,
+#if CL1_GPIO_PORT_COUNT == 4
     &REG_GPIO_0_SWPORTC_DR,
     &REG_GPIO_0_SWPORTD_DR,
+#endif
 };
 
-static volatile uint32_t *const gpio_direction_registers[CL1_2512_GPIO_PORT_COUNT] = {
+static volatile uint32_t *const gpio_direction_registers[CL1_GPIO_PORT_COUNT] = {
     &REG_GPIO_0_SWPORTA_DDR,
     &REG_GPIO_0_SWPORTB_DDR,
+#if CL1_GPIO_PORT_COUNT == 4
     &REG_GPIO_0_SWPORTC_DDR,
     &REG_GPIO_0_SWPORTD_DDR,
+#endif
 };
 
-static volatile uint32_t *const gpio_input_registers[CL1_2512_GPIO_PORT_COUNT] = {
+static volatile uint32_t *const gpio_input_registers[CL1_GPIO_PORT_COUNT] = {
     &REG_GPIO_0_EXT_PORTA,
     &REG_GPIO_0_EXT_PORTB,
+#if CL1_GPIO_PORT_COUNT == 4
     &REG_GPIO_0_EXT_PORTC,
     &REG_GPIO_0_EXT_PORTD,
+#endif
 };
+
+_Static_assert(CL1_GPIO_PORT_COUNT == 2 || CL1_GPIO_PORT_COUNT == 4, "Unsupported CL1 GPIO layout");
 
 static int gpio_port_is_valid(hal_gpio_port_t port)
 {
-    return port >= HAL_GPIO_PORT_0 && port <= HAL_GPIO_PORT_3;
+    return (unsigned)port < CL1_GPIO_PORT_COUNT;
 }
 
 static int gpio_pin_is_valid(uint8_t pin)
 {
-    return pin < CL1_2512_GPIO_PINS_PER_PORT;
+    return pin < CL1_GPIO_PINS_PER_PORT;
 }
 
 ecos_err_t hal_gpio_set_direction(hal_gpio_port_t port,

@@ -1,11 +1,15 @@
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 
 SDK_ROOT = Path(__file__).parents[3]
+sys.path.insert(0, str(SDK_ROOT / "tools/ecos_cli/src"))
+from ecos_cli.configuration import _bsp_resources_header  # noqa: E402
+
 CORE_ROOT = SDK_ROOT / "components" / "core"
 HOST_CC = shutil.which("cc")
 
@@ -65,44 +69,36 @@ class CoreRuntimeTest(unittest.TestCase):
             subprocess.run([str(executable)], check=True)
 
     def test_bsp_console_installs_writers(self):
-        consoles = [SDK_ROOT / "components/bsp-legacy/src/console.c"]
-        consoles.extend(sorted((SDK_ROOT / "boards").glob("*/bsp/console.c")))
-        for console in consoles:
-            with self.subTest(console=console):
-                self.compile_console(console)
+        workspace = SDK_ROOT / "testdir"
+        workspace.mkdir(exist_ok=True)
+        for port in (0, 1, 2):
+            with self.subTest(port=port), tempfile.TemporaryDirectory(dir=workspace) as directory:
+                board = {"resources": {"console": {"driver": "driver-uart", "instance": port}}}
+                header = Path(directory) / "ecos/bsp_resources.h"
+                header.parent.mkdir()
+                header.write_text(_bsp_resources_header(board, {"console"}), encoding="utf-8")
+                self.compile_console(directory, port)
 
-    def compile_console(self, console: Path):
-        with tempfile.TemporaryDirectory() as directory:
-            executable = Path(directory) / "console-integration-test"
-            command = [
-                HOST_CC,
-                "-std=c11",
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-pedantic",
-                "-DCONFIG_ECOS_LOG_LEVEL=0",
-                "-DCONFIG_ECOS_LOG_SOURCE_LOCATION=0",
-                "-I",
-                str(CORE_ROOT / "include"),
-                "-I",
-                str(SDK_ROOT / "boards" / "include"),
-                "-I",
-                str(SDK_ROOT / "drivers" / "uart" / "include"),
-                str(CORE_ROOT / "src" / "error.c"),
-                str(CORE_ROOT / "src" / "log.c"),
-                # Prefer the host's assert.h over the SDK's firmware assertions.
-                "-iquote", str(SDK_ROOT / "components/libc/include"),
-                "-fno-builtin",
-                str(SDK_ROOT / "components/libc/src/stdio.c"),
-                str(SDK_ROOT / "components/libc/src/stdio_port.c"),
-                str(console),
-                str(CORE_ROOT / "tests" / "test_console_integration.c"),
-                "-o",
-                str(executable),
-            ]
-            subprocess.run(command, check=True)
-            subprocess.run([str(executable)], check=True)
+    def compile_console(self, directory, port):
+        console = SDK_ROOT / "boards/common/console.c"
+        executable = Path(directory) / "console-integration-test"
+        command = [
+            HOST_CC, "-I", directory, f"-DEXPECTED_UART={port}",
+            "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
+            "-DCONFIG_ECOS_LOG_LEVEL=0", "-DCONFIG_ECOS_LOG_SOURCE_LOCATION=0",
+            "-I", str(CORE_ROOT / "include"),
+            "-I", str(SDK_ROOT / "boards/include"),
+            "-I", str(SDK_ROOT / "drivers/uart/include"),
+            str(CORE_ROOT / "src/error.c"), str(CORE_ROOT / "src/log.c"),
+            # Prefer the host's assert.h over the SDK's firmware assertions.
+            "-iquote", str(SDK_ROOT / "components/libc/include"), "-fno-builtin",
+            str(SDK_ROOT / "components/libc/src/stdio.c"),
+            str(SDK_ROOT / "components/libc/src/stdio_port.c"),
+            str(console), str(CORE_ROOT / "tests/test_console_integration.c"),
+            "-o", str(executable),
+        ]
+        subprocess.run(command, check=True)
+        subprocess.run([str(executable)], check=True, timeout=10)
 
 
 if __name__ == "__main__":

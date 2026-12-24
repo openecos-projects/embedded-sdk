@@ -34,7 +34,7 @@ target: demo-soc
 | `schema`, `id`, `target` | 必填；分别是格式版本、稳定 Board ID、Target ID。 |
 | `name`, `aliases`, `category`, `arch` | 展示名、别名、产品分类和可选架构声明。 |
 | `build.default_profile`, `build.profiles`, `build.components` | 默认 profile、profile 的 Kconfig 预设、板级构建单元 ID。 |
-| `resources` | 逻辑资源映射；`gpio-demo`、`led`、`qspi-bus`、`soft-spi-bus`、`display` 等有专门字段约束。 |
+| `resources` | 逻辑资源映射；`console`、`gpio-demo`、`led`、`button`、`qspi-bus`、`soft-spi-bus`、`display` 等有专门字段约束。 |
 | `kconfig.board` | Board 使用的板级 Kconfig 路径。 |
 | `flash` | 显式烧录方式、固件类型及参数；`provider: mass-storage` 使用 `volume_label` 等字段，`provider: wlink` 使用 `chip`、`tool`、`unprotect`、`erase`。不声明时不自动推测。 |
 | `monitor` | 串口参数（`baudrate`、可选的 `vid`/`pid`/`serial_number`）。 |

@@ -10,6 +10,10 @@ BSP（板级支持包）把具体板卡上的控制台串口、LED、按键和�
 示例：`examples/get_start/hello`、`examples/get_start/blink`、
 `examples/peripherals/button/state`。
 
+官方板卡的组件清单引用 `boards/common/` 中的公共实现。CLI 根据组件 `requires` 和 Board 清单生成 `ecos/bsp_resources.h`，再由 `ecos/board_resources.h` 引入。BSP 只需引入前者和自己使用的 Driver 头文件，无需依赖应用选择的 SPI 等外设。
+
+三类接口均允许重复初始化，每次都会重新配置硬件。任一步失败后该模块保持未就绪，直至再次初始化成功。初始化过程中已写入的硬件寄存器不会回滚。非法参数优先返回 `ECOS_ERR_INVALID_ARGUMENT`，初始化前的有效读写请求返回 `ECOS_ERR_NOT_INITIALIZED`。已知驱动错误原样返回，未知错误映射到 `ECOS_ERR_IO`。
+
 ## 控制台 console
 
 控制台是 CRLF 文本输出通道 + 阻塞文本输入通道，输入中的 CR 会归一化为 LF。
@@ -22,9 +26,9 @@ int bsp_console_try_read(uint8_t *data);
 ```
 
 - `bsp_console_init()` — 初始化板卡选定的控制台，返回 0 或负错误码。几乎每个
-  应用的第一行都是它。
+  应用的第一行都是它。`resources.console.instance` 选择 UART，波特率来自 `CONFIG_UART_BAUD_RATE`，未设置时使用 115200。具体可用端口和速率取决于 Target，L4 和 T1-Pico 的 UART0 只支持 115200。
 - `bsp_console_write()` — 输出一段文本（按 CRLF 约定），返回消费的字节数，
-  失败返回负错误码。
+  首字节失败返回负错误码，部分成功时返回已消费的输入字节数。补写的 CR 不计入消费量，LF 重试时不会重复补 CR。读写长度为 0 时直接返回 0。
 - `bsp_console_read()` — 阻塞读取直到读满 `size` 字节；回车（CR）被归一化为
   换行（LF）。返回读取的字节数或负错误码。
 - `bsp_console_try_read()` — 非阻塞读一个字节：读到返回 1，暂无数据返回 0，
@@ -49,7 +53,7 @@ ecos_err_t bsp_led_set_state(bsp_led_t led, bsp_led_state_t state);
 ```
 
 - `BSP_LED_0` / `BSP_LED_1` — 板载 LED 编号；`BSP_LED_COUNT` 为数量上界。
-- `bsp_led_init()` — 把所有板载 LED 配置为 GPIO 输出并置为熄灭。
+- `bsp_led_init()` — 按 `resources.led.active_level` 计算熄灭电平，先写输出锁存器，再切换为输出。重复初始化会再次熄灭全部 LED。
 - `bsp_led_set_state()` — 点亮（`BSP_LED_ON`）或熄灭（`BSP_LED_OFF`）指定 LED。
 
 ## 按键 button
@@ -71,7 +75,7 @@ int bsp_button_get_count(void);
 int bsp_button_get_state(bsp_button_t button);
 ```
 
-- `bsp_button_init()` — 把所有板载按键配置为 GPIO 输入。
+- `bsp_button_init()` — 把所有板载按键配置为 GPIO 输入。`resources.button.active_level` 表示按下电平，`idle_level` 表示释放电平，两者必须相反。LED 和按键分别支持 1 至 2 个实例，`id` 从 0 连续编号，同类实例不能重复占用同一引脚。
 - `bsp_button_get_count()` — 返回当前 Board 的板载按键数；`BSP_BUTTON_COUNT` 是
   公共接口允许的最大编号上界，不表示每块板都有两个按键。
 - `bsp_button_get_state()` — 返回 `BSP_BUTTON_RELEASED`（0）或

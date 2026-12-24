@@ -272,9 +272,12 @@ def _gpio_demo_resource(value: dict[str, Any], path: Path) -> dict[str, Any]:
     return {"driver": driver, "input": input_pin, "output": output_pin}
 
 
-def _led_resource(value: dict[str, Any], path: Path) -> dict[str, Any]:
-    field = "Board.resources.led"
-    _check_keys(value, {"driver", "active_level", "instances"}, kind=field, path=path)
+def _gpio_instances(value: dict[str, Any], path: Path, name: str) -> dict[str, Any]:
+    field = f"Board.resources.{name}"
+    keys = {"driver", "active_level", "instances"}
+    if name == "button":
+        keys.add("idle_level")
+    _check_keys(value, keys, kind=field, path=path)
     driver = _string(value.get("driver"), f"{field}.driver", path)
     level = _string(value.get("active_level"), f"{field}.active_level", path)
     instances = value.get("instances")
@@ -283,7 +286,7 @@ def _led_resource(value: dict[str, Any], path: Path) -> dict[str, Any]:
             f"{field} requires driver-gpio and a low/high active_level in {path}"
         )
     if not isinstance(instances, list) or not 1 <= len(instances) <= 2:
-        raise ManifestValidationError(f"{field}.instances must contain 1 or 2 LEDs in {path}")
+        raise ManifestValidationError(f"{field}.instances must contain 1 or 2 entries in {path}")
     pins = []
     for index, item in enumerate(instances):
         item_field = f"{field}.instances[{index}]"
@@ -291,18 +294,26 @@ def _led_resource(value: dict[str, Any], path: Path) -> dict[str, Any]:
         _check_keys(
             declared, {"id", "controller", "pin"}, kind=item_field, path=path
         )
-        led_id = _integer(declared.get("id"), f"{item_field}.id", path)
+        instance_id = _integer(declared.get("id"), f"{item_field}.id", path)
         controller = _integer(
             declared.get("controller"), f"{item_field}.controller", path
         )
         pin = _integer(declared.get("pin"), f"{item_field}.pin", path)
-        if (led_id != index or not 0 <= controller <= GPIO_CONTROLLER_MAX or
+        if (instance_id != index or not 0 <= controller <= GPIO_CONTROLLER_MAX or
                 not 0 <= pin <= GPIO_PIN_MAX):
             raise ManifestValidationError(
                 f"{item_field} must have sequential IDs and a valid GPIO pin in {path}"
             )
-        pins.append({"id": led_id, "controller": controller, "pin": pin})
-    return {"driver": driver, "active_level": level, "instances": pins}
+        if any(p["controller"] == controller and p["pin"] == pin for p in pins):
+            raise ManifestValidationError(f"{item_field} duplicates a GPIO pin in {path}")
+        pins.append({"id": instance_id, "controller": controller, "pin": pin})
+    result = {"driver": driver, "active_level": level, "instances": pins}
+    if name == "button":
+        idle = value.get("idle_level")
+        if idle not in ("low", "high") or idle == level:
+            raise ManifestValidationError(f"{field}.idle_level must oppose active_level in {path}")
+        result["idle_level"] = idle
+    return result
 
 
 def _qspi_bus_resource(
@@ -694,8 +705,13 @@ def _resolve_board(
             resources[resource_id] = _gpio_demo_resource(resource, path)
         elif resource_id in {"i2c-bus", "i2c0"}:
             resources[resource_id] = _i2c_bus_resource(resource, path, resource_id)
-        elif resource_id == "led":
-            resources[resource_id] = _led_resource(resource, path)
+        elif resource_id in {"led", "button"}:
+            resources[resource_id] = _gpio_instances(resource, path, resource_id)
+        elif resource_id == "console" and resource.get("driver") == "driver-uart":
+            instance = _integer(resource.get("instance"), "Board.resources.console.instance", path)
+            if not 0 <= instance <= 2:
+                raise ManifestValidationError(f"Board.resources.console.instance must be 0..2 in {path}")
+            resources[resource_id] = dict(resource)
         elif resource_id in {"qspi-bus", "qspi0"}:
             resources[resource_id] = _qspi_bus_resource(resource, path, resource_id)
         elif resource_id in {"spi-bus", "spi0"}:

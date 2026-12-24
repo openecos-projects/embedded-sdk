@@ -464,11 +464,11 @@ class StarrySkyL4C1BuildTest(unittest.TestCase):
                 compiled_sources,
             )
             self.assertIn(
-                (SDK_ROOT / "boards/StarrySkyL4_C1/bsp/button.c").resolve(),
+                (SDK_ROOT / "boards/common/button.c").resolve(),
                 compiled_sources,
             )
             self.assertIn(
-                (SDK_ROOT / "boards/StarrySkyL4_C1/bsp/led.c").resolve(),
+                (SDK_ROOT / "boards/common/led.c").resolve(),
                 compiled_sources,
             )
             self.assertIn(

@@ -3,7 +3,7 @@ id: bsp-legacy-console
 name: Legacy StarrySky Console BSP
 cmake_target: ecos::bsp::legacy_console
 sources:
-  - src/console.c
+  - ../../boards/common/console.c
 include_dirs:
   - include
   - ../../boards/include
@@ -13,3 +13,5 @@ dependencies:
   - libgcc
 private_dependencies:
   - driver-uart
+requires:
+  - console

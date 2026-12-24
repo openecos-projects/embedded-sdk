@@ -1,5 +1,5 @@
 #include "ecos/hal/clint.h"
-#include "cl1_2512_soc.h"
+#include "cl1_hal_config.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -55,5 +55,5 @@ ecos_err_t hal_clint_set_mtimecmp(const hal_clint_value_t *value)
 
 uint32_t hal_clint_get_frequency_hz(void)
 {
-    return CL1_2512_CLINT_MTIME_FREQ_HZ;
+    return CL1_CLINT_MTIME_FREQ_HZ;
 }

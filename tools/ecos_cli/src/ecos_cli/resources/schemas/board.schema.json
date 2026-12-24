@@ -62,6 +62,27 @@
             "output": {"$ref": "#/$defs/gpioOutput"}
           }
         },
+        "console": {
+          "type": "object",
+          "required": ["driver"],
+          "properties": {"driver": {"$ref": "#/$defs/selection"}},
+          "if": {"properties": {"driver": {"const": "driver-uart"}}},
+          "then": {
+            "required": ["instance"],
+            "properties": {"instance": {"type": "integer", "minimum": 0, "maximum": 2}}
+          }
+        },
+        "button": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["driver", "active_level", "idle_level", "instances"],
+          "properties": {
+            "driver": {"const": "driver-gpio"},
+            "active_level": {"$ref": "#/$defs/level"},
+            "idle_level": {"$ref": "#/$defs/level"},
+            "instances": {"$ref": "#/$defs/gpioInstances"}
+          }
+        },
         "led": {
           "type": "object",
           "additionalProperties": false,
@@ -69,21 +90,7 @@
           "properties": {
             "driver": {"const": "driver-gpio"},
             "active_level": {"$ref": "#/$defs/level"},
-            "instances": {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 2,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["id", "controller", "pin"],
-                "properties": {
-                  "id": {"type": "integer", "minimum": 0, "maximum": 1},
-                  "controller": {"type": "integer", "minimum": 0, "maximum": 3},
-                  "pin": {"type": "integer", "minimum": 0, "maximum": 255}
-                }
-              }
-            }
+            "instances": {"$ref": "#/$defs/gpioInstances"}
           }
         },
         "qspi-bus": {"$ref": "#/$defs/qspiBus"},
@@ -151,6 +158,21 @@
       "type": "array",
       "uniqueItems": true,
       "items": {"$ref": "#/$defs/selection"}
+    },
+    "gpioInstances": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "controller", "pin"],
+        "properties": {
+          "id": {"type": "integer", "minimum": 0, "maximum": 1},
+          "controller": {"type": "integer", "minimum": 0, "maximum": 3},
+          "pin": {"type": "integer", "minimum": 0, "maximum": 255}
+        }
+      }
     },
     "level": {"enum": ["low", "high"]},
     "gpio": {

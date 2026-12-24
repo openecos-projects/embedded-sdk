@@ -1,17 +1,17 @@
 #include "ecos/bsp/console.h"
 
+#include "ecos/bsp_resources.h"
 #include "ecos/driver/uart.h"
 #include "ecos/bsp/detail/console_writer.h"
 
 #include <limits.h>
 
-static const ecos_uart_port_t console_uart = ECOS_UART_PORT_0;
+static const ecos_uart_port_t console_uart = ECOS_BOARD_CONSOLE_UART;
+static uint8_t initialized;
 static uint8_t previous_was_carriage_return;
 
 static int console_map_uart_result(int result)
 {
-    if (result >= 0)
-        return result;
     return ecos_err_is_known(result) ? result : ECOS_ERR_IO;
 }
 
@@ -21,12 +21,15 @@ ecos_err_t bsp_console_init(void)
 #ifdef CONFIG_UART_BAUD_RATE
     config.baud_rate = CONFIG_UART_BAUD_RATE;
 #endif
+    initialized = 0u;
     int result = ecos_uart_init(console_uart, &config);
 
     if (result != ECOS_OK)
         return console_map_uart_result(result);
     previous_was_carriage_return = 0u;
-    return console_bind_writers();
+    result = console_bind_writers();
+    initialized = result == ECOS_OK;
+    return result;
 }
 
 int bsp_console_write(const char *text, size_t size)
@@ -35,6 +38,11 @@ int bsp_console_write(const char *text, size_t size)
 
     if ((text == NULL && size != 0u) || size > INT_MAX)
         return ECOS_ERR_INVALID_ARGUMENT;
+
+    if (size == 0u)
+        return 0;
+    if (!initialized)
+        return ECOS_ERR_NOT_INITIALIZED;
 
     for (consumed = 0u; consumed < size; ++consumed) {
         int result;
@@ -69,8 +77,13 @@ int bsp_console_read(void *data, size_t size)
     if ((data == NULL && size != 0u) || size > INT_MAX)
         return ECOS_ERR_INVALID_ARGUMENT;
 
+    if (size == 0u)
+        return 0;
+    if (!initialized)
+        return ECOS_ERR_NOT_INITIALIZED;
+
     result = ecos_uart_read(console_uart, data, size);
-    if (result < 0)
+    if (result < 0 || (size_t)result > size)
         return console_map_uart_result(result);
     for (index = 0; index < result; ++index) {
         if (bytes[index] == '\r')
@@ -86,8 +99,11 @@ int bsp_console_try_read(uint8_t *data)
     if (data == NULL)
         return ECOS_ERR_INVALID_ARGUMENT;
 
+    if (!initialized)
+        return ECOS_ERR_NOT_INITIALIZED;
+
     result = ecos_uart_try_read(console_uart, data);
-    if (result < 0)
+    if (result < 0 || result > 1)
         return console_map_uart_result(result);
     if (result == 1 && *data == '\r')
         *data = '\n';
