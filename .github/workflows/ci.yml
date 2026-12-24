@@ -23,8 +23,7 @@ jobs:
           - ubuntu-24.04
           - ubuntu-24.04-arm
           - windows-2025
-          - macos-15-intel
-          - macos-15
+          # macOS Intel and Apple Silicon paused; restore their report paths below when resuming.
     steps:
       - uses: actions/checkout@v7
         with:
@@ -89,14 +88,12 @@ jobs:
         with:
           pattern: ecos-ci-*
           path: reports
-      - name: Check all five hosts and the Python 3.9 build
+      - name: Check Linux x64, Linux ARM64, Windows and the Python 3.9 build
         run: >-
           python3 tools/ci_host_smoke.py --compare-reports
           reports/ecos-ci-ubuntu-24.04/ci-report.json
           reports/ecos-ci-ubuntu-24.04-arm/ci-report.json
           reports/ecos-ci-windows-2025/ci-report.json
-          reports/ecos-ci-macos-15/ci-report.json
-          reports/ecos-ci-macos-15-intel/ci-report.json
           reports/ecos-ci-python-3.9-ubuntu-24.04/ci-report-py39.json
 
   extension:

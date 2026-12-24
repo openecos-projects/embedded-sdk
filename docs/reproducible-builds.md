@@ -20,7 +20,7 @@
 | R1 | 同一工程 `clean` 后从头构建 | BIN、HEX，另核完整 ELF |
 | R2 | 同一 SDK，不同工程父目录（含空格和中文） | 同上 |
 | R3 | 更换 SDK 和工程根目录，分别使用不同 `SOURCE_DATE_EPOCH` | 同上，另核 CL1-2606 `rtl_smoke` 派生 MEM |
-| R4 | 比较五种宿主及 Python 3.9 的独立构建 | 三个代表工程的原始 BIN 与 HEX 摘要；不代表全矩阵跨宿主验证 |
+| R4 | 比较 Linux x64、Linux ARM64、Windows x64 及 Python 3.9 的独立构建 | 三个代表工程的原始 BIN 与 HEX 摘要；不代表全矩阵跨宿主验证 |
 | R5 | 从正式发布源码和固定输入独立复现官方交付文件 | 逐件归档原始摘要、输入清单、工具版本及复现记录；当前不是发布结论 |
 
 不要求 `.map`、`.txt`、构建日志、缓存、`artifacts.json`、调试路径或归档时间戳逐字节一致。硬件验证 V0～V5 与 R 等级独立，摘要相同不代表程序已运行。
@@ -55,6 +55,8 @@ done
 ```
 
 全矩阵复核时用 `project list --format json` 枚举 `supported_boards`，两侧使用相同工程名，额外复制 CL1-2606 的五个无板卡工程。`llm-chat` 与 CI 一样用两个单字节零值占位文件，只比较链接产物。检查 `build/artifacts.json` 并重算磁盘文件 SHA-256；若不一致先比较输入，再用 `strings`、`readelf` 和 MAP 定位变化的节。
+
+当前 CI 暂停 macOS Intel 和 Apple Silicon 任务，包括发布流程复用的检查。恢复时需同步更新 `.github/workflows/ci.yml` 的宿主矩阵和报告路径。此前 [d3d55c1 的第二次运行](https://github.com/openecos-projects/embedded-sdk/actions/runs/51511056502/attempts/2) 已通过含 macOS 的 R4 比较，新运行不再提供 macOS 验证证据。
 
 `tools/ci_host_smoke.py` 的 `reproducibility` 字段记录 L4C1 Hello、T1 Pico Mini OS、L3.1 Hello。CI 在所有宿主任务完成后下载同一次运行的报告，执行 `python3 tools/ci_host_smoke.py --compare-reports <报告1> <报告2> ...`。缺少或重复工程、配置标识不同、BIN 或 HEX 摘要不匹配均失败。
 
