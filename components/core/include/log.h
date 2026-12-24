@@ -34,15 +34,15 @@ ECOS_LEGACY_LOG_DEPRECATED("the SDK logger does not require closing")
 void log_close(void);
 
 #define log_debug(format, ...) \
-    log_print(LOG_DEBUG, __FILE__, __LINE__, (format), ##__VA_ARGS__)
+    log_print(LOG_DEBUG, ECOS_LOG_FILE, __LINE__, (format), ##__VA_ARGS__)
 #define log_info(format, ...) \
-    log_print(LOG_INFO, __FILE__, __LINE__, (format), ##__VA_ARGS__)
+    log_print(LOG_INFO, ECOS_LOG_FILE, __LINE__, (format), ##__VA_ARGS__)
 #define log_warn(format, ...) \
-    log_print(LOG_WARN, __FILE__, __LINE__, (format), ##__VA_ARGS__)
+    log_print(LOG_WARN, ECOS_LOG_FILE, __LINE__, (format), ##__VA_ARGS__)
 #define log_error(format, ...) \
-    log_print(LOG_ERROR, __FILE__, __LINE__, (format), ##__VA_ARGS__)
+    log_print(LOG_ERROR, ECOS_LOG_FILE, __LINE__, (format), ##__VA_ARGS__)
 #define log_fatal(format, ...) \
-    log_print(LOG_FATAL, __FILE__, __LINE__, (format), ##__VA_ARGS__)
+    log_print(LOG_FATAL, ECOS_LOG_FILE, __LINE__, (format), ##__VA_ARGS__)
 
 #ifdef __cplusplus
 }

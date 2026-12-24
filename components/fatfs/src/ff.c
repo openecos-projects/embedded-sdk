@@ -532,7 +532,7 @@ static WCHAR LfnBuf[FF_MAX_LFN + 1];		/* LFN working buffer */
     do {                                                                                        \
         FRESULT _res = (res);                                                                   \
         if (_res == FR_MKFS_ABORTED) {                                                          \
-            (void)ECOS_LOGE("fatfs", "FR_MKFS_ABORTED at %s:%d", __FILE__, __LINE__);            \
+            (void)ECOS_LOGE("fatfs", "FR_MKFS_ABORTED at %s:%d", ECOS_LOG_FILE, __LINE__);       \
         }                                                                                       \
         return _res;                                                                            \
     } while(0)

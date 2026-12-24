@@ -16,7 +16,7 @@
 - 203 个原生组合 + [AM 固定提交](https://github.com/openecos-projects/ecos-abstract-machine/commit/e1acb5ed88b6dfec56f3b3f0e88365de7c4fe7aa)的 5 个 `am-hello` 组合 = 208 个默认 profile 构建。ILP32E 93、ILP32 87、LP64 28。CL1-2606 单独计数。`llm-chat` 使用链接占位文件，无模型推理结论。
 - 远端 `ecos-ci-ubuntu-24.04/ci-report.json` SHA-256：`1841653eb943bd777bceb6aca747e42ad86014affe3953133b2da7750b37d327`。
 - 远端 `ecos-firmware-matrix.tar.gz` SHA-256：`c939fadf185cce80f11d2373980488068793653321cf408ff00830c60a470567`。已核对 208 个 BIN 和 208 份 README 的 416 条 SHA-256；Actions 制品有保留期限，需另行归档。
-- **不可用 Git SHA 代替镜像摘要。** 第三轮本地与远端按 Board、示例配对，只有 5/208 个 BIN 字节一致。抽查 L5 `hello` 可见不同的绝对源码路径，未证明这是全部差异的唯一原因。跨路径可重复构建仍待排查。实际测试要记录加载的文件、长度、摘要和配置。
+- **不可用 Git SHA 代替镜像摘要。** 第三轮本地与远端按 Board、示例配对，只有 5/208 个 BIN 字节一致。抽查 L5 `hello` 可见不同的绝对源码路径，未证明这是全部差异的唯一原因。跨路径可重复构建的后续对照与修复见 [P0-13](../reproducible-builds.md)，不追溯改变旧制品。实际测试要记录加载的文件、长度、摘要和配置。
 
 ## 第四轮本地复核（基于 bed9993 的工作区）
 

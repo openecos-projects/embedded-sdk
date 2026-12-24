@@ -76,6 +76,29 @@ jobs:
           path: ci-report-py39.json
           if-no-files-found: error
 
+  reproducibility:
+    name: Compare RISC-V BIN and HEX across hosts
+    needs: [host, python-minimum]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ecos-ci-*
+          path: reports
+      - name: Check all five hosts and the Python 3.9 build
+        run: >-
+          python3 tools/ci_host_smoke.py --compare-reports
+          reports/ecos-ci-ubuntu-24.04/ci-report.json
+          reports/ecos-ci-ubuntu-24.04-arm/ci-report.json
+          reports/ecos-ci-windows-2025/ci-report.json
+          reports/ecos-ci-macos-15/ci-report.json
+          reports/ecos-ci-macos-15-intel/ci-report.json
+          reports/ecos-ci-python-3.9-ubuntu-24.04/ci-report-py39.json
+
   extension:
     name: VS Code extension unit and package checks
     runs-on: ubuntu-24.04

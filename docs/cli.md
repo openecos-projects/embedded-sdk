@@ -369,9 +369,9 @@ Windows 默认受管 wlink 使用 x86 构建，兼容常见的 WCH WDM 驱动；
 会说明 x86 默认路径，以及 x64 wlink 所需的 WinUSB/设备标识设置。CLI 不会自动换工具、
 改绑驱动或继续擦写；驱动安装与已安装 CLI 清单的刷新方法见 [install.md](install.md)。
 
-`ecos clean` 只删除 CMake 缓存指向当前工程及其生成配置的 `build/`；无法识别的目录
+`ecos clean` 只删除经 CMake 缓存确认归属当前工程的 `build/`。没有应用 `CMakeLists.txt` 的工程允许使用解析出的 Target CMake 源目录，同时要求缓存目录和生成配置均指向本工程。无法识别的目录
 会保留并报错。`--dry-run` 返回待删除路径，不写入文件。`ecos build --clean` 保留为
-兼容入口，使用同一归属检查。
+兼容入口，使用同一归属检查。清理重建和 GCC 调试源码路径映射见[可重复构建](reproducible-builds.md)。
 
 `ecos doctor` 不修改工程。工程、宿主 CMake/Ninja 或锁定工具链不可用时返回错误；
 已声明的烧录器卷或串口暂未连接时返回 warning，允许离线编译开发。

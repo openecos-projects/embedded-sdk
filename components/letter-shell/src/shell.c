@@ -102,7 +102,6 @@ static const char *shellText[] =
         "                                                .o..P'                              .o..P'      ""\r\n"
         "                                                `Y8P'                               `Y8P'       ""\r\n"                                                                                      
         "\r\n"
-        "Build:             "__DATE__" "__TIME__"\r\n"
         "Shell Version:     "SHELL_VERSION"\r\n"
         "Firmware Version:  "CONFIG_FIRMWARE_VERSION"\r\n"
         "Inspired By:       ECOS-SIG & Letter-Shell & FINALx\r\n""\x1b[0m",

@@ -41,7 +41,7 @@ class BuildOutputError(BuildError):
 
 
 def clean_project(
-    *, project_root: Optional[Path] = None, dry_run: bool = False
+    context: SdkContext, *, project_root: Optional[Path] = None, dry_run: bool = False
 ) -> dict[str, Any]:
     root = (project_root or Path.cwd()).expanduser().resolve()
     _, metadata = project.load_project_metadata(root)
@@ -61,7 +61,7 @@ def clean_project(
             ) from exc
         values: dict[str, str] = {}
         for line in lines:
-            if line.startswith(("CMAKE_HOME_DIRECTORY:", "ECOS_PROJECT_CONFIG:")):
+            if line.startswith(("CMAKE_HOME_DIRECTORY:", "ECOS_PROJECT_CONFIG:", "CMAKE_CACHEFILE_DIR:")):
                 key, value = line.split("=", 1)
                 values[key.split(":", 1)[0]] = value
         expected_config = (
@@ -69,9 +69,20 @@ def clean_project(
             / configuration.GENERATED_DIRECTORY
             / configuration.RESOLVED_CMAKE_FILE
         ).resolve()
+        home = values.get("CMAKE_HOME_DIRECTORY")
+        recognized = bool(home) and Path(home).resolve() == root
+        # Examples without a CMake wrapper use the Target as CMake's source
+        # directory. Require both the selected Target and this exact build tree.
+        if (home and not recognized and not (root / "CMakeLists.txt").exists()
+                and values.get("CMAKE_CACHEFILE_DIR")
+                and Path(values["CMAKE_CACHEFILE_DIR"]).resolve() == build_dir):
+            try:
+                model = configuration.resolve_project(context, project_root=root)
+            except configuration.ProjectModelError as exc:
+                raise BuildConfigurationError(f"cannot verify Target for {build_dir}: {exc}") from exc
+            recognized = Path(home).resolve() == Path(model["build"]["cmake"]).parent
         if (
-            not values.get("CMAKE_HOME_DIRECTORY")
-            or Path(values["CMAKE_HOME_DIRECTORY"]).resolve() != root
+            not recognized
             or not values.get("ECOS_PROJECT_CONFIG")
             or Path(values["ECOS_PROJECT_CONFIG"]).resolve() != expected_config
         ):
@@ -132,7 +143,7 @@ def build_project(
 
     build_dir = root / "build"
     if clean:
-        return clean_project(project_root=root)
+        return clean_project(context, project_root=root)
 
     try:
         configured = configuration.configure_project(context, project_root=root)

@@ -149,6 +149,8 @@ int ecos_log_error(const char *tag, ecos_err_t error, const char *operation,
 
 ### 日志宏
 
+文件位置使用 `ECOS_LOG_FILE`。受管 GCC 在编译期取文件名，不将主机绝对路径作为日志参数。其他编译器回退到 `__FILE__`。直接调用 `ecos_log_write()` 仍可传完整路径，输出时只取文件名。
+
 ```c
 ECOS_LOGD(tag, ...)   ECOS_LOGI(tag, ...)   ECOS_LOGW(tag, ...)
 ECOS_LOGE(tag, ...)   ECOS_LOGF(tag, ...)

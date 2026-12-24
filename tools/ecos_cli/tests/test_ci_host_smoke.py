@@ -10,6 +10,30 @@ from tools import ci_host_smoke
 
 
 class CiBoardSelectionTest(unittest.TestCase):
+    def test_cross_host_comparison_requires_matching_images_and_cases(self):
+        rows = [dict(board=b, example=e, target="demo", sdk="4", toolchain="gcc",
+                     profile="default", isa="rv32im", abi="ilp32",
+                     bin={"sha256": "a" * 64}, hex={"sha256": "b" * 64})
+                for b, e in ci_host_smoke.REPRO_CASES]
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right = Path(tmp) / "linux.json", Path(tmp) / "windows.json"
+
+            def write(path, records):
+                path.write_text(json.dumps({"reproducibility": records}), encoding="utf-8")
+
+            write(left, rows)
+            write(right, rows[::-1])
+            ci_host_smoke.compare_reports([left, right])
+            for key in ("bin", "hex", "abi"):
+                value = "lp64" if key == "abi" else {"sha256": "c" * 64}
+                write(right, [{**rows[0], key: value}, *rows[1:]])
+                with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, f"{key} differs"):
+                    ci_host_smoke.compare_reports([left, right])
+            for invalid in (rows[:-1], rows + [rows[0]]):
+                write(right, invalid)
+                with self.assertRaisesRegex(RuntimeError, "unexpected reproducibility cases"):
+                    ci_host_smoke.compare_reports([left, right])
+
     def test_warnings_only_allow_reviewed_fcc_segment(self):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)

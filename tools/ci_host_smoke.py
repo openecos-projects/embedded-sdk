@@ -23,6 +23,9 @@ except ModuleNotFoundError:  # Support importing this script as tools.ci_host_sm
 SDK_ROOT = Path(__file__).resolve().parent.parent
 CLI_SOURCE = SDK_ROOT / "tools/ecos.py"
 PYTHON_SOURCE = SDK_ROOT / "tools/ecos_cli/src"
+# Same input projects across runners, covering the three SDK ABIs.
+REPRO_CASES = (("starrysky-l4-c1", "hello"), ("starrysky-t1-pico", "mini-os"),
+               ("starrysky-l3-1", "hello"))
 
 
 def _check_warnings(stderr: str, project: Path) -> None:
@@ -125,15 +128,16 @@ def _tests(environment: dict[str, str]) -> None:
 
 
 def _smoke(
-    cli: Path, sdk_root: Path, environment: dict[str, str], workspace: Path
+    cli: Path, sdk_root: Path, environment: dict[str, str], workspace: Path,
+    board: str, example: str,
 ) -> dict[str, Any]:
     project_parent = workspace / "ECOS 工程 with spaces"
-    project_parent.mkdir(parents=True)
-    name = "hello-smoke"
+    project_parent.mkdir(parents=True, exist_ok=True)
+    name = f"{board}-{example}"
     project = project_parent / name
     _json_command(cli, sdk_root, [
-        "project", "create", "hello", "--name", name,
-        "--path", str(project_parent), "--board", "starrysky-l4-c1",
+        "project", "create", example, "--name", name,
+        "--path", str(project_parent), "--board", board,
     ], environment)
     _json_command(cli, sdk_root, ["configure", "--project", str(project)], environment)
     _json_command(cli, sdk_root, ["build", "--project", str(project)], environment)
@@ -143,7 +147,7 @@ def _smoke(
     if not info.get("built") or not Path(info["outputs"]["elf"]).is_file():
         raise RuntimeError("Unicode-path smoke project did not produce a verified ELF")
     print(f"Host smoke build passed: {ascii(str(project))}", flush=True)
-    return _build_record(project, "hello")
+    return _build_record(project, example)
 
 
 def _build_record(project: Path, example: str) -> dict[str, Any]:
@@ -164,6 +168,7 @@ def _build_record(project: Path, example: str) -> dict[str, Any]:
         "configuration_fingerprint": artifact.get("configuration_fingerprint"),
         "elf": artifact["files"]["elf"],
         "bin": artifact["files"]["bin"],
+        "hex": artifact["files"]["hex"],
     }
 
 
@@ -226,8 +231,32 @@ def _build_matrix(
     return records
 
 
+def compare_reports(paths: list[Path]) -> None:
+    """Compare deployment images, not path-dependent host metadata."""
+    if len(paths) < 2:
+        raise RuntimeError("need at least two host reports")
+    reference = {}
+    for path in paths:
+        rows = json.loads(path.read_text(encoding="utf-8"))["reproducibility"]
+        cases = {(r["board"], r["example"]): r for r in rows}
+        if len(rows) != len(REPRO_CASES) or set(cases) != set(REPRO_CASES):
+            raise RuntimeError(f"unexpected reproducibility cases in {path}")
+        for key, row in cases.items():
+            for field in ("sdk", "toolchain", "target", "profile", "isa", "abi", "bin", "hex"):
+                value = row[field]
+                if field in ("bin", "hex"):
+                    value = value["sha256"]
+                    if not re.fullmatch(r"[0-9a-f]{64}", value):
+                        raise RuntimeError(f"invalid {field} digest for {key} in {path}")
+                expected = reference.setdefault((key, field), value)
+                if expected != value:
+                    raise RuntimeError(f"{key} {field} differs: {paths[0]}={expected}, {path}={value}")
+    print(f"Reproduced {len(REPRO_CASES)} BIN/HEX pairs across {len(paths)} reports")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compare-reports", type=Path, nargs="+", help="only compare host smoke reports")
     parser.add_argument("--skip-install", action="store_true")
     parser.add_argument("--skip-tests", action="store_true")
     parser.add_argument("--report", type=Path, help="write a JSON build record outside the temporary workspace")
@@ -245,6 +274,9 @@ def main() -> int:
         help="build all compatible examples for this Board (repeat for multiple Boards)",
     )
     args = parser.parse_args()
+    if args.compare_reports:
+        compare_reports(args.compare_reports)
+        return 0
     if args.firmware_dir is not None and not (args.all_examples or args.boards):
         parser.error("--firmware-dir requires --all-examples or --board")
 
@@ -258,7 +290,8 @@ def main() -> int:
         )
         if not args.skip_tests:
             _tests(environment)
-        smoke = _smoke(cli, sdk_root, environment, workspace)
+        probes = [_smoke(cli, sdk_root, environment, workspace, board, example)
+                  for board, example in REPRO_CASES]
         matrix: list[dict[str, Any]] = []
         firmware: FirmwarePackage | None = None
         firmware_summary: dict[str, Any] | None = None
@@ -278,7 +311,8 @@ def main() -> int:
             report = {
                 "schema_version": 1,
                 "host": {"system": platform.system(), "machine": platform.machine()},
-                "smoke": smoke,
+                "smoke": probes[0],
+                "reproducibility": probes,
                 "matrix": matrix,
             }
             if firmware_summary is not None:

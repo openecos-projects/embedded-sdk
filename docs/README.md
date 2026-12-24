@@ -15,6 +15,7 @@
 
 - [install.md](install.md) — 安装指南：Python 安装器、安装路径、工具链处理与多版本切换
 - [cli.md](cli.md) — `ecos` CLI 命令、JSON 输出和工程工作流
+- [可重复构建](reproducible-builds.md) — 路径映射、清理重建、跨工作区验证和跨宿主摘要比较
 - [versioning.md](versioning.md) — 维护分支和开发分支命名、SemVer 与发布门槛
 - [agent-skill.md](agent-skill.md) — ECOS SDK Agent Skill：工程/适配/排错/验收流程及显式安装
 - [schemas.md](schemas.md) — Board、Target、Component 和 Example 的离线 schema 与样例

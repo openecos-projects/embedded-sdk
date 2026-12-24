@@ -1,0 +1,63 @@
+# P0-13：可重复构建
+
+目标是在固件输入一致时，不因工作区目录或编译时刻变化而改变交付镜像。这里比较的是**相同功能版本的两次构建**，不要求修改前后的镜像相同。
+
+## 根因与修复
+
+对 [bed9993 的 CI 基线](hardware/p0-report.md)进行对照：以相同源码、工具链和配置在本地重建，把工程与 SDK 前缀映射为原 CI 路径，对含 Shell 时间的样本用其原时间设置 `SOURCE_DATE_EPOCH`。208 份 BIN 均复现了原 CI 摘要。原先不一致的 203 份中，176 份涉及路径，另 27 份还含 Letter Shell 构建时间；5 份 AM 镜像原先就一致。回放用于诊断，正常构建不依赖 CI 的目录或时间。
+
+- `ECOS_LOG_FILE` 优先使用 `__FILE_NAME__`，不支持时回退到 `__FILE__`。日志仍显示文件名与行号。旧日志接口、FatFs 的显式诊断也使用这个宏。
+- Letter Shell 启动横幅保留 Shell 和固件版本，不再嵌入当前日期和时间。C 编译启用 `-Wdate-time`，CI 拒绝未审核的新警告。自定义版本信息请使用确定的输入，避免以本机时间、临时目录或随机值生成源文件。
+- CLI 生成的公共 CMake 入口在创建固件目标前应用 GCC `-ffile-prefix-map`。SDK、用户 BSP（若使用）、应用、构建目录、交叉工具链内部文件分别使用 `/ecos/sdk/`、`/ecos/bsp/`、`/ecos/app/`、`/ecos/build/`、`/ecos/toolchain/` 前缀。宽前缀在前，嵌套目录在后。目录自身未带尾部斜线时，调试器可能看到 `/ecos/app/build`。
+- 编辑器、CMake 和 `compile_commands.json` 继续使用真实路径。GDB 源码定位可用 `set substitute-path /ecos/sdk /实际/SDK根目录` 和 `set substitute-path /ecos/app /实际/工程目录`，其他前缀同理。路径映射不清理应用主动嵌入的任意字符串。
+
+## 验收口径
+
+固定 SDK 与子模块提交、应用和 BSP 源码、工程名、Board/Target/profile、Kconfig、ISA/ABI、构建选项、输入数据和受管工具链版本。跨主机时匹配工具链发行版，不要求宿主可执行文件相同。构建前确认环境变量 `CFLAGS`、`ASMFLAGS`、`LDFLAGS` 不包含额外输入。
+
+| 等级 | 操作 | 比较内容 |
+| --- | --- | --- |
+| R1 | 同一工程 `clean` 后从头构建 | BIN、HEX，另核完整 ELF |
+| R2 | 同一 SDK，不同工程父目录（含空格和中文） | 同上 |
+| R3 | 更换 SDK 和工程根目录，分别使用不同 `SOURCE_DATE_EPOCH` | 同上，另核 CL1-2606 `rtl_smoke` 派生 MEM |
+| R4 | 比较五种宿主及 Python 3.9 的独立构建 | 三个代表工程的原始 BIN 与 HEX 摘要；不代表全矩阵跨宿主验证 |
+| R5 | 从正式发布源码和固定输入独立复现官方交付文件 | 逐件归档原始摘要、输入清单、工具版本及复现记录；当前不是发布结论 |
+
+不要求 `.map`、`.txt`、构建日志、缓存、`artifacts.json`、调试路径或归档时间戳逐字节一致。硬件验证 V0～V5 与 R 等级独立，摘要相同不代表程序已运行。
+
+## 复测
+
+在源码根目录、已安装受管工具链和 CLI 依赖的 Linux 主机执行。回归用例复制最小 SDK 子集和 Letter Shell 示例，并显式加入一条 `__FILE__` 诊断，检查调试信息、BIN、HEX 以及编辑器真实路径。
+
+```sh
+python3 -m unittest discover -s tools/ecos_cli/tests -p 'test_reproducible_build.py' -v
+```
+
+手动检查时先将两份源码分别放入不同目录（包含同一 AM 提交），设置 `SDK_A`、`SDK_B` 为两个 SDK 的绝对路径。以下使用两个全新工作区，不触碰已有工程：
+
+```sh
+set -eu
+mkdir -p testdir
+work=$(mktemp -d testdir/repro.XXXXXX)
+for side in a b; do
+  if [ "$side" = a ]; then
+    sdk=${SDK_A:?set SDK_A}; epoch=946684800
+  else
+    sdk=${SDK_B:?set SDK_B}; epoch=1609459200
+  fi
+  mkdir "$work/$side"
+  python3 "$sdk/tools/ecos.py" --sdk "$sdk" project create mini-os --board starrysky-t1-pico --path "$work/$side"
+  SOURCE_DATE_EPOCH=$epoch python3 "$sdk/tools/ecos.py" --sdk "$sdk" build --project "$work/$side/mini-os"
+done
+for ext in bin hex elf; do
+  cmp "$work/a/mini-os/build/retrosoc_fw.$ext" "$work/b/mini-os/build/retrosoc_fw.$ext"
+done
+```
+
+全矩阵复核时用 `project list --format json` 枚举 `supported_boards`，两侧使用相同工程名，额外复制 CL1-2606 的五个无板卡工程。`llm-chat` 与 CI 一样用两个单字节零值占位文件，只比较链接产物。检查 `build/artifacts.json` 并重算磁盘文件 SHA-256；若不一致先比较输入，再用 `strings`、`readelf` 和 MAP 定位变化的节。
+
+`tools/ci_host_smoke.py` 的 `reproducibility` 字段记录 L4C1 Hello、T1 Pico Mini OS、L3.1 Hello。CI 在所有宿主任务完成后下载同一次运行的报告，执行 `python3 tools/ci_host_smoke.py --compare-reports <报告1> <报告2> ...`。缺少或重复工程、配置标识不同、BIN 或 HEX 摘要不匹配均失败。
+
+## 本轮 Linux 本地结果
+
+基于 `bed9993` 加本轮修改，使用 xPack 15.2.0-1。R1、R2、R3 每组均比较了 208 个 Board × Example 组合和 5 个 CL1-2606 工程，213 对 BIN、HEX 和 ELF 全部一致。`rtl_smoke` 的 2,075 字 MEM 一致。相对第三轮本地构建，203 个板级 BIN 缩小，5 个不变；单个最多减少 496 字节。节省大小受原构建路径长度影响。R4 必须查看包含新比较任务的远端 CI，不能沿用 `bed9993` 的旧结果。

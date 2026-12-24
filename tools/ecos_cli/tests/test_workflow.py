@@ -225,6 +225,25 @@ class ConfigurationWorkflowTest(unittest.TestCase):
             )
             self.assertTrue(marker.is_file())
 
+            # Without a project wrapper CMake uses the selected Target directory.
+            # A different Target or another project's build cache must not suffice.
+            cache = build_dir / "CMakeCache.txt"
+            target = sdk / "components/soc/ysyx-2512"
+            for source, output_dir, expected in (
+                (sdk / "components/soc/ysyx-l3", build_dir, ExitCode.CONFIG),
+                (target, workspace / "another", ExitCode.CONFIG),
+                (target, build_dir, ExitCode.OK),
+            ):
+                cache.write_text(
+                    f"CMAKE_HOME_DIRECTORY:INTERNAL={source}\n"
+                    f"CMAKE_CACHEFILE_DIR:INTERNAL={output_dir}\n"
+                    f"ECOS_PROJECT_CONFIG:UNINITIALIZED={selected / '.ecos/generated/resolved-project.cmake'}\n",
+                    encoding="utf-8",
+                )
+                code, payload = invoke("--dry-run")
+                self.assertEqual(code, expected, payload)
+                self.assertTrue(marker.is_file())
+
             (build_dir / "CMakeCache.txt").write_text(
                 f"CMAKE_HOME_DIRECTORY:INTERNAL={selected}\n"
                 f"ECOS_PROJECT_CONFIG:UNINITIALIZED="

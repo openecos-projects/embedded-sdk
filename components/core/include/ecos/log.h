@@ -60,32 +60,40 @@ void ecos_panic(void);
 #define CONFIG_ECOS_LOG_LEVEL 1
 #endif
 
+/* Diagnostics display only the basename. Do not retain the host directory
+ * in every firmware image; other compilers fall back to the mapped path. */
+#if defined(__FILE_NAME__)
+#define ECOS_LOG_FILE __FILE_NAME__
+#else
+#define ECOS_LOG_FILE __FILE__
+#endif
+
 #if CONFIG_ECOS_LOG_LEVEL <= 0
 #define ECOS_LOGD(tag, ...) \
-    ecos_log_write(ECOS_LOG_DEBUG, (tag), __FILE__, __LINE__, __VA_ARGS__)
+    ecos_log_write(ECOS_LOG_DEBUG, (tag), ECOS_LOG_FILE, __LINE__, __VA_ARGS__)
 #else
 #define ECOS_LOGD(tag, ...) (ECOS_OK)
 #endif
 
 #if CONFIG_ECOS_LOG_LEVEL <= 1
 #define ECOS_LOGI(tag, ...) \
-    ecos_log_write(ECOS_LOG_INFO, (tag), __FILE__, __LINE__, __VA_ARGS__)
+    ecos_log_write(ECOS_LOG_INFO, (tag), ECOS_LOG_FILE, __LINE__, __VA_ARGS__)
 #else
 #define ECOS_LOGI(tag, ...) (ECOS_OK)
 #endif
 
 #if CONFIG_ECOS_LOG_LEVEL <= 2
 #define ECOS_LOGW(tag, ...) \
-    ecos_log_write(ECOS_LOG_WARN, (tag), __FILE__, __LINE__, __VA_ARGS__)
+    ecos_log_write(ECOS_LOG_WARN, (tag), ECOS_LOG_FILE, __LINE__, __VA_ARGS__)
 #else
 #define ECOS_LOGW(tag, ...) (ECOS_OK)
 #endif
 
 #if CONFIG_ECOS_LOG_LEVEL <= 3
 #define ECOS_LOGE(tag, ...) \
-    ecos_log_write(ECOS_LOG_ERROR, (tag), __FILE__, __LINE__, __VA_ARGS__)
+    ecos_log_write(ECOS_LOG_ERROR, (tag), ECOS_LOG_FILE, __LINE__, __VA_ARGS__)
 #define ECOS_LOG_ERR(tag, error, operation) \
-    ecos_log_error((tag), (error), (operation), __FILE__, __LINE__)
+    ecos_log_error((tag), (error), (operation), ECOS_LOG_FILE, __LINE__)
 #else
 #define ECOS_LOGE(tag, ...) (ECOS_OK)
 #define ECOS_LOG_ERR(tag, error, operation) (ECOS_OK)
@@ -93,7 +101,7 @@ void ecos_panic(void);
 
 #if CONFIG_ECOS_LOG_LEVEL <= 4
 #define ECOS_LOGF(tag, ...) \
-    ecos_log_write(ECOS_LOG_FATAL, (tag), __FILE__, __LINE__, __VA_ARGS__)
+    ecos_log_write(ECOS_LOG_FATAL, (tag), ECOS_LOG_FILE, __LINE__, __VA_ARGS__)
 #else
 #define ECOS_LOGF(tag, ...) (ECOS_OK)
 #endif

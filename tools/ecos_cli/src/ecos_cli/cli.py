@@ -889,7 +889,7 @@ def run_clean(argv: Sequence[str], sdk_context: SdkContext) -> int:
             "ECOS_USAGE_INVALID_ARGUMENTS", str(exc), ExitCode.USAGE,
         )
     try:
-        data = build.clean_project(project_root=args.project, dry_run=args.dry_run)
+        data = build.clean_project(sdk_context, project_root=args.project, dry_run=args.dry_run)
     except project.ProjectError as exc:
         return _project_error("clean", args.output_format, exc)
     except build.BuildConfigurationError as exc:
