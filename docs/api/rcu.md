@@ -89,6 +89,11 @@ ecos_err_t ecos_rcu_pll_get_freq(ecos_rcu_id_t id,
 | AHB / SDRAM | 100 MHz |
 | APB | 20 MHz（保持，UART 不受影响） |
 
+[T2-Pico](../../boards/StarrySkyT2Pico/README.md) 的 CL1-2606 使用 20 MHz 参考时钟，
+`rcu-pll` 示例使用 N=32、OD=/2、分频 2/2/4，得到 PLL 320 MHz、CPU/AXI 160 MHz、
+AHB 80 MHz，APB 保持 20 MHz。启用外部 SDRAM 后切换 PLL 会返回 `ECOS_ERR_BUSY`。
+使用 `ecos_rcu_get_status()` 可直接读取 CLK_STATUS。
+
 ## 最小使用骨架
 
 ```c
@@ -121,5 +126,5 @@ int main(void)
   代码中使用，普通应用不需要调用。
 - CTRL 各位控制的时钟/复位域由 SoC 定义，SDK 不做解释。
 - ysyx-2512-1 与 ysyx-2512-2 提供 RDIV/CTRL 接口，PLL 接口返回
-  `ECOS_ERR_UNSUPPORTED`；cl1-2512（T1-Pico）提供 PLL 接口，
+  `ECOS_ERR_UNSUPPORTED`；cl1-2512（T1-Pico）和 cl1-2606（T2-Pico）提供 PLL 接口，
   `ecos_rcu_init()`/`ecos_rcu_deinit()` 返回 `ECOS_ERR_UNSUPPORTED`。

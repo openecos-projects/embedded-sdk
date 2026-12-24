@@ -36,6 +36,7 @@ python3 tools/ecos.py --sdk . monitor --project "$app" --port "${PORT:?set PORT}
 | --- | --- | --- |
 | L4C1 / L4C2 / L4C3 | `hello`、`gpio-basic`、`blink`、`pwm-basic`。GPIO1[7] 按下为低，GPIO1[5] LED 低有效；PWM0 CH0 在 GPIO1[14]。 | 三板分别冷启动和复位。仅 C1 声明 `i2c-bus`，C2/C3 不外接测试；`gpio-tm1650` 走 GPIO。 |
 | T1 Pico | `gpio-basic`：GPIOA7 → GPIOD4，按键和 LED 均低有效。`gpio-interrupt`、`timer-interrupt`、`sdram-init`。 | PLIC 分配不等于回调；`llm-chat` 需真实模型和词表，CI 占位文件不能用于推理。 |
+| [T2 Pico](../../boards/StarrySkyT2Pico/README.md) | `gpio-basic` 读取 GPIOB6 并驱动 GPIOB7，按键和 LED 均低有效。检查 20 MHz 默认时钟、`timer-interrupt` 和 `sdram-init`。 | USER 只支持轮询。SD 写入限 1 bit，4 bit 仅读取。外接 ST7735 单独验收。 |
 | C1 / C2 | `hello`、`spi-master-st7735`、`i2c-scan`；显示屏接线以各自 `display` 资源为准。 | C2 分开测试 `flash-xip`、`psram-data`，核对 `.data`、`.bss` 和堆所在介质。FCC 另测，不用首次启动验证执行区。 |
 | L3 / L3.1 | 两板分别测 `flash-xip` 和 `mem`；按对应加载器说明复位。L3.1 可测 `blink` 的 GPIO0[26] 高有效。 | LP64 启动和外设单独记录。L3 不套用 L3.1 的 LED、Timer 或 PS2 接线。 |
 | L5 | 当前 [BSP](../../boards/StarrySkyL5/README.md) 描述仿真资源。执行 [RTL 验证](rtl-checklist.md)。 | 未核实实物修订、时钟与 Pad 前不把仿真 UART 回环、PWM、I2C 视为实物接线。 |

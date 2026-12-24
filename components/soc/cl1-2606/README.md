@@ -28,8 +28,11 @@ python3 tools/ecos.py --sdk . build --project "$work/app"
 ISRAM 和 DSRAM 各 64 KiB，不使用 NIC 译码窗口中的镜像地址。栈从
 `0x01010000` 向下增长，链接时至少预留 4 KiB。`.data` 和 `.bss` 在
 `0x01800000` 开始的 DSRAM 中。选择 `heap` 组件时只注册剩余的 DSRAM。
-启动不切 PLL，不访问外部 SDRAM。`hal_sdram_init()` 是显式调用的 x16
-参考初始化序列，刷新值 `0x320`、模式地址及控制字须与实际器件和时钟匹配。
+无板卡工程默认使用 24 MHz，启动不切 PLL，不访问外部 SDRAM。
+[StarrySky T2-Pico](../../../boards/StarrySkyT2Pico/README.md) 默认使用 20 MHz，
+启用 `CONFIG_BOARD_SDRAM_HEAP` 后在启动时初始化并注册 32 MiB 外部堆。
+`hal_sdram_init()` 使用 x16、CL3、突发长度 8，按 HCLK 计算 6 µs 刷新间隔
+（20 MHz 时为 120 拍）。其他器件需核对时序与模式地址。
 
 ## 无板卡启动验收
 

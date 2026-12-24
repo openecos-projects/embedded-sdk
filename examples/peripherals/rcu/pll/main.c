@@ -8,8 +8,20 @@
 #define LOG_TAG "rcu-pll"
 #define HEARTBEAT_INTERVAL_S 5u
 
-/* 默认配置为已验证组合，置于 rodata 以避免运行期结构体拷贝。 */
+#ifdef CONFIG_SOC_CL1_2606
+/* 20 MHz 参考时钟下 PLL 为 320 MHz，CPU/AXI 为 160 MHz，AHB 为 80 MHz。 */
+static const ecos_rcu_pll_config_t pll_config = {
+    .n = 32u,
+    .select = ECOS_RCU_PLL_SELECT_X1,
+    .od = ECOS_RCU_PLL_OD_2,
+    .cpu_div = 2u,
+    .axi_div = 2u,
+    .ahb_div = 4u,
+    .keep_apb = true,
+};
+#else
 static const ecos_rcu_pll_config_t pll_config = ECOS_RCU_PLL_CONFIG_DEFAULT;
+#endif
 
 static void log_clock_domain(ecos_rcu_clock_domain_t domain, const char *name)
 {
@@ -32,7 +44,7 @@ static void log_all_clocks(const char *stage)
         ecos_rcu_get_status(ECOS_RCU_DEFAULT, &status),
         "read RCU status"
     );
-    (void)ECOS_LOGI(LOG_TAG, "%s: CLK_CTRL=0x%08X", stage, status);
+    (void)ECOS_LOGI(LOG_TAG, "%s: status=0x%08X", stage, status);
     log_clock_domain(ECOS_RCU_CLOCK_PLL, "PLL");
     log_clock_domain(ECOS_RCU_CLOCK_CPU, "CPU");
     log_clock_domain(ECOS_RCU_CLOCK_AXI, "AXI");
@@ -51,6 +63,12 @@ int main(void)
 
     log_all_clocks("before");
 
+#ifdef CONFIG_SOC_CL1_2606
+    /* 测频临时使用 UART0 分频器，等最后的串口帧发完再切换。 */
+    ECOS_PANIC_ON_ERROR(
+        LOG_TAG, ecos_timer_delay_ms(ECOS_TIMER_DEFAULT, 20u), "drain console"
+    );
+#endif
     ECOS_PANIC_ON_ERROR(
         LOG_TAG,
         ecos_rcu_pll_apply(ECOS_RCU_DEFAULT, &pll_config),

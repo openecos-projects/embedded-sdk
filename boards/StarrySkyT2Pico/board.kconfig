@@ -1,0 +1,48 @@
+menu "StarrySky T2-Pico"
+    config STARRYSKY_T2_PICO
+        bool
+        default y
+
+    config CL1_2606_OSC_HZ
+        int
+        default 20000000
+
+    config BOARD_RAM_SIZE_KB
+        int
+        default 64
+
+    config BOARD_FLASH_SIZE_KB
+        int
+        default 16384
+
+    config BOARD_SDRAM_SIZE_KB
+        int
+        default 32768
+
+    # 80 MHz / 240。4 bit 写数据在 PIO 和 SDMA 下均有 CRC 错误。
+    config BOARD_SD_IDENT_HZ
+        int
+        default 333334
+
+    config BOARD_SD_WRITE_1BIT
+        bool
+        default y
+
+    # 128 × 128 模组，使用硬件复位和标准 SPI 初始化序列。
+    config ST7735_INIT_MINIMAL
+        bool
+        default y
+
+    config BOARD_SDRAM_HEAP
+        bool "Initialize SDRAM and register the external heap at startup"
+        default n
+        help
+            Use the on-board 32 MiB SDRAM at the 20 MHz reference clock.
+            Code, stack and the internal heap stay in their normal regions.
+            Leave this disabled for applications that switch the PLL.
+
+    config UART_BAUD_RATE
+        int "Console baud rate"
+        default 115200
+        range 1200 1250000
+endmenu

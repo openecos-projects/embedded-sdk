@@ -33,3 +33,9 @@ T1-Pico（cl1-2512）的启动代码在 `main` 前完成 SDRAM 初始化并注�
 INTERNAL 为 DSRAM 堆区（`.data/.bss` 之后到 bank 末尾），EXTERNAL 为
 32 MiB SDRAM。默认 `malloc` 落在 SRAM；大缓冲用
 `ecos_heap_alloc(ECOS_HEAP_ZONE_EXTERNAL, size)` 显式申请。
+
+## StarrySky T2-Pico
+
+[T2-Pico](../../boards/StarrySkyT2Pico/README.md) 默认只注册 DSRAM 中的片内堆。
+设置 `CONFIG_BOARD_SDRAM_HEAP=y` 后，启动代码在初始化成功时注册 32 MiB 外部堆。
+申请外部内存时应处理返回 `NULL` 的情况。

@@ -55,8 +55,8 @@ static void render(uint8_t pitch, uint8_t yaw)
             int32_t screen_y = 8 + (rotated_y * 13) / depth;
             int32_t shade;
 
-            if (screen_x < 0 || screen_x >= GRID_SIZE ||
-                screen_y < 0 || screen_y >= GRID_SIZE)
+            if ((uint32_t)screen_x >= GRID_SIZE ||
+                (uint32_t)screen_y >= GRID_SIZE)
                 continue;
             index = (uint32_t)screen_y * GRID_SIZE + (uint32_t)screen_x;
             if (depth >= depths[index])

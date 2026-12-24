@@ -1,7 +1,8 @@
 # CLINT 驱动
 
-`ecos/driver/clint.h` 提供 Target 的机器计时器读取和比较值访问。当前迁移实现覆盖
-StarrySky T1-Pico 的 CL1-2512，`mtime` 频率通过 `ecos_clint_get_frequency_hz()` 查询。
+`ecos/driver/clint.h` 提供 Target 的机器计时器读取和比较值访问。StarrySky T1-Pico 和
+[T2-Pico](../../boards/StarrySkyT2Pico/README.md) 均可用 `ecos_clint_get_frequency_hz()`
+查询 `mtime` 频率。T2-Pico 默认使用 20 MHz 参考时钟，计数频率为 5 MHz。
 
 ```c
 ecos_clint_value_t now;

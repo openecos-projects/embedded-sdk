@@ -48,6 +48,13 @@ class DeviceMigrationTest(unittest.TestCase):
         self.run_host("devices/tests/test_i2c_devices.c", "devices/gy_sgp30/src/ecos_sgp30.c",
                       "devices/pcf8563/src/ecos_pcf8563.c")
 
+    def test_st7735_initialization_profiles(self):
+        for minimal in (False, True):
+            with self.subTest(minimal=minimal):
+                flags = ["-DCONFIG_ST7735_INIT_MINIMAL=1"] if minimal else []
+                self.run_host(*flags, "devices/tests/test_st7735_init.c",
+                              "devices/st7735/src/ecos_st7735.c")
+
     def test_display_transfers(self):
         for panel in ("st7735", "st7789"):
             with self.subTest(panel=panel):

@@ -1,5 +1,14 @@
 # Timer 轮询基础测试
 
+## StarrySky T2-Pico
+
+用 `ecos project create timer-polling --board t2-pico` 创建工程。
+默认计数时钟为 5 MHz，连续轮询 5 次 10 ms 到期事件，每次翻转 GPIOB7。
+通过 UART0 查看 `period elapsed` 计数和 `timer polling completed`。
+间隔很短，可用逻辑分析仪观察 U5-7。
+
+## CH32V103
+
 该示例使用 CH32V103 的 TIM2 验证基础定时器轮询链路：
 
 - 初始化 TIM2；
@@ -8,8 +17,6 @@
 - 轮询 update flag；
 - 连续观察 5 次 10 ms 周期；
 - 每次到期翻转 Board `gpio-demo` 的输出引脚，并通过串口输出结果。
-
-## CH32V103
 
 ```bash
 ecos project create timer-polling \

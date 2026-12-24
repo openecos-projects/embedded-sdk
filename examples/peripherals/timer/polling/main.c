@@ -39,10 +39,11 @@ int main(void)
         ecos_timer_init(ECOS_TIMER_DEFAULT, &config),
         "initialize timer"
     );
-    (void)ECOS_LOGI(
-        LOG_TAG,
-        "TIM2 polling ready: 10 ms period, HSI 8 MHz"
-    );
+#ifdef ECOS_SOC_CH32V103
+    (void)ECOS_LOGI(LOG_TAG, "TIM2 polling ready: 10 ms period, HSI 8 MHz");
+#else
+    (void)ECOS_LOGI(LOG_TAG, "Timer polling ready: 10 ms period");
+#endif
 
     for (uint32_t sample = 0u; sample < 5u; ++sample) {
         int expired;

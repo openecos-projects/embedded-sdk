@@ -25,7 +25,7 @@
       "abi": "ilp32"
     },
     {
-      "names": ["StarrySkyT1Pico"],
+      "names": ["StarrySkyT1Pico", "StarrySkyT2Pico", "cl1-2606"],
       "isa": "rv32imc_zicsr_zifencei",
       "abi": "ilp32"
     },

@@ -26,17 +26,23 @@ int main(void)
 {
     const ecos_rcu_config_t config = { RCU_CLOCK_DIVIDER, RCU_CONTROL_BITS };
     uint32_t status;
+    ecos_err_t result;
 
     ECOS_PANIC_ON_ERROR(LOG_TAG, bsp_console_init(), "initialize console");
-    ECOS_PANIC_ON_ERROR(
-        LOG_TAG, ecos_rcu_init(ECOS_RCU_DEFAULT, &config), "initialize RCU"
-    );
+    result = ecos_rcu_init(ECOS_RCU_DEFAULT, &config);
+    if (result != ECOS_ERR_UNSUPPORTED)
+        ECOS_PANIC_ON_ERROR(LOG_TAG, result, "initialize RCU");
 
     ECOS_PANIC_ON_ERROR(
         LOG_TAG,
         ecos_rcu_get_status(ECOS_RCU_DEFAULT, &status),
         "read RCU status"
     );
+    /* CL1 支持状态查询，没有通用的 RDIV/CTRL 配置接口。 */
+    if (result == ECOS_ERR_UNSUPPORTED) {
+        (void)ECOS_LOGI(LOG_TAG, "RCU status: 0x%08X (read only)", status);
+        halt();
+    }
     (void)ECOS_LOGI(
         LOG_TAG,
         "RCU status: 0x%08X (divider %u, control 0x%X)",

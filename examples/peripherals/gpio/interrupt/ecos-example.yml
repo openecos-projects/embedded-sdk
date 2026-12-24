@@ -9,3 +9,6 @@ components:
 requires:
   - console
   - gpio-demo
+# USER 接 GPIOB6，CL1-2606 只有 A 口支持中断，且不支持双边沿。
+unsupported_boards:
+  - starrysky-t2-pico

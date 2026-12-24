@@ -1,0 +1,18 @@
+schema: 1
+id: bsp-starrysky-t2-pico
+name: StarrySky T2-Pico BSP
+cmake_target: ecos::bsp::starrysky_t2_pico
+sources:
+  - bsp/button.c
+  - bsp/console.c
+  - bsp/led.c
+include_dirs:
+  - ../include
+dependencies:
+  - core-runtime
+private_dependencies:
+  - driver-gpio
+  - driver-uart
+requires:
+  - led
+  - sdram

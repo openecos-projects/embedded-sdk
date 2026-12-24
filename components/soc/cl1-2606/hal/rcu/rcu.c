@@ -170,7 +170,9 @@ static RAM bool busy(uint32_t allowed_owner)
            CL1_2606_MMIO32(CL1_2606_I2C0_BASE_ADDR + 0x74u) ||
            uart_busy(CL1_2606_UART0_BASE_ADDR) || uart_busy(CL1_2606_UART1_BASE_ADDR) ||
            (refresh && refresh != 0x80u) || (REG_SDRAM_CONTROL & 0x7ffffu) ||
-           (REG_SDRAM_COMMAND & 0x2fu);
+           /* PL170 CFG1[3:2] enable buffers at reset. Only EngineBusy
+            * and the two command bits indicate activity here. */
+           (REG_SDRAM_COMMAND & 0x23u);
 }
 
 RAM ecos_err_t cl1_clock_use_reference(void)
@@ -343,7 +345,8 @@ static RAM ecos_err_t aux_locked(bool sd, uint32_t limit, uint32_t *actual)
     if (limit && limit < CL1_2606_OSC_HZ) {
         if (REG_CRU_RESET_STATUS & FORCE_REF) return ECOS_ERR_INVALID_STATE;
         uint32_t src = cl1_2606_pll_hz();
-        if (sd && limit == 400000u && src > 254u * limit) {
+        if (sd && (limit == 400000u || limit == CL1_2606_SD_IDENT_HZ) &&
+            src > 254u * limit) {
             ecos_err_t rc = borrow_pll();
             if (rc != ECOS_OK) return rc;
             src = cl1_2606_pll_hz();
