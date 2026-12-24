@@ -154,7 +154,7 @@ foreach(_ecos_component_key IN LISTS ECOS_COMPONENT_ROOT_KEYS)
     target_link_libraries(firmware PRIVATE "ecos_component_${_ecos_component_key}")
 endforeach()
 
-set(MAP_FILE "${OUTPUT_DIR}/${FIRMWARE_NAME}.map")
+set(MAP_FILE_NAME "${FIRMWARE_NAME}.map")
 target_link_options(firmware PRIVATE
     -nostdlib
     -march=rv32imc_zicsr_zifencei
@@ -166,7 +166,7 @@ target_link_options(firmware PRIVATE
     "-Wl,--build-id=none"
     "-Wl,-T,${ECOS_LINKER_SCRIPT}"
     "-Wl,--gc-sections"
-    "-Wl,-Map,${MAP_FILE}"
+    "-Wl,-Map,${MAP_FILE_NAME}"
 )
 set_property(TARGET firmware APPEND PROPERTY LINK_DEPENDS
     "${ECOS_LINKER_SCRIPT}"
@@ -175,15 +175,16 @@ set_property(TARGET firmware APPEND PROPERTY LINK_DEPENDS
 
 add_custom_command(TARGET firmware POST_BUILD
     COMMAND "${CMAKE_COMMAND}"
-        "-DINPUT_ELF=$<TARGET_FILE:firmware>"
-        "-DOUTPUT_DIR=${OUTPUT_DIR}"
+        "-DINPUT_ELF=$<TARGET_FILE_NAME:firmware>"
+        "-DOUTPUT_DIR=."
         "-DFIRMWARE_NAME=${FIRMWARE_NAME}"
         "-DOBJCOPY=${CMAKE_OBJCOPY}"
         "-DOBJDUMP=${CMAKE_OBJDUMP}"
         "-DSIZE_TOOL=${CMAKE_SIZE}"
         -P "${SOC_ROOT}/cmake/generate_outputs.cmake"
+    WORKING_DIRECTORY "${OUTPUT_DIR}"
     BYPRODUCTS
-        "${MAP_FILE}"
+        "${OUTPUT_DIR}/${MAP_FILE_NAME}"
         "${OUTPUT_DIR}/${FIRMWARE_NAME}.bin"
         "${OUTPUT_DIR}/${FIRMWARE_NAME}.hex"
         "${OUTPUT_DIR}/${FIRMWARE_NAME}.txt"

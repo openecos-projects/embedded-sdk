@@ -181,11 +181,9 @@ foreach(_ecos_component_key IN LISTS ECOS_COMPONENT_ROOT_KEYS)
     )
 endforeach()
 
-if(_ecos_application_target STREQUAL "application")
-    set(_ecos_application_map "${OUTPUT_DIR}/app.map")
-else()
-    set(_ecos_application_map "${OUTPUT_DIR}/${FIRMWARE_NAME}.map")
-endif()
+# Windows binutils can lose non-ASCII characters in absolute artifact paths.
+# Keep file arguments relative to the build directory, not CMake dependencies.
+set(MAP_FILE_NAME "${FIRMWARE_NAME}.map")
 target_link_options(${_ecos_application_target} PRIVATE
     -nostdlib
     "-march=${ECOS_SOC_MARCH}"
@@ -196,14 +194,14 @@ target_link_options(${_ecos_application_target} PRIVATE
     "-Wl,-z,noexecstack"
     "-Wl,-T,${ECOS_LINKER_SCRIPT}"
     "-Wl,--gc-sections"
-    "-Wl,-Map,${_ecos_application_map}"
+    "-Wl,-Map,${_ecos_application_output_name}.map"
 )
 set_property(TARGET ${_ecos_application_target} APPEND PROPERTY LINK_DEPENDS
     "${ECOS_LINKER_SCRIPT}"
 )
 
 if(_ecos_application_target STREQUAL "application")
-    set(ECOS_MEM_LOADER_APP_BINARY "${OUTPUT_DIR}/app.bin")
+    set(ECOS_MEM_LOADER_APP_BINARY "${_ecos_application_output_name}.bin")
     configure_file(
         "${COMMON_ROOT}/legacy_mem_payload.S.in"
         "${CMAKE_BINARY_DIR}/legacy_mem_payload.S"
@@ -211,12 +209,13 @@ if(_ecos_application_target STREQUAL "application")
     )
     set_source_files_properties(
         "${CMAKE_BINARY_DIR}/legacy_mem_payload.S"
-        PROPERTIES OBJECT_DEPENDS "${ECOS_MEM_LOADER_APP_BINARY}"
+        PROPERTIES OBJECT_DEPENDS "${OUTPUT_DIR}/${ECOS_MEM_LOADER_APP_BINARY}"
     )
     add_custom_command(TARGET application POST_BUILD
         COMMAND "${CMAKE_OBJCOPY}" -S -O binary
-            "$<TARGET_FILE:application>" "${ECOS_MEM_LOADER_APP_BINARY}"
-        BYPRODUCTS "${ECOS_MEM_LOADER_APP_BINARY}"
+            "$<TARGET_FILE_NAME:application>" "${ECOS_MEM_LOADER_APP_BINARY}"
+        WORKING_DIRECTORY "${OUTPUT_DIR}"
+        BYPRODUCTS "${OUTPUT_DIR}/${ECOS_MEM_LOADER_APP_BINARY}" "${OUTPUT_DIR}/${_ecos_application_output_name}.map"
         VERBATIM
     )
 
@@ -235,7 +234,6 @@ if(_ecos_application_target STREQUAL "application")
     target_link_libraries(firmware PRIVATE ecos_build_options)
     add_dependencies(firmware application)
 
-    set(MAP_FILE "${OUTPUT_DIR}/${FIRMWARE_NAME}.map")
     set(ECOS_MEM_LOADER_LINKER_SCRIPT
         "${COMMON_ROOT}/legacy_mem_loader.lds"
     )
@@ -249,7 +247,7 @@ if(_ecos_application_target STREQUAL "application")
         "-Wl,-z,noexecstack"
         "-Wl,-T,${ECOS_MEM_LOADER_LINKER_SCRIPT}"
         "-Wl,--gc-sections"
-        "-Wl,-Map,${MAP_FILE}"
+        "-Wl,-Map,${MAP_FILE_NAME}"
     )
     set_property(TARGET firmware APPEND PROPERTY LINK_DEPENDS
         "${ECOS_MEM_LOADER_LINKER_SCRIPT}"
@@ -257,7 +255,6 @@ if(_ecos_application_target STREQUAL "application")
         "${COMMON_ROOT}/generate_outputs.cmake"
     )
 else()
-    set(MAP_FILE "${OUTPUT_DIR}/${FIRMWARE_NAME}.map")
     set_property(TARGET firmware APPEND PROPERTY LINK_DEPENDS
         "${COMMON_ROOT}/generate_outputs.cmake"
     )
@@ -265,15 +262,16 @@ endif()
 
 add_custom_command(TARGET firmware POST_BUILD
     COMMAND "${CMAKE_COMMAND}"
-        "-DINPUT_ELF=$<TARGET_FILE:firmware>"
-        "-DOUTPUT_DIR=${OUTPUT_DIR}"
+        "-DINPUT_ELF=$<TARGET_FILE_NAME:firmware>"
+        "-DOUTPUT_DIR=."
         "-DFIRMWARE_NAME=${FIRMWARE_NAME}"
         "-DOBJCOPY=${CMAKE_OBJCOPY}"
         "-DSIZE_TOOL=${CMAKE_SIZE}"
         "-DOBJDUMP=${CMAKE_OBJDUMP}"
         -P "${COMMON_ROOT}/generate_outputs.cmake"
+    WORKING_DIRECTORY "${OUTPUT_DIR}"
     BYPRODUCTS
-        "${MAP_FILE}"
+        "${OUTPUT_DIR}/${MAP_FILE_NAME}"
         "${OUTPUT_DIR}/${FIRMWARE_NAME}.bin"
         "${OUTPUT_DIR}/${FIRMWARE_NAME}.hex"
         "${OUTPUT_DIR}/${FIRMWARE_NAME}.txt"
