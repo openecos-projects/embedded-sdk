@@ -70,6 +70,8 @@ examples/ai/llm-chat/*.bin
 !tools/release.py
 !tools/ci_host_smoke.py
 !tools/ci_firmware.py
+!tools/ci_sizes.py
+!tools/ci-sizes-*.csv
 !tools/hardware_matrix.py
 !tools/hardware_record.py
 !tools/sdk-manifest.json

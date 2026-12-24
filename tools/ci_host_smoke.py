@@ -16,16 +16,22 @@ from typing import Any, Callable
 
 try:
     from ci_firmware import FirmwarePackage
+    import ci_sizes
 except ModuleNotFoundError:  # Support importing this script as tools.ci_host_smoke.
     from tools.ci_firmware import FirmwarePackage
+    from tools import ci_sizes
 
 
 SDK_ROOT = Path(__file__).resolve().parent.parent
 CLI_SOURCE = SDK_ROOT / "tools/ecos.py"
 PYTHON_SOURCE = SDK_ROOT / "tools/ecos_cli/src"
+sys.path.insert(0, str(PYTHON_SOURCE))
+from ecos_cli.artifacts import inspect_elf  # noqa: E402
+
 # Same input projects across runners, covering the three SDK ABIs.
 REPRO_CASES = (("starrysky-l4-c1", "hello"), ("starrysky-t1-pico", "mini-os"),
-               ("starrysky-l3-1", "hello"))
+               ("starrysky-l3-1", "hello"), ("starrysky-t2-pico", "sdram-init"),
+               ("starrysky-c2", "fcc"), ("ch32v103c8t6", "gpio-basic"))
 
 
 def _check_warnings(stderr: str, project: Path) -> None:
@@ -129,7 +135,8 @@ def _tests(environment: dict[str, str]) -> None:
 
 def _smoke(
     cli: Path, sdk_root: Path, environment: dict[str, str], workspace: Path,
-    board: str, example: str,
+    board: str, example: str, *, profile: str | None = None,
+    config: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     project_parent = workspace / "ECOS 工程 with spaces"
     project_parent.mkdir(parents=True, exist_ok=True)
@@ -138,7 +145,12 @@ def _smoke(
     _json_command(cli, sdk_root, [
         "project", "create", example, "--name", name,
         "--path", str(project_parent), "--board", board,
+        *(["--profile", profile] if profile else []),
     ], environment)
+    if config:
+        (project / ".ecos/project.config").write_text(
+            "".join(f"CONFIG_{key}={value}\n" for key, value in config.items()), encoding="utf-8"
+        )
     _json_command(cli, sdk_root, ["configure", "--project", str(project)], environment)
     _json_command(cli, sdk_root, ["build", "--project", str(project)], environment)
     info = _json_command(
@@ -147,7 +159,63 @@ def _smoke(
     if not info.get("built") or not Path(info["outputs"]["elf"]).is_file():
         raise RuntimeError("Unicode-path smoke project did not produce a verified ELF")
     print(f"Host smoke build passed: {ascii(str(project))}", flush=True)
-    return _build_record(project, example)
+    record = _build_record(project, example)
+    if record["board"] != board or (profile and record["profile"] != profile):
+        raise RuntimeError(f"Unexpected board or profile for {name}")
+    if config or profile:
+        _check_variant(project, record, config or {})
+    return record
+
+
+def _check_variant(project: Path, record: dict[str, Any], config: dict[str, str]) -> None:
+    resolved = json.loads((project / ".ecos/generated/resolved-project.json").read_text(encoding="utf-8"))
+    artifact = json.loads((project / "build/artifacts.json").read_text(encoding="utf-8"))
+    values = resolved["configuration"]["values"]
+    expected = dict(config)
+    if record["profile"] == "mem":
+        expected["LINK_TARGET_MEM"] = "y"
+        application = inspect_elf(project / "build/app.elf")
+        # Section and RAM sizes describe the application; flash includes its loader.
+        record["sizes"] = ci_sizes.measure(artifact, application["sections"])
+        payload = (project / "build/app.bin").read_bytes()
+        if not payload or payload not in (project / record["bin"]["path"]).read_bytes():
+            raise RuntimeError("MEM loader is missing its application payload")
+    for key, value in expected.items():
+        if values.get(key) != value:
+            raise RuntimeError(f"{project.name} expected {key}={value}, got {values.get(key)}")
+    if "BUILD_DEBUG" in config:
+        debug_info = any(s["name"] == ".debug_info" and s["size"] for s in artifact["elf"]["sections"])
+        if debug_info != (config["BUILD_DEBUG"] == "y"):
+            raise RuntimeError(f"Debug sections do not match BUILD_DEBUG in {project.name}")
+        if config.get("ECOS_LOG_LEVEL") == "5" and b"Hello, World!" in (project / record["bin"]["path"]).read_bytes():
+            raise RuntimeError(f"Disabled log string remains in {project.name}")
+    symbols = artifact["elf"]["symbols"]
+    am = record["example"] == "am-hello"
+    if ("am_main" in symbols) != am or resolved["build"]["exclusive_heap_owner"] != ("am-runtime" if am else None):
+        raise RuntimeError(f"Unexpected AM entry or heap owner in {project.name}")
+    if "BOARD_SDRAM_HEAP" in config and ("hal_sdram_init" in symbols) != (config["BOARD_SDRAM_HEAP"] == "y"):
+        raise RuntimeError(f"Unexpected SDRAM initialization in {project.name}")
+    record["settings"] = expected
+
+
+def _variants(cli: Path, sdk_root: Path, environment: dict[str, str], workspace: Path) -> list[dict[str, Any]]:
+    cases = [
+        ("debug", "starrysky-l4-c1", "hello", "memory",
+         {"BUILD_DEBUG": "y", "BUILD_OPT_NONE": "y", "ECOS_LOG_SOURCE_LOCATION": "y"}),
+        ("release-no-log", "starrysky-l4-c1", "hello", "memory",
+         {"BUILD_DEBUG": "n", "BUILD_OPT_SIZE": "y", "ECOS_LOG_LEVEL": "5", "ECOS_LOG_SOURCE_LOCATION": "n"}),
+        ("xip", "starrysky-l3-1", "hello", "flash-xip", {"LINK_TARGET_XIP": "y"}),
+        ("loader", "starrysky-l3-1", "hello", "mem", {}),
+        ("internal", "starrysky-t2-pico", "hello", "flash_xip", {"BOARD_SDRAM_HEAP": "n"}),
+        ("external", "starrysky-t2-pico", "hello", "flash_xip", {"BOARD_SDRAM_HEAP": "y"}),
+        ("am-external", "starrysky-t2-pico", "am-hello", "flash_xip", {"BOARD_SDRAM_HEAP": "y"}),
+    ]
+    rows = []
+    for label, board, example, profile, config in cases:
+        row = _smoke(cli, sdk_root, environment, workspace / label, board, example,
+                     profile=profile, config=config)
+        rows.append({**row, "variant": label})
+    return rows
 
 
 def _build_record(project: Path, example: str) -> dict[str, Any]:
@@ -161,6 +229,7 @@ def _build_record(project: Path, example: str) -> dict[str, Any]:
         "profile": artifact["project"]["profile"],
         "isa": artifact["firmware"]["isa"],
         "abi": artifact["firmware"]["abi"],
+        "sizes": ci_sizes.measure(artifact),
         "image_size_limit": artifact["firmware"].get("size_limit"),
         "sdk": artifact["sdk"],
         "toolchain": artifact["toolchain"],
@@ -257,6 +326,9 @@ def compare_reports(paths: list[Path]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compare-reports", type=Path, nargs="+", help="only compare host smoke reports")
+    parser.add_argument("--check-variants", action="store_true", help="exercise non-default configs (requires AM)")
+    parser.add_argument("--size-baseline", type=Path, help="compare a full matrix against a reviewed CSV")
+    parser.add_argument("--write-size-baseline", type=Path, help="export full matrix sizes as CSV")
     parser.add_argument("--skip-install", action="store_true")
     parser.add_argument("--skip-tests", action="store_true")
     parser.add_argument("--report", type=Path, help="write a JSON build record outside the temporary workspace")
@@ -277,6 +349,8 @@ def main() -> int:
     if args.compare_reports:
         compare_reports(args.compare_reports)
         return 0
+    if (args.size_baseline or args.write_size_baseline) and (not args.all_examples or args.boards):
+        parser.error("size comparison and export require --all-examples")
     if args.firmware_dir is not None and not (args.all_examples or args.boards):
         parser.error("--firmware-dir requires --all-examples or --board")
 
@@ -292,6 +366,7 @@ def main() -> int:
             _tests(environment)
         probes = [_smoke(cli, sdk_root, environment, workspace, board, example)
                   for board, example in REPRO_CASES]
+        variants = _variants(cli, sdk_root, environment, workspace) if args.check_variants else []
         matrix: list[dict[str, Any]] = []
         firmware: FirmwarePackage | None = None
         firmware_summary: dict[str, Any] | None = None
@@ -307,14 +382,27 @@ def main() -> int:
             )
             if firmware is not None:
                 firmware_summary = firmware.finalize()
+        comparison = None
+        if args.size_baseline:
+            comparison = ci_sizes.compare_sizes(args.size_baseline, matrix)
+            text = ci_sizes.summary(comparison, matrix)
+            print(text, flush=True)
+            if os.environ.get("GITHUB_STEP_SUMMARY"):
+                with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
+                    stream.write(text)
+        if args.write_size_baseline:
+            ci_sizes.write_baseline(args.write_size_baseline, matrix)
         if args.report is not None:
             report = {
                 "schema_version": 1,
                 "host": {"system": platform.system(), "machine": platform.machine()},
                 "smoke": probes[0],
                 "reproducibility": probes,
+                "variants": variants,
                 "matrix": matrix,
             }
+            if comparison is not None:
+                report["size_comparison"] = comparison
             if firmware_summary is not None:
                 report["firmware"] = firmware_summary
             args.report.parent.mkdir(parents=True, exist_ok=True)

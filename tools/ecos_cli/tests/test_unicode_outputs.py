@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from test_ch32v103_build import build_dependencies_ready
-from ecos_cli.artifacts import load_manifest
+from ecos_cli.artifacts import inspect_elf, load_manifest
 
 
 SDK = Path(__file__).resolve().parents[3]
@@ -28,6 +28,7 @@ class UnicodeOutputTest(unittest.TestCase):
         for board, example, profile in (
             ("starrysky-t1-pico", "mini-os", "flash_xip"),
             ("starrysky-l3-1", "hello", "flash-xip"),
+            ("starrysky-l3-1", "hello", "mem"),
             ("starrysky-l3", "hello", "mem"),
             ("ch32v103c8t6", "hello", "flash"),
             (None, "driver_smoke", None),
@@ -52,6 +53,9 @@ class UnicodeOutputTest(unittest.TestCase):
                 self.assertIn("-DINPUT_ELF=retrosoc_fw.elf", ninja)
                 self.assertIn("-DOUTPUT_DIR=.", ninja)
                 if profile == "mem":
+                    elf = inspect_elf(build / "app.elf")
+                    flags = {s["flags"] for s in elf["segments"] if s["type"] == 1}
+                    self.assertEqual(flags, {5, 6}, "MEM payload must have separate RX and RW loads")
                     self.assertIn("-Wl,-Map,app.map", ninja)
                     self.assertIn("-O binary app.elf app.bin", ninja)
                     source = (build / "legacy_mem_payload.S").read_text(encoding="utf-8")

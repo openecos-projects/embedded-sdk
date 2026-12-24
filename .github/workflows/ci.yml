@@ -42,7 +42,8 @@ jobs:
       - name: Build and package every compatible Board / Example pair
         if: matrix.runner == 'ubuntu-24.04'
         run: >-
-          python tools/ci_host_smoke.py --all-examples
+          python tools/ci_host_smoke.py --all-examples --check-variants
+          --size-baseline tools/ci-sizes-2d918c6.csv
           --report ci-report.json --firmware-dir ci-firmware
       - uses: actions/upload-artifact@v4
         with:

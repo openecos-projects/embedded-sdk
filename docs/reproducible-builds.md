@@ -1,4 +1,4 @@
-# P0-13：可重复构建
+# 固件可重复构建与体积回归
 
 目标是在固件输入一致时，不因工作区目录或编译时刻变化而改变交付镜像。这里比较的是**相同功能版本的两次构建**，不要求修改前后的镜像相同。
 
@@ -20,7 +20,7 @@
 | R1 | 同一工程 `clean` 后从头构建 | BIN、HEX，另核完整 ELF |
 | R2 | 同一 SDK，不同工程父目录（含空格和中文） | 同上 |
 | R3 | 更换 SDK 和工程根目录，分别使用不同 `SOURCE_DATE_EPOCH` | 同上，另核 CL1-2606 `rtl_smoke` 派生 MEM |
-| R4 | 比较 Linux x64、Linux ARM64、Windows x64 及 Python 3.9 的独立构建 | 三个代表工程的原始 BIN 与 HEX 摘要；不代表全矩阵跨宿主验证 |
+| R4 | 比较 Linux x64、Linux ARM64、Windows x64 及 Python 3.9 的独立构建 | 六个代表工程的原始 BIN 与 HEX 摘要；不代表全矩阵跨宿主验证 |
 | R5 | 从正式发布源码和固定输入独立复现官方交付文件 | 逐件归档原始摘要、输入清单、工具版本及复现记录；当前不是发布结论 |
 
 不要求 `.map`、`.txt`、构建日志、缓存、`artifacts.json`、调试路径或归档时间戳逐字节一致。硬件验证 V0～V5 与 R 等级独立，摘要相同不代表程序已运行。
@@ -58,8 +58,40 @@ done
 
 当前 CI 暂停 macOS Intel 和 Apple Silicon 任务，包括发布流程复用的检查。恢复时需同步更新 `.github/workflows/ci.yml` 的宿主矩阵和报告路径。此前 [d3d55c1 的第二次运行](https://github.com/openecos-projects/embedded-sdk/actions/runs/51511056502/attempts/2) 已通过含 macOS 的 R4 比较，新运行不再提供 macOS 验证证据。
 
-`tools/ci_host_smoke.py` 的 `reproducibility` 字段记录 L4C1 Hello、T1 Pico Mini OS、L3.1 Hello。CI 在所有宿主任务完成后下载同一次运行的报告，执行 `python3 tools/ci_host_smoke.py --compare-reports <报告1> <报告2> ...`。缺少或重复工程、配置标识不同、BIN 或 HEX 摘要不匹配均失败。
+`tools/ci_host_smoke.py` 的 `reproducibility` 字段记录 L4C1 `hello`、T1 Pico `mini-os`、L3.1 `hello`、T2 Pico `sdram-init`、C2 `fcc` 和 CH32V103C8T6 `gpio-basic`。CI 在所有宿主任务完成后下载同一次运行的报告，执行 `python3 tools/ci_host_smoke.py --compare-reports <报告1> <报告2> ...`。缺少或重复工程、配置标识不同、BIN 或 HEX 摘要不匹配均失败。
 
-## 本轮 Linux 本地结果
+## P0-16 非默认配置回归
+
+Ubuntu x64 在初始化 AM 子模块后运行 `--check-variants`。这些独立工程位于含中文和空格的路径中，结果写入 `ci-report.json` 的 `variants`，不参与默认固件打包或 R4 跨宿主比较。普通工程及其他宿主的 R4 工程无需 AM。
+
+| 板卡 | 构建内容 | 附加检查 |
+|---|---|---|
+| L4C1 | 最小 `hello` 的 Debug 和关闭日志的 Release 配置 | `-O0` / `-Os` 选项、日志位置、ELF 调试信息，关闭日志后 BIN 不应包含 Hello 日志文本 |
+| L3.1 | `hello` 的 `flash-xip` 和 `mem` | 生效的链接选项，MEM Loader 包含完整的 `app.bin` |
+| T2 Pico | 原生 `hello` 关闭和开启 SDRAM 堆，以及 `am-hello` 开启 SDRAM 堆 | `hal_sdram_init`、`am_main` 的链接状态和链接脚本堆区所有者 |
+
+L3 与 L3.1 的 MEM 应用分别使用 RX 和 RW 加载段。单元测试检查 `app.elf` 的段权限和 `app.bin` 的增量重建。上述检查只覆盖配置、构建与镜像，不验证实物板卡启动或外部存储器的可靠性。
+
+## 固件体积报告
+
+`tools/ci-sizes-2d918c6.csv` 记录 P0-15 提交 `2d918c6` 在 Linux x64、xPack 15.2.0-1 上的 233 个板级组合。CI 通过 Board、Example、Target、profile、ISA 和 ABI 匹配基线。`matrix[].sizes` 为字节数，`size_delta` 为当前值减去基线值。`size_comparison` 单列新增与缺失组合，GitHub Actions 摘要显示变化最大的 20 个组合。体积变化只作报告，已有的镜像容量和 ELF 合法性检查继续生效。
+
+- `.text`、`.rodata`、`.data`、`.bss` 按 ELF 中同名及其点号子节的 `SHF_ALLOC` 大小统计。链接脚本若将只读数据并入 `.text`，独立 `.rodata` 会显示为 0。
+- `flash` 统计从 Flash 加载的完整 BIN，包含引导代码和镜像间隙。MEM Loader 工程的节和 RAM 取自 `app.elf`，Flash 取自最终烧录 BIN。
+- `ram` 汇总运行地址位于非 Flash 内存区的已分配节，包括复制到 RAM 的代码、显式 `.stack` 与 `.fcc_exec` 等预留区。仅由符号划定的堆栈、节间空隙及运行时动态分配不计入。该值不能用于推断峰值占用。
+- `llm-chat` 使用单字节模型占位文件，数字仅适用于链接回归。
+
+在已准备好受管工具链与 AM 的源码工作区复测时，可将候选基线另存并审查。保留历史 CSV，更新工作流中的基线路径即可切换比较版本。
+
+```sh
+mkdir -p testdir/size-check
+TMPDIR="$PWD/testdir/size-check" python3 tools/ci_host_smoke.py \
+  --skip-install --skip-tests --all-examples --check-variants \
+  --size-baseline tools/ci-sizes-2d918c6.csv \
+  --write-size-baseline testdir/size-check/candidate.csv \
+  --report testdir/size-check/ci-report.json
+```
+
+## P0-13 Linux 本地结果
 
 基于 `bed9993` 加本轮修改，使用 xPack 15.2.0-1。R1、R2、R3 每组均比较了 208 个 Board × Example 组合和 5 个 CL1-2606 工程，213 对 BIN、HEX 和 ELF 全部一致。`rtl_smoke` 的 2,075 字 MEM 一致。相对第三轮本地构建，203 个板级 BIN 缩小，5 个不变；单个最多减少 496 字节。节省大小受原构建路径长度影响。R4 必须查看包含新比较任务的远端 CI，不能沿用 `bed9993` 的旧结果。
