@@ -4,12 +4,13 @@
  * standard peripheral block is programmed for standard-mode I2C.
  */
 #include "ecos/hal/i2c.h"
+#include "ch32v103_clock_internal.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
-#define REG16(address) (*(volatile uint16_t *)(uintptr_t)(address))
-#define REG32(address) (*(volatile uint32_t *)(uintptr_t)(address))
+#define REG16 CH32V103_REG16
+#define REG32 CH32V103_REG32
 
 #define RCC_APB2PCENR REG32(0x40021018u)
 #define RCC_APB1PCENR REG32(0x4002101Cu)
@@ -43,7 +44,6 @@
 #define I2C_SR2_BUSY  0x0002u
 #define I2C_SR2_TRA   0x0004u
 #define I2C_TIMEOUT   200000u
-#define I2C_APB1_HZ   8000000u
 #define I2C_MIN_CCR   4u
 
 static uint8_t initialized;
@@ -224,25 +224,29 @@ int hal_i2c_get_instance_count(void)
 ecos_err_t hal_i2c_init(hal_i2c_id_t id, const hal_i2c_config_t *config)
 {
     uint32_t divider;
+    uint32_t pclk_mhz;
     uint16_t ccr;
 
     if (!valid_id(id) || config == NULL || config->clock_divider < 2u ||
         config->clock_divider > 8190u)
         return ECOS_ERR_INVALID_ARGUMENT;
-    enable_clocks();
-    configure_pins();
+    pclk_mhz = ch32v103_pclk(CH32V103_APB1_SHIFT) / 1000000u;
+    if (pclk_mhz < 2u)
+        return ECOS_ERR_UNSUPPORTED;
     /* clock_divider is the public divider parameter; the CH32 CCR is half
-     * of it for standard-mode SCL (8 MHz / (2 * CCR)). */
+     * of it for standard-mode SCL (PCLK1 / (2 * CCR)). */
     divider = config->clock_divider;
     ccr = (uint16_t)(divider / 2u);
     if (ccr < I2C_MIN_CCR)
         ccr = I2C_MIN_CCR;
     if (ccr > 0x0FFFu)
         return ECOS_ERR_UNSUPPORTED;
+    enable_clocks();
+    configure_pins();
     I2C_CTLR1 = 0u;
-    I2C_CTLR2 = 8u; /* APB1 frequency in MHz */
+    I2C_CTLR2 = (uint16_t)pclk_mhz;
     I2C_CKCFGR = ccr;
-    I2C_TRISE = 9u; /* 8 MHz APB1, standard-mode 1000 ns rise-time limit */
+    I2C_TRISE = (uint16_t)(pclk_mhz + 1u); /* Standard-mode 1000 ns limit. */
     I2C_OADDR1 = 0x4000u; /* 7-bit master mode, own address disabled */
     I2C_CTLR1 = I2C_CR1_PE | I2C_CR1_ACK;
     initialized = 1u;

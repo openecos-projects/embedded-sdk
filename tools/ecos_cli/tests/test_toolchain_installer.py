@@ -14,12 +14,14 @@ from unittest import mock
 
 
 SOURCE_ROOT = Path(__file__).parents[1] / "src"
+sys.path.insert(0, str(Path(__file__).parents[3]))
 sys.path.insert(0, str(SOURCE_ROOT))
 
 from ecos_cli import toolchain as installer  # noqa: E402
 from ecos_cli.cli import ExitCode, main  # noqa: E402
 from ecos_cli.progress import ConsoleProgress, DownloadStatus  # noqa: E402
 from ecos_cli.sdk_manifest import load_manifest  # noqa: E402
+from tools.run_cli_tests import isolate_user  # noqa: E402
 
 
 REPOSITORY_ROOT = Path(__file__).parents[3]
@@ -27,14 +29,8 @@ REPOSITORY_ROOT = Path(__file__).parents[3]
 
 class ToolchainInstallerTest(unittest.TestCase):
     def setUp(self):
-        registry_dir = tempfile.TemporaryDirectory()
-        self.addCleanup(registry_dir.cleanup)
-        environment = mock.patch.dict(os.environ, {
-            "ECOS_SDK_HOME": str(REPOSITORY_ROOT),
-            "ECOS_SDK_REGISTRY": str(Path(registry_dir.name) / "sdks.json"),
-        })
-        environment.start()
-        self.addCleanup(environment.stop)
+        isolate_user(self)
+        os.environ["ECOS_SDK_HOME"] = str(REPOSITORY_ROOT)
 
     def test_download_reports_size_and_completes_atomically(self):
         payload = b"x" * (2 * 1024 * 1024 + 17)

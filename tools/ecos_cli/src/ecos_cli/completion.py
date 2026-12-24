@@ -16,6 +16,7 @@ COMPLETION_FILENAMES = {
 
 ROOT_COMMANDS = (
     "sdk",
+    "self",
     "toolchain",
     "project",
     "board",
@@ -36,8 +37,11 @@ ROOT_COMMANDS = (
     "help",
 )
 TOOLCHAIN_COMMANDS = ("detect", "status", "install")
-SDK_COMMANDS = ("register", "list", "current", "use", "pin", "unregister", "uninstall", "doctor")
-PROJECT_COMMANDS = ("list", "info", "create", "explain", "set-board", "set-target", "set-profile")
+SDK_COMMANDS = (
+    "available", "install", "update", "register", "list", "current", "use", "pin",
+    "unregister", "uninstall", "doctor",
+)
+PROJECT_COMMANDS = ("list", "info", "create", "explain", "set-board", "set-target", "set-profile", "migrate")
 RESOURCE_COMMANDS = ("list", "describe")
 SCHEMA_COMMANDS = ("list", "describe", "validate")
 
@@ -61,6 +65,10 @@ _ecos_complete() {{
         candidates="{roots}"
     elif [[ "$cmd" == "toolchain" && $COMP_CWORD -eq 2 ]]; then
         candidates="{toolchains}"
+    elif [[ "$cmd" == "self" && $COMP_CWORD -eq 2 ]]; then
+        candidates="update"
+    elif [[ "$cmd" == "self" && "$cur" == -* ]]; then
+        candidates="--check --dry-run --rollback --prerelease --format --help"
     elif [[ "$cmd" == "sdk" && $COMP_CWORD -eq 2 ]]; then
         candidates="{sdks}"
     elif [[ "$cmd" == "project" && $COMP_CWORD -eq 2 ]]; then
@@ -103,17 +111,22 @@ _ecos_complete() {{
         esac
     elif [[ "$cmd" == "sdk" && "$cur" == -* ]]; then
         case "$sub" in
+            available) candidates="--prerelease --format --help" ;;
+            install) candidates="--archive --sha256 --prefix --no-activate --dry-run --prerelease --format --help" ;;
+            update) candidates="--check --dry-run --with-cli --project --prefix --no-activate --prerelease --format --help" ;;
             register) candidates="--name --kind --activate --replace --format --help" ;;
+            list) candidates="--details --project --format --help" ;;
             current) candidates="--project --sdk --format --help" ;;
             pin) candidates="--project --format --help" ;;
-            uninstall) candidates="--dry-run --format --help" ;;
+            uninstall) candidates="--project --allow-pinned --dry-run --format --help" ;;
             *) candidates="--format --help" ;;
         esac
     elif [[ "$cmd" == "project" && "$cur" == -* ]]; then
         case "$sub" in
-            list) candidates="--format --help" ;;
-            create) candidates="--name --path --board --target --profile --dry-run --force --format --help" ;;
             explain) candidates="--board --format --help" ;;
+            list) candidates="--example --format --help" ;;
+            create) candidates="--name --path --board --target --profile --dry-run --force --format --help" ;;
+            migrate) candidates="--project --rollback --dry-run --format --help" ;;
             info) candidates="--project --format --help" ;;
             set-board|set-target|set-profile) candidates="--project --dry-run --format --help" ;;
         esac
@@ -142,6 +155,10 @@ _ecos() {{
         candidates=({roots})
     elif [[ "$words[2]" == "toolchain" && $CURRENT -eq 3 ]]; then
         candidates=({toolchains})
+    elif [[ "$words[2]" == "self" && $CURRENT -eq 3 ]]; then
+        candidates=(update)
+    elif [[ "$words[2]" == "self" && "$PREFIX" == -* ]]; then
+        candidates=(--check --dry-run --rollback --prerelease --format --help)
     elif [[ "$words[2]" == "sdk" && $CURRENT -eq 3 ]]; then
         candidates=({sdks})
     elif [[ "$words[2]" == "project" && $CURRENT -eq 3 ]]; then
@@ -184,17 +201,22 @@ _ecos() {{
         esac
     elif [[ "$words[2]" == "sdk" && "$PREFIX" == -* ]]; then
         case "$words[3]" in
+            available) candidates=(--prerelease --format --help) ;;
+            install) candidates=(--archive --sha256 --prefix --no-activate --dry-run --prerelease --format --help) ;;
+            update) candidates=(--check --dry-run --with-cli --project --prefix --no-activate --prerelease --format --help) ;;
             register) candidates=(--name --kind --activate --replace --format --help) ;;
+            list) candidates=(--details --project --format --help) ;;
             current) candidates=(--project --sdk --format --help) ;;
             pin) candidates=(--project --format --help) ;;
-            uninstall) candidates=(--dry-run --format --help) ;;
+            uninstall) candidates=(--project --allow-pinned --dry-run --format --help) ;;
             *) candidates=(--format --help) ;;
         esac
     elif [[ "$words[2]" == "project" && "$PREFIX" == -* ]]; then
         case "$words[3]" in
-            list) candidates=(--format --help) ;;
-            create) candidates=(--name --path --board --target --profile --dry-run --force --format --help) ;;
             explain) candidates=(--board --format --help) ;;
+            list) candidates=(--example --format --help) ;;
+            create) candidates=(--name --path --board --target --profile --dry-run --force --format --help) ;;
+            migrate) candidates=(--project --rollback --dry-run --format --help) ;;
             info) candidates=(--project --format --help) ;;
             set-board|set-target|set-profile) candidates=(--project --dry-run --format --help) ;;
         esac
@@ -241,11 +263,25 @@ def _fish() -> str:
 {root_lines}
 {toolchain_lines}
 {sdk_lines}
+complete -c ecos -f -n '__fish_seen_subcommand_from self' -a update
+complete -c ecos -f -n '__fish_seen_subcommand_from self' -l format -a 'text json'
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcommand_from install' -l archive -r
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcommand_from install' -l sha256 -r
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcommand_from install update' -l prefix -r
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcommand_from install update' -l no-activate
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk self; and __fish_seen_subcommand_from available update install' -l prerelease
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk self; and __fish_seen_subcommand_from install update' -l dry-run
+complete -c ecos -f -n '__fish_seen_subcommand_from update' -l check
+complete -c ecos -f -n '__fish_seen_subcommand_from self; and __fish_seen_subcommand_from update' -l rollback
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcommand_from update' -l with-cli
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcommand_from list' -l details
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcommand_from update list' -l project -r
+complete -c ecos -f -n '__fish_seen_subcommand_from migrate' -l rollback
 {project_lines}
 {resource_lines}
 {schema_lines}
 {completion_lines}
-complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcommand_from register list current use pin unregister uninstall doctor' -l format -a 'text json'
+complete -c ecos -f -n '__fish_seen_subcommand_from sdk; and __fish_seen_subcommand_from available install update register list current use pin unregister uninstall doctor' -l format -a 'text json'
 complete -c ecos -f -n '__fish_seen_subcommand_from register' -l name -r
 complete -c ecos -f -n '__fish_seen_subcommand_from register' -l kind -a 'checkout release'
 complete -c ecos -f -n '__fish_seen_subcommand_from register' -l activate
@@ -253,6 +289,8 @@ complete -c ecos -f -n '__fish_seen_subcommand_from register' -l replace
 complete -c ecos -f -n '__fish_seen_subcommand_from current pin' -l project -r
 complete -c ecos -f -n '__fish_seen_subcommand_from current' -l sdk -r
 complete -c ecos -f -n '__fish_seen_subcommand_from uninstall' -l dry-run
+complete -c ecos -f -n '__fish_seen_subcommand_from uninstall' -l project -r
+complete -c ecos -f -n '__fish_seen_subcommand_from uninstall' -l allow-pinned
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l name -r
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l path -r
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l board -r
@@ -261,14 +299,15 @@ complete -c ecos -f -n '__fish_seen_subcommand_from create' -l profile -r
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l dry-run
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l force
 complete -c ecos -f -n '__fish_seen_subcommand_from create' -l format -a 'text json'
+complete -c ecos -f -n '__fish_seen_subcommand_from project; and __fish_seen_subcommand_from list' -l example -r
 complete -c ecos -f -n '__fish_seen_subcommand_from project; and __fish_seen_subcommand_from list explain' -l format -a 'text json'
 complete -c ecos -f -n '__fish_seen_subcommand_from project; and __fish_seen_subcommand_from explain' -l board -r
 complete -c ecos -f -n '__fish_seen_subcommand_from board target component driver device; and __fish_seen_subcommand_from list describe' -l format -a 'text json'
 complete -c ecos -f -n '__fish_seen_subcommand_from schema; and __fish_seen_subcommand_from describe validate' -a '{" ".join(SCHEMA_KINDS)}'
 complete -c ecos -f -n '__fish_seen_subcommand_from schema; and __fish_seen_subcommand_from list describe validate' -l format -a 'text json'
-complete -c ecos -f -n '__fish_seen_subcommand_from info set-board set-target set-profile' -l project -r
-complete -c ecos -f -n '__fish_seen_subcommand_from set-board set-target set-profile' -l dry-run
-complete -c ecos -f -n '__fish_seen_subcommand_from info set-board set-target set-profile' -l format -a 'text json'
+complete -c ecos -f -n '__fish_seen_subcommand_from info set-board set-target set-profile migrate' -l project -r
+complete -c ecos -f -n '__fish_seen_subcommand_from set-board set-target set-profile migrate' -l dry-run
+complete -c ecos -f -n '__fish_seen_subcommand_from info set-board set-target set-profile migrate' -l format -a 'text json'
 complete -c ecos -f -n '__fish_seen_subcommand_from build' -l project -r
 complete -c ecos -f -n '__fish_seen_subcommand_from build' -l clean
 complete -c ecos -f -n '__fish_seen_subcommand_from build' -l format -a 'text json'
@@ -317,6 +356,10 @@ Register-ArgumentCompleter -Native -CommandName ecos -ScriptBlock {{
         $candidates = @({roots})
     }} elseif ($command -eq 'toolchain' -and $words.Count -le 3) {{
         $candidates = @({toolchains})
+    }} elseif ($command -eq 'self' -and $words.Count -le 3) {{
+        $candidates = @('update')
+    }} elseif ($command -eq 'self' -and $wordToComplete.StartsWith('-')) {{
+        $candidates = @('--check', '--dry-run', '--rollback', '--prerelease', '--format', '--help')
     }} elseif ($command -eq 'sdk' -and $words.Count -le 3) {{
         $candidates = @({sdks})
     }} elseif ($command -eq 'project' -and $words.Count -le 3) {{
@@ -357,17 +400,22 @@ Register-ArgumentCompleter -Native -CommandName ecos -ScriptBlock {{
         }}
     }} elseif ($command -eq 'sdk' -and $wordToComplete.StartsWith('-')) {{
         $candidates = switch ($subcommand) {{
+            'available' {{ '--prerelease', '--format', '--help' }}
+            'install' {{ '--archive', '--sha256', '--prefix', '--no-activate', '--dry-run', '--prerelease', '--format', '--help' }}
+            'update' {{ '--check', '--dry-run', '--with-cli', '--project', '--prefix', '--no-activate', '--prerelease', '--format', '--help' }}
             'register' {{ '--name', '--kind', '--activate', '--replace', '--format', '--help' }}
+            'list' {{ '--details', '--project', '--format', '--help' }}
             'current' {{ '--project', '--sdk', '--format', '--help' }}
             'pin' {{ '--project', '--format', '--help' }}
-            'uninstall' {{ '--dry-run', '--format', '--help' }}
+            'uninstall' {{ '--project', '--allow-pinned', '--dry-run', '--format', '--help' }}
             default {{ '--format', '--help' }}
         }}
     }} elseif ($command -eq 'project' -and $wordToComplete.StartsWith('-')) {{
         $candidates = switch ($subcommand) {{
-            'list' {{ '--format', '--help' }}
+            'list' {{ '--example', '--format', '--help' }}
             'create' {{ '--name', '--path', '--board', '--target', '--profile', '--dry-run', '--force', '--format', '--help' }}
             'explain' {{ '--board', '--format', '--help' }}
+            'migrate' {{ '--project', '--rollback', '--dry-run', '--format', '--help' }}
             'info' {{ '--project', '--format', '--help' }}
             'set-board' {{ '--project', '--dry-run', '--format', '--help' }}
             'set-target' {{ '--project', '--dry-run', '--format', '--help' }}

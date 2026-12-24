@@ -1,5 +1,6 @@
 #include "ecos/device/st7789.h"
 
+#include "ecos/device/internal/st77xx.h"
 #include "ecos/driver/timer.h"
 
 #include <stddef.h>
@@ -38,31 +39,6 @@ static ecos_err_t st7789_data16(ecos_st7789_t *display, uint16_t data)
     ));
     return ecos_qspi_write_16_cs(
         display->config.qspi, data, display->config.chip_select
-    );
-}
-
-static ecos_err_t st7789_data32(ecos_st7789_t *display, uint32_t data)
-{
-    ST7789_TRY(ecos_gpio_set_level(
-        display->config.dc_port, display->config.dc_pin, ECOS_GPIO_LEVEL_HIGH
-    ));
-    return ecos_qspi_write_32_cs(
-        display->config.qspi, data, display->config.chip_select
-    );
-}
-
-static ecos_err_t st7789_data32x32(ecos_st7789_t *display, uint32_t data)
-{
-    ST7789_TRY(ecos_gpio_set_level(
-        display->config.dc_port, display->config.dc_pin, ECOS_GPIO_LEVEL_HIGH
-    ));
-    return ecos_qspi_write_32x32_cs(
-        display->config.qspi,
-        data, data, data, data, data, data, data, data,
-        data, data, data, data, data, data, data, data,
-        data, data, data, data, data, data, data, data,
-        data, data, data, data, data, data, data, data,
-        display->config.chip_select
     );
 }
 
@@ -237,37 +213,13 @@ ecos_err_t ecos_st7789_fill(ecos_st7789_t *display,
                             uint16_t height,
                             uint32_t color)
 {
-    uint32_t row;
-    uint32_t pixels;
-    ecos_err_t result;
+    const ecos_st7789_config_t *config;
 
-    if (display == NULL || display->initialized == 0u || width == 0u ||
-        height == 0u || x >= display->config.width || y >= display->config.height ||
-        width > display->config.width - x || height > display->config.height - y)
-        return ECOS_ERR_INVALID_ARGUMENT;
-    result = ecos_st7789_set_window(display, x, y, width, height);
-    if (result != ECOS_OK)
-        return result;
-    /* Keep the freestanding rv32e image independent of libgcc's __mulsi3. */
-    for (row = 0u; row < height; ++row) {
-        pixels = width;
-        while (pixels >= 64u) {
-            result = st7789_data32x32(display, color);
-            if (result != ECOS_OK)
-                return result;
-            pixels -= 64u;
-        }
-        while (pixels >= 2u) {
-            result = st7789_data32(display, color);
-            if (result != ECOS_OK)
-                return result;
-            pixels -= 2u;
-        }
-        if (pixels != 0u) {
-            result = st7789_data16(display, (uint16_t)(color >> 16));
-            if (result != ECOS_OK)
-                return result;
-        }
-    }
-    return ECOS_OK;
+    ST7789_TRY(ecos_st7789_set_window(display, x, y, width, height));
+    config = &display->config;
+    ST7789_TRY(ecos_gpio_set_level(
+        config->dc_port, config->dc_pin, ECOS_GPIO_LEVEL_HIGH
+    ));
+    return st77xx_fill_rgb565(config->qspi, config->chip_select,
+                              width, height, color);
 }

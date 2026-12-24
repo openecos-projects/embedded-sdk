@@ -72,6 +72,7 @@ class ReleaseBuilderTest(unittest.TestCase):
             "sdk_id": "ecos-embedded-sdk",
             "sdk_version": version,
             "channel": channel,
+            "cli_compatibility": {"major": 3, "schema_version": "1.0"},
             "toolchain": {"id": "test-toolchain", "release": "9.9.9"},
             "release": {
                 "paths": list(FIXTURE_RELEASE_PATHS),
@@ -85,6 +86,10 @@ class ReleaseBuilderTest(unittest.TestCase):
         )
         dependencies = root / "tools/ecos_cli/src/ecos_cli/dependencies.py"
         dependencies.parent.mkdir(parents=True, exist_ok=True)
+        (dependencies.parent / "__init__.py").write_bytes(
+            b'__version__ = "3.2.0rc1"\n__schema_version__ = "1.0"\n'
+        )
+        (dependencies.parent / "cli.py").touch()
         dependencies.write_text(
             'PYTHON_DEPENDENCIES = ("PyYAML==6.0.3", '
             '"windows-curses==2.4.2; sys_platform == \'win32\'")\n'
@@ -191,9 +196,25 @@ class ReleaseBuilderTest(unittest.TestCase):
             checksum_lines = (output / "SHA256SUMS").read_text(
                 encoding="ascii"
             ).splitlines()
+            info = output / f"{prefix}.cli.json"
+            self.assertEqual(json.loads(info.read_bytes()), {
+                "format": 1, "sdk_id": "ecos-embedded-sdk", "sdk_version": "1.2.3",
+                "cli_version": "3.2.0rc1", "cli_schema": "1.0",
+                "zip_sha256": hashlib.sha256(zip_path.read_bytes()).hexdigest(),
+            })
+            for asset in (sbom_path, info, output / "SHA256SUMS"):
+                self.assertNotIn(b"\r", asset.read_bytes())
+            with zipfile.ZipFile(zip_path) as bundle:
+                stamp = int(subprocess.check_output(
+                    ["git", "-C", str(root), "show", "-s", "--format=%ct", "HEAD"]
+                ))
+                utc = release.datetime.fromtimestamp(stamp - stamp % 2, release.timezone.utc)
+                for member in bundle.infolist():
+                    self.assertEqual(member.create_system, 3)
+                    self.assertEqual(member.date_time, utc.timetuple()[:6])
             expected = {
                 f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}"
-                for path in (tar_path, zip_path, sbom_path)
+                for path in (tar_path, zip_path, sbom_path, info)
             }
             self.assertEqual(set(checksum_lines), expected)
 

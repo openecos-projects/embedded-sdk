@@ -1,19 +1,12 @@
 #include "ecos/bsp/console.h"
 
-#include "ecos/driver/uart.h"
+#include "ecos/bsp/internal/uart_console.h"
 #include "ecos/log.h"
 
 #include <limits.h>
 
 static const ecos_uart_port_t console_uart = ECOS_UART_PORT_0;
 static uint8_t previous_was_carriage_return;
-
-static int console_map_uart_result(int result)
-{
-    if (result >= 0)
-        return result;
-    return ecos_err_is_known(result) ? result : ECOS_ERR_IO;
-}
 
 static int console_log_writer(void *context, const char *data, size_t size)
 {
@@ -37,33 +30,8 @@ ecos_err_t bsp_console_init(void)
 
 int bsp_console_write(const char *text, size_t size)
 {
-    size_t consumed;
-
-    if ((text == NULL && size != 0u) || size > INT_MAX)
-        return ECOS_ERR_INVALID_ARGUMENT;
-
-    for (consumed = 0u; consumed < size; ++consumed) {
-        int result;
-
-        if (text[consumed] == '\n' && previous_was_carriage_return == 0u) {
-            const char carriage_return = '\r';
-            result = ecos_uart_write(console_uart, &carriage_return, 1u);
-            if (result != 1)
-                return consumed == 0u ?
-                       (result < 0 ? console_map_uart_result(result) :
-                                     ECOS_ERR_IO) :
-                       (int)consumed;
-            previous_was_carriage_return = 1u;
-        }
-        result = ecos_uart_write(console_uart, &text[consumed], 1u);
-        if (result != 1)
-            return consumed == 0u ?
-                   (result < 0 ? console_map_uart_result(result) :
-                                 ECOS_ERR_IO) :
-                   (int)consumed;
-        previous_was_carriage_return = text[consumed] == '\r';
-    }
-    return (int)consumed;
+    return console_uart_write_text(console_uart, &previous_was_carriage_return,
+                                   text, size);
 }
 
 int bsp_console_read(void *data, size_t size)

@@ -20,8 +20,16 @@ populate Problems. Builds use the CLI's CMake-generated
 `build/compile_commands.json`; the extension does not maintain a second set of
 compiler flags or modify VS Code settings.
 
-Debugging is offered only when the selected Board or Target declares a `debug`
-server address, the project has a verified ELF artifact, the pinned toolchain
+The extension publishes complete project lists. Wait for project discovery to
+finish before running a project command. An editor outside all discovered
+projects requires an explicit selection. Changing the active editor updates the
+status bar without running the CLI. After an ECOS task completes or project
+metadata changes, the extension refreshes the affected projects, including
+nested projects that may inherit a changed SDK pin.
+
+Before debug launch the extension runs `ecos project info` again to verify
+the build and obtain the current ELF path. Debugging is offered only when the
+selected Board or Target declares a `debug` server address, the project has a verified ELF artifact, the pinned toolchain
 provides GDB, and the Microsoft C/C++ debugger is installed. Start the declared
 debug server before running **ECOS: Debug**. The extension does not provide a
 debug adapter or start a server automatically.

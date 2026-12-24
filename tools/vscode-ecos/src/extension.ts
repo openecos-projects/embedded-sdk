@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
-import {CliClient} from "./client";
+import {CliClient, CliRun} from "./client";
 import {cliArguments, CliDiagnostic, CliEnvelope} from "./contract";
 import {resolveLauncher} from "./launcher";
 
@@ -17,12 +17,18 @@ interface ProjectInfo {
   outputs: {elf?: string};
 }
 
-interface BoardCatalog {
-  boards: {id: string; name: string; target: string; profiles: string[]}[];
+interface ExampleCatalog {
+  boards: {id: string; name: string; target: string}[];
+  examples: {name: string; supported_boards: string[]}[];
 }
 
-interface ExampleCatalog {
-  examples: {name: string; supported_boards: string[]}[];
+// Older CLI versions report unknown options as generic argparse usage errors.
+function unsupportedExampleFilter(result: CliRun, extras: readonly string[]): boolean {
+  const {command, status, diagnostics} = result.envelope;
+  return command === "project.list" && extras.length === 2 && extras[0] === "--example" &&
+    result.exitCode === 2 && status === "error" && diagnostics.length === 1 &&
+    diagnostics[0].severity === "error" && diagnostics[0].code === "ECOS_USAGE_INVALID_ARGUMENTS" &&
+    diagnostics[0].message === `unrecognized arguments: --example ${extras[1]}`;
 }
 
 interface BoardDescription {
@@ -46,8 +52,26 @@ interface ProjectState {
   error?: string;
 }
 
+type Issues = Map<string, readonly CliDiagnostic[]>;
+
+interface Inspection {
+  state: ProjectState;
+  issues: Issues;
+}
+
+interface InvokeOptions {
+  signal?: AbortSignal;
+  showOutput?: boolean;
+  issues?: Issues;
+}
+
 type Operation = "configure" | "build" | "clean" | "flash" | "monitor";
 const OPERATIONS: readonly Operation[] = ["configure", "build", "clean", "flash", "monitor"];
+
+function contains(root: string, file: string): boolean {
+  const relative = path.relative(root, file);
+  return relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
+}
 
 class ProjectTree implements vscode.TreeDataProvider<vscode.TreeItem> {
   private readonly change = new vscode.EventEmitter<vscode.TreeItem | undefined>();
@@ -97,7 +121,10 @@ class EcosWorkspace implements vscode.TaskProvider {
   private readonly states = new Map<string, ProjectState>();
   private readonly tree = new ProjectTree(this.states);
   private readonly diagnostics = vscode.languages.createDiagnosticCollection("ecos");
-  private readonly issues = new Map<string, Map<string, CliDiagnostic[]>>();
+  private readonly issues = new Map<string, Issues>();
+  private discovery?: symbol;
+  private readonly updating = new Map<string, symbol>();
+  private readonly pending = new Set<string>();
   private readonly channels = new Map<string, vscode.OutputChannel>();
   private readonly status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 90);
 
@@ -110,6 +137,20 @@ class EcosWorkspace implements vscode.TaskProvider {
     context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("ecos.cliPath")) { void this.refresh(); }
     }));
+    const metadata = vscode.workspace.createFileSystemWatcher("**/.ecos/{project.yml,sdk.json,project.config}");
+    context.subscriptions.push(
+      metadata,
+      metadata.onDidCreate((uri) => this.metadataChanged(uri)),
+      metadata.onDidChange((uri) => this.metadataChanged(uri)),
+      metadata.onDidDelete((uri) => this.metadataChanged(uri, true)),
+      vscode.window.onDidChangeActiveTextEditor(() => this.updateStatus()),
+      vscode.tasks.onDidEndTask(({execution}) => {
+        const {type, project, operation} = execution.task.definition;
+        if (type === "ecos" && typeof project === "string" && OPERATIONS.includes(operation)) {
+          return this.refreshProjects([project]);
+        }
+      }),
+    );
     this.status.command = "ecos.refresh";
     this.status.tooltip = "Refresh ECOS projects";
   }
@@ -124,17 +165,24 @@ class EcosWorkspace implements vscode.TaskProvider {
     return channel;
   }
 
-  private client(root: string): CliClient {
-    const configured = vscode.workspace.getConfiguration("ecos", vscode.Uri.file(root))
-      .get<string>("cliPath", "ecos");
-    return new CliClient(configured);
+  private configuredCli(root: string): string {
+    return vscode.workspace.getConfiguration("ecos", vscode.Uri.file(root)).get<string>("cliPath", "ecos");
   }
 
-  private publish(root: string, command: string, items: readonly CliDiagnostic[]): void {
-    const commands = this.issues.get(root) || new Map<string, CliDiagnostic[]>();
-    commands.set(command, [...items]);
-    this.issues.set(root, commands);
-    this.renderDiagnostics();
+  private updateIssues(root: string, updates: Issues): boolean {
+    const commands = this.issues.get(root) || new Map<string, readonly CliDiagnostic[]>();
+    let changed = false;
+    for (const [command, items] of updates) {
+      if (items.length) {
+        commands.set(command, items);
+        changed = true;
+      } else if (commands.delete(command)) {
+        changed = true;
+      }
+    }
+    if (commands.size) { this.issues.set(root, commands); }
+    else { this.issues.delete(root); }
+    return changed;
   }
 
   private renderDiagnostics(): void {
@@ -167,19 +215,22 @@ class EcosWorkspace implements vscode.TaskProvider {
 
   private async invoke<T>(
     root: string, command: string, extras: readonly string[] = [],
-    signal?: AbortSignal, showOutput = false
+    options: InvokeOptions = {}
   ): Promise<CliEnvelope<T>> {
     const args = cliArguments(command, root, extras);
     const channel = this.channel(root);
-    if (showOutput) { channel.show(true); }
-    const result = await this.client(root).run<T>(
-      command, args, root, vscode.workspace.isTrusted, signal,
+    if (options.showOutput) { channel.show(true); }
+    const result = await new CliClient(this.configuredCli(root)).run<T>(
+      command, args, root, vscode.workspace.isTrusted, options.signal,
       (message) => channel.append(message)
     );
-    if (result.envelope.diagnostics.length ||
-        ["project.info", "toolchain.status", "validate", "configure", "build", "clean",
-          "flash", "project.set-board", "project.set-profile", "toolchain.install"].includes(command)) {
-      this.publish(root, command, result.envelope.diagnostics);
+    if (unsupportedExampleFilter(result, extras)) {
+      return this.invoke<T>(root, command, [], options);
+    }
+    if (options.issues) {
+      options.issues.set(command, result.envelope.diagnostics);
+    } else if (this.updateIssues(root, new Map([[command, result.envelope.diagnostics]]))) {
+      this.renderDiagnostics();
     }
     if (result.exitCode !== 0 || result.envelope.status !== "ok") {
       const message = result.envelope.diagnostics.map((item) => item.message).join("\n") ||
@@ -189,34 +240,111 @@ class EcosWorkspace implements vscode.TaskProvider {
     return result.envelope;
   }
 
-  private async compatible(root: string): Promise<void> {
-    await this.invoke(root, "schema.list");
+  // schema.list checks the launcher contract, independent of the project's SDK pin.
+  // Never reuse a successful check across refreshes or across relative launchers.
+  private async compatible(root: string, checked?: Set<string>, issues?: Issues): Promise<void> {
+    const cli = this.configuredCli(root);
+    const key = !path.isAbsolute(cli) && /[\\/]/.test(cli) ? path.resolve(root, cli) : cli;
+    if (checked?.has(key)) { return; }
+    await this.invoke(root, "schema.list", [], {issues});
+    checked?.add(key);
+  }
+
+  private async inspect(root: string, checked: Set<string>): Promise<Inspection> {
+    const state: ProjectState = {root};
+    const issues: Issues = new Map([["schema.list", []], ["project.info", []], ["toolchain.status", []]]);
+    try {
+      await this.compatible(root, checked, issues);
+      const project = await this.invoke<ProjectInfo>(root, "project.info", [], {issues});
+      state.info = project.data || undefined;
+      if (vscode.workspace.isTrusted) {
+        const toolchain = await this.invoke<ToolchainStatus>(root, "toolchain.status", [], {issues});
+        state.toolchain = toolchain.data || undefined;
+      }
+    } catch (error) {
+      state.error = String(error);
+    }
+    return {state, issues};
+  }
+
+  // Commit a complete snapshot synchronously. An older response cannot publish
+  // a partial root list or clear diagnostics from a more recent inspection.
+  private commit(inspections: Inspection[], full: boolean): void {
+    if (full) { this.states.clear(); }
+    let changed = false;
+    for (const {state, issues} of inspections) {
+      this.states.set(state.root, state);
+      if (this.updateIssues(state.root, issues)) { changed = true; }
+    }
+    for (const root of this.issues.keys()) {
+      if (!this.states.has(root)) {
+        this.issues.delete(root);
+        changed = true;
+      }
+    }
+    if (changed) { this.renderDiagnostics(); }
+    this.tree.refresh();
+    this.updateStatus();
   }
 
   async refresh(): Promise<void> {
-    const manifests = await vscode.workspace.findFiles("**/.ecos/project.yml", "**/{build,node_modules}/**");
-    const roots = [...new Set(manifests.map((uri) => path.dirname(path.dirname(uri.fsPath))))].sort();
-    this.states.clear();
-    for (const root of this.issues.keys()) {
-      if (!roots.includes(root)) { this.issues.delete(root); }
-    }
-    this.renderDiagnostics();
-    for (const root of roots) {
-      const state: ProjectState = {root};
-      this.states.set(root, state);
-      try {
-        await this.compatible(root);
-        const result = await this.invoke<ProjectInfo>(root, "project.info");
-        state.info = result.data || undefined;
-        if (vscode.workspace.isTrusted) {
-          const toolchain = await this.invoke<ToolchainStatus>(root, "toolchain.status");
-          state.toolchain = toolchain.data || undefined;
-        }
-      } catch (error) {
-        state.error = String(error);
+    const token = Symbol();
+    this.discovery = token;
+    this.updating.clear();
+    try {
+      const manifests = await vscode.workspace.findFiles("**/.ecos/project.yml", "**/{build,node_modules}/**");
+      const roots = [...new Set(manifests.map((uri) => path.dirname(path.dirname(uri.fsPath))))].sort();
+      const checked = new Set<string>();
+      const next: Inspection[] = [];
+      for (const root of roots) {
+        if (token !== this.discovery) { return; }
+        this.pending.delete(root);
+        next.push(await this.inspect(root, checked));
+      }
+      if (token === this.discovery) { this.commit(next, true); }
+    } finally {
+      if (token === this.discovery) {
+        this.discovery = undefined;
+        const pending = [...this.pending];
+        this.pending.clear();
+        if (pending.length) { await this.refreshProjects(pending); }
       }
     }
-    this.tree.refresh();
+  }
+
+  private async refreshProjects(roots: string[], checked = new Set<string>()): Promise<void> {
+    if (this.discovery) {
+      for (const root of roots) { this.pending.add(root); }
+      return;
+    }
+    const token = Symbol();
+    const next: Inspection[] = [];
+    for (const root of roots) {
+      if (this.states.has(root)) { this.updating.set(root, token); }
+    }
+    for (const root of roots) {
+      if (this.updating.get(root) === token) { next.push(await this.inspect(root, checked)); }
+    }
+    const current = next.filter(({state}) => this.updating.get(state.root) === token);
+    for (const {state} of current) { this.updating.delete(state.root); }
+    if (current.length) { this.commit(current, false); }
+  }
+
+  private metadataChanged(uri: vscode.Uri, removed = false): Promise<void> {
+    const root = path.dirname(path.dirname(uri.fsPath));
+    const file = path.basename(uri.fsPath);
+    if (file === "project.yml" && (removed || !this.states.has(root))) {
+      return this.refresh();
+    }
+    if (file === "sdk.json") {
+      // The SDK resolver searches ancestors for an inherited pin.
+      if (this.discovery) { return this.refresh(); }
+      return this.refreshProjects([...this.states.keys()].filter((project) => contains(root, project)));
+    }
+    return this.refreshProjects([root]);
+  }
+
+  private updateStatus(): void {
     const active = this.activeProject();
     if (active?.info) {
       this.status.text = `$(circuit-board) ECOS ${active.info.board || active.info.target}`;
@@ -229,15 +357,25 @@ class EcosWorkspace implements vscode.TaskProvider {
   private activeProject(): ProjectState | undefined {
     const activePath = vscode.window.activeTextEditor?.document.uri.fsPath;
     if (activePath) {
-      const match = [...this.states.values()].sort((a, b) => b.root.length - a.root.length).find((state) =>
-        activePath === state.root || activePath.startsWith(state.root + path.sep));
-      if (match) { return match; }
+      return [...this.states.values()].sort((a, b) => b.root.length - a.root.length)
+        .find((state) => contains(state.root, activePath));
     }
     return this.states.size === 1 ? [...this.states.values()][0] : undefined;
   }
 
+  private isCurrent(state: ProjectState): boolean {
+    return !this.discovery && !this.updating.has(state.root) && this.states.get(state.root) === state;
+  }
+
+  private requireCurrent(state?: ProjectState): void {
+    if (this.discovery || (state && !this.isCurrent(state))) {
+      throw new Error("ECOS projects are changing. Retry after the refresh completes.");
+    }
+  }
+
   private async chooseProject(): Promise<ProjectState | undefined> {
     const active = this.activeProject();
+    this.requireCurrent(active);
     if (active) { return active; }
     const choices = [...this.states.values()].map((state) => ({
       label: state.info?.name || path.basename(state.root),
@@ -245,6 +383,7 @@ class EcosWorkspace implements vscode.TaskProvider {
       state,
     }));
     const selected = await vscode.window.showQuickPick(choices, {placeHolder: "ECOS project"});
+    this.requireCurrent(selected?.state);
     return selected?.state;
   }
 
@@ -255,25 +394,29 @@ class EcosWorkspace implements vscode.TaskProvider {
   }
 
   private async withProgress<T>(
-    root: string, command: string, extras: readonly string[] = []
+    state: ProjectState, command: string, extras: readonly string[] = []
   ): Promise<CliEnvelope<T>> {
     this.requireTrusted();
-    await this.compatible(root);
+    this.requireCurrent(state);
+    const {root} = state;
+    const checked = new Set<string>();
+    await this.compatible(root, checked);
     const controller = new AbortController();
     return vscode.window.withProgress(
       {location: vscode.ProgressLocation.Notification, title: `ECOS ${command}`, cancellable: true},
       async (_progress, token) => {
         const subscription = token.onCancellationRequested(() => controller.abort());
         try {
-          const result = await this.invoke<T>(root, command, extras, controller.signal, true);
+          this.requireCurrent(state);
+          const result = await this.invoke<T>(root, command, extras, {signal: controller.signal, showOutput: true});
           if (command === "project.set-board" || command === "project.set-profile") {
-            this.issues.delete(root);
-            this.renderDiagnostics();
+            if (this.issues.delete(root)) { this.renderDiagnostics(); }
           }
           return result;
         } finally {
           subscription.dispose();
-          await this.refresh();
+          if (command === "toolchain.install") { await this.refresh(); }
+          else { await this.refreshProjects([root], checked); }
         }
       }
     );
@@ -283,16 +426,14 @@ class EcosWorkspace implements vscode.TaskProvider {
     this.requireTrusted();
     const state = await this.chooseProject();
     if (!state?.info) { return; }
-    const [catalog, examples] = await Promise.all([
-      this.invoke<BoardCatalog>(state.root, "board.list"),
-      this.invoke<ExampleCatalog>(state.root, "project.list"),
-    ]);
-    const example = examples.data?.examples.find((item) => item.name === state.info?.example);
+    const name = state.info.example;
+    const catalog = await this.invoke<ExampleCatalog>(state.root, "project.list", ["--example", name]);
+    const example = catalog.data?.examples.find((item) => item.name === name);
     const supported = new Set(example?.supported_boards || []);
     const choices = (catalog.data?.boards || []).filter((board) => supported.has(board.id)).map((board) => ({
       label: board.name,
       description: board.id,
-      detail: `Compatible with ${state.info?.example}; Target ${board.target}`,
+      detail: `Compatible with ${name}; Target ${board.target}`,
       id: board.id,
     }));
     const selected = await vscode.window.showQuickPick(choices, {placeHolder: "Compatible Boards"});
@@ -300,11 +441,11 @@ class EcosWorkspace implements vscode.TaskProvider {
     const board = await this.invoke<BoardDescription>(state.root, "board.describe", [selected.id]);
     await this.invoke(state.root, "project.set-board", [selected.id, "--dry-run"]);
     const confirmed = await vscode.window.showInformationMessage(
-      `${selected.id} is compatible with ${state.info.example}. Target: ${board.data?.target}. Switch Board?`,
+      `${selected.id} is compatible with ${name}. Target: ${board.data?.target}. Switch Board?`,
       {modal: true}, "Switch Board"
     );
     if (confirmed === "Switch Board") {
-      await this.withProgress(state.root, "project.set-board", [selected.id]);
+      await this.withProgress(state, "project.set-board", [selected.id]);
     }
   }
 
@@ -318,13 +459,13 @@ class EcosWorkspace implements vscode.TaskProvider {
     });
     if (selected && selected !== state.info.profile) {
       await this.invoke(state.root, "project.set-profile", [selected, "--dry-run"]);
-      await this.withProgress(state.root, "project.set-profile", [selected]);
+      await this.withProgress(state, "project.set-profile", [selected]);
     }
   }
 
   async runOperation(operation: Exclude<Operation, "monitor">): Promise<void> {
     const state = await this.chooseProject();
-    if (state?.info) { await this.withProgress(state.root, operation); }
+    if (state?.info) { await this.withProgress(state, operation); }
   }
 
   async monitor(): Promise<void> {
@@ -332,6 +473,7 @@ class EcosWorkspace implements vscode.TaskProvider {
     const state = await this.chooseProject();
     if (!state?.info) { return; }
     await this.compatible(state.root);
+    this.requireCurrent(state);
     await vscode.tasks.executeTask(this.makeTask("monitor", state.root));
   }
 
@@ -360,7 +502,7 @@ class EcosWorkspace implements vscode.TaskProvider {
       {modal: true}, "Install Toolchain"
     );
     if (choice === "Install Toolchain") {
-      await this.withProgress(state.root, "toolchain.install");
+      await this.withProgress(state, "toolchain.install");
     }
   }
 
@@ -382,11 +524,17 @@ class EcosWorkspace implements vscode.TaskProvider {
     const state = await this.chooseProject();
     if (!state?.info) { return; }
     await this.compatible(state.root);
-    if (!state.info.built || !state.info.outputs.elf) {
+    const {data: info} = await this.invoke<ProjectInfo>(state.root, "project.info");
+    this.requireCurrent(state);
+    const verified = {...state, info: info || undefined};
+    this.states.set(state.root, verified);
+    this.tree.refresh();
+    this.updateStatus();
+    if (!info?.built || !info.outputs.elf) {
       throw new Error("Build the ECOS project before starting a debug session.");
     }
-    const resource = state.info.board ? "board.describe" : "target.describe";
-    const selected = state.info.board || state.info.target;
+    const resource = info.board ? "board.describe" : "target.describe";
+    const selected = info.board || info.target;
     const described = await this.invoke<BoardDescription>(state.root, resource, [selected]);
     const configuration = described.data?.debug;
     if (!configuration) {
@@ -400,12 +548,13 @@ class EcosWorkspace implements vscode.TaskProvider {
     if (!vscode.extensions.getExtension("ms-vscode.cpptools")) {
       throw new Error("The C/C++ debug adapter is unavailable; install the Microsoft C/C++ extension.");
     }
+    this.requireCurrent(verified);
     const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(state.root));
     const started = await vscode.debug.startDebugging(folder, {
       name: `ECOS ${selected}`,
       type: configuration.adapter,
       request: "launch",
-      program: state.info.outputs.elf,
+      program: info.outputs.elf,
       cwd: state.root,
       MIMode: "gdb",
       miDebuggerPath: debuggerPath,
@@ -417,8 +566,7 @@ class EcosWorkspace implements vscode.TaskProvider {
   }
 
   private makeTask(operation: Operation, root: string): vscode.Task {
-    const config = vscode.workspace.getConfiguration("ecos", vscode.Uri.file(root));
-    const launcher = resolveLauncher(config.get<string>("cliPath", "ecos"));
+    const launcher = resolveLauncher(this.configuredCli(root));
     const args = operation === "monitor"
       ? ["monitor", "--project", root]
       : [operation, "--project", root];
@@ -435,10 +583,12 @@ class EcosWorkspace implements vscode.TaskProvider {
   async provideTasks(): Promise<vscode.Task[]> {
     if (!vscode.workspace.isTrusted) { return []; }
     const tasks: vscode.Task[] = [];
-    for (const state of this.states.values()) {
-      if (!state.info) { continue; }
+    const checked = new Set<string>();
+    const projects = new Map(this.states);
+    for (const state of projects.values()) {
+      if (!state.info || !this.isCurrent(state)) { continue; }
       try {
-        await this.compatible(state.root);
+        await this.compatible(state.root, checked);
         for (const operation of OPERATIONS) {
           tasks.push(this.makeTask(operation, state.root));
         }
@@ -446,18 +596,18 @@ class EcosWorkspace implements vscode.TaskProvider {
         this.channel(state.root).appendLine(String(error));
       }
     }
-    return tasks;
+    return tasks.filter((task) => this.isCurrent(projects.get(task.definition.project)!));
   }
 
   async resolveTask(task: vscode.Task): Promise<vscode.Task | undefined> {
     if (!vscode.workspace.isTrusted) { return undefined; }
     const {operation, project} = task.definition;
-    if (typeof project !== "string" || !this.states.get(project)?.info ||
-        !OPERATIONS.includes(operation as Operation)) {
+    const state = this.states.get(project);
+    if (!state?.info || !this.isCurrent(state) || !OPERATIONS.includes(operation)) {
       return undefined;
     }
     await this.compatible(project);
-    return this.makeTask(operation as Operation, project);
+    return this.isCurrent(state) ? this.makeTask(operation, project) : undefined;
   }
 }
 

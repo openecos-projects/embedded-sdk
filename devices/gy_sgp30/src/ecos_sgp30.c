@@ -39,14 +39,14 @@ static uint8_t sgp30_crc8(const uint8_t *data, uint8_t length)
     return crc;
 }
 
-static ecos_err_t sgp30_write_command(ecos_sgp30_t *sensor, uint16_t command)
+static ecos_err_t sgp30_write_command(const ecos_sgp30_config_t *config,
+                                      uint16_t command)
 {
     uint8_t buffer[2] = {
         (uint8_t)(command >> 8), (uint8_t)(command & 0xFFu)
     };
 
-    return ecos_i2c_write(sensor->config.i2c, sensor->config.address,
-                          buffer, sizeof(buffer));
+    return ecos_i2c_write(config->i2c, config->address, buffer, sizeof(buffer));
 }
 
 /* Sends the command, waits for the conversion and reads the response. */
@@ -56,12 +56,7 @@ static ecos_err_t sgp30_read_command(ecos_sgp30_t *sensor,
                                      uint8_t *data,
                                      size_t size)
 {
-    uint8_t buffer[2] = {
-        (uint8_t)(command >> 8), (uint8_t)(command & 0xFFu)
-    };
-
-    SGP30_TRY(ecos_i2c_write(sensor->config.i2c, sensor->config.address,
-                             buffer, sizeof(buffer)));
+    SGP30_TRY(sgp30_write_command(&sensor->config, command));
     SGP30_TRY(ecos_timer_delay_ms(ECOS_TIMER_DEFAULT, delay_ms));
     return ecos_i2c_read(sensor->config.i2c, sensor->config.address,
                          data, size);
@@ -84,15 +79,17 @@ ecos_err_t ecos_sgp30_init(ecos_sgp30_t *sensor,
     if (sensor == NULL || config == NULL)
         return ECOS_ERR_INVALID_ARGUMENT;
 
+    sensor->initialized = 0u;
     probe_result = ecos_i2c_probe(config->i2c, config->address);
     if (probe_result < 0)
         return (ecos_err_t)probe_result;
     if (probe_result == 0)
         return ECOS_ERR_NOT_FOUND;
 
+    SGP30_TRY(sgp30_write_command(config, SGP30_CMD_INIT_AIR_QUALITY));
     sensor->config = *config;
     sensor->initialized = 1u;
-    return sgp30_write_command(sensor, SGP30_CMD_INIT_AIR_QUALITY);
+    return ECOS_OK;
 }
 
 ecos_err_t ecos_sgp30_deinit(ecos_sgp30_t *sensor)

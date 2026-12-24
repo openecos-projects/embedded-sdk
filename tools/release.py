@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -250,7 +251,26 @@ def _write_archives(
         raw_tar.unlink(missing_ok=True)
 
     zip_path = destination / f"{prefix}.zip"
-    _git_to_file(repository, _archive_command(commit, "zip", prefix, paths, excludes), zip_path)
+    # git archive --format=zip encodes local DOS timestamps. Derive both
+    # artifacts from the same Git member stream with explicit UTC / Unix metadata.
+    with tarfile.open(tar_path, "r:gz") as source, zipfile.ZipFile(zip_path, "w") as bundle:
+        for member in source:
+            stamp = datetime.fromtimestamp(member.mtime, timezone.utc).timetuple()[:6]
+            info = zipfile.ZipInfo(member.name + ("/" if member.isdir() else ""), stamp)
+            info.create_system = 3
+            if member.isdir():
+                info.external_attr = ((stat.S_IFDIR | member.mode) << 16) | 0x10
+                bundle.writestr(info, b"")
+                continue
+            if not member.isfile():
+                raise ReleaseError(f"unsupported release member: {member.name}")
+            info.external_attr = (stat.S_IFREG | member.mode) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            stream = source.extractfile(member)
+            if stream is None:
+                raise ReleaseError(f"cannot read release member: {member.name}")
+            with stream, bundle.open(info, "w") as writer:
+                shutil.copyfileobj(stream, writer)
     return tar_path, zip_path
 
 
@@ -485,10 +505,42 @@ def _build_sbom(
         "files": files,
         "relationships": relationships,
     }
-    destination.write_text(
-        json.dumps(sbom, sort_keys=True, indent=2, ensure_ascii=True) + "\n",
-        encoding="utf-8",
-    )
+    _write_json(destination, sbom)
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.write_bytes((json.dumps(payload, sort_keys=True, indent=2) + "\n").encode("utf-8"))
+
+
+def _cli_metadata(archive: Path, prefix: str, manifest: dict[str, Any]) -> dict[str, Any]:
+    """Describe the exact CLI in the archive without importing the packaged code."""
+    package = f"{prefix}/tools/ecos_cli/src/ecos_cli"
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            bundle.getinfo(f"{package}/cli.py")
+            tree = ast.parse(bundle.read(f"{package}/__init__.py"))
+        values: dict[str, str] = {}
+        for node in tree.body:
+            if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+                continue
+            name = getattr(node.targets[0], "id", None)
+            if name in ("__version__", "__schema_version__"):
+                value = ast.literal_eval(node.value)
+                if name in values or not isinstance(value, str) or not value:
+                    raise ValueError("invalid CLI identity")
+                values[name] = value
+        version, schema = values["__version__"], values["__schema_version__"]
+        required = manifest["cli_compatibility"]
+        if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:\.dev|a|b|rc|\.post)[0-9]+)?", version)
+                or int(version.split(".")[0]) != required["major"]
+                or schema != required["schema_version"]):
+            raise ValueError("incompatible CLI")
+    except (KeyError, ValueError, TypeError, SyntaxError) as exc:
+        raise ReleaseError("cannot identify compatible CLI in SDK archive") from exc
+    return {
+        "format": 1, "sdk_id": manifest["sdk_id"], "sdk_version": manifest["sdk_version"],
+        "cli_version": version, "cli_schema": schema, "zip_sha256": _sha256(archive),
+    }
 
 
 def build_release(
@@ -529,12 +581,14 @@ def build_release(
             )
         sbom = staging / f"{prefix}.spdx.json"
         _build_sbom(repository, commit, archives[0], sdk_id, version, prefix, sbom)
+        metadata = staging / f"{prefix}.cli.json"
+        _write_json(metadata, _cli_metadata(archives[1], prefix, manifest))
         checksums = staging / "SHA256SUMS"
-        checksums.write_text(
-            "".join(f"{_sha256(path)}  {path.name}\n" for path in (*archives, sbom)),
-            encoding="ascii",
+        outputs = [*archives, sbom, metadata]
+        checksums.write_bytes(
+            "".join(f"{_sha256(path)}  {path.name}\n" for path in outputs).encode("ascii")
         )
-        outputs = [*archives, sbom, checksums]
+        outputs.append(checksums)
         for path in outputs:
             path.replace(output_dir / path.name)
 

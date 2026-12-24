@@ -12,9 +12,10 @@ from unittest import mock
 SOURCE_ROOT = Path(__file__).parents[1] / "src"
 sys.path.insert(0, str(SOURCE_ROOT))
 
-from ecos_cli import build, dependencies  # noqa: E402
+from ecos_cli import build, dependencies, project, project_model  # noqa: E402
 from ecos_cli.cli import ExitCode, main  # noqa: E402
 from ecos_cli.sdk_registry import SdkRegistry  # noqa: E402
+from ecos_cli.sdk_resolver import SdkResolver  # noqa: E402
 
 
 def create_sdk(root: Path) -> Path:
@@ -109,7 +110,7 @@ class ProjectCreateTest(unittest.TestCase):
             )
         return result, json.loads(output.getvalue())
 
-    def run_list_json(self, sdk: Path) -> tuple[int, dict]:
+    def run_list_json(self, sdk: Path, *arguments: str) -> tuple[int, dict]:
         output = StringIO()
         with redirect_stdout(output):
             result = main(
@@ -118,6 +119,7 @@ class ProjectCreateTest(unittest.TestCase):
                     str(sdk),
                     "project",
                     "list",
+                    *arguments,
                     "--format",
                     "json",
                 ]
@@ -175,6 +177,18 @@ class ProjectCreateTest(unittest.TestCase):
             checked, _ = self.run_json(sdk, "hello", "--path", str(work), "--board", "l4", "--dry-run")
             self.assertEqual(checked, ExitCode.OK)
             self.assertEqual(list(work.iterdir()), [])
+
+            example.write_text(
+                example.read_text(encoding="utf-8").replace(
+                    "[pwm-output, pwm]", "[pwm-output, pwm, unknown-resource]"
+                ), encoding="utf-8",
+            )
+            ok, ambiguous = explain("l4")
+            self.assertEqual(ok, ExitCode.OK)
+            self.assertEqual(ambiguous["data"]["reasons"], [{
+                "kind": "requirement", "name": "unknown-resource",
+                "check": "Board.resources / Target.capabilities",
+            }])
 
             append(example, "unsupported_boards: [starrysky-l4]\n")
             ok, excluded = explain("l4")
@@ -243,6 +257,123 @@ class ProjectCreateTest(unittest.TestCase):
                 by_name["pwm-basic"]["supported_boards"], ["starrysky-l4"]
             )
             self.assertEqual(by_name["pwm-basic"]["requires"], ["pwm-output"])
+
+    def test_project_list_filters_before_resolving_compatibility(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = create_sdk(Path(directory) / "sdk")
+            manifest = sdk / "examples/get-started/hello/ecos-example.yml"
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8")
+                + "unsupported_boards: [starrysky-l3-1]\n",
+                encoding="utf-8",
+            )
+            result, full = self.run_list_json(sdk)
+            self.assertEqual(result, ExitCode.OK, full)
+            selected = full["data"]["examples"][0]
+            self.assertEqual(selected["name"], "hello")
+            self.assertEqual(selected["supported_boards"], ["starrysky-l4"])
+
+            with mock.patch.object(
+                project_model, "_resolve_components", wraps=project_model._resolve_components
+            ) as resolve:
+                result, filtered = self.run_list_json(sdk, "--example", "hello")
+
+            self.assertEqual(result, ExitCode.OK, filtered)
+            self.assertEqual(resolve.call_count, 1 + len(full["data"]["boards"]))
+            full["data"]["examples"] = [selected]
+            self.assertEqual(filtered, full)
+
+    def test_project_list_filter_validates_names_globally(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = create_sdk(Path(directory) / "sdk")
+            for name, exit_code, diagnostic in (
+                ("../hello", ExitCode.USAGE, "ECOS_PROJECT_INVALID_ARGUMENT"),
+                ("missing", ExitCode.CONFIG, "ECOS_PROJECT_EXAMPLE_NOT_FOUND"),
+            ):
+                with self.subTest(name=name):
+                    result, payload = self.run_list_json(sdk, "--example", name)
+                    self.assertEqual(result, exit_code, payload)
+                    self.assertEqual(payload["command"], "project.list")
+                    self.assertEqual(payload["diagnostics"][0]["code"], diagnostic)
+
+            duplicate = sdk / "examples/duplicate/ecos-example.yml"
+            duplicate.parent.mkdir()
+            duplicate.write_bytes((sdk / "examples/hello_world/ecos-example.yml").read_bytes())
+            result, payload = self.run_list_json(sdk, "--example=hello")
+            self.assertEqual(result, ExitCode.CONFIG, payload)
+            self.assertEqual(
+                payload["diagnostics"][0]["code"], "ECOS_PROJECT_EXAMPLE_AMBIGUOUS"
+            )
+
+    def test_project_list_filter_rechecks_board_component_headers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = create_sdk(Path(directory).resolve() / "sdk")
+            manifest = sdk / "examples/hello_world/ecos-example.yml"
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8") + "components: [demo]\n",
+                encoding="utf-8",
+            )
+            (sdk / "components/ecos-component.yml").write_text(
+                "schema: 1\nid: demo\ninclude_dirs: [include]\n", encoding="utf-8"
+            )
+            header = sdk / "components/include/demo.h"
+            header.parent.mkdir()
+            header.write_bytes(b"/* demo */")
+            original_read = Path.read_bytes
+            reads = 0
+
+            def read(path):
+                nonlocal reads
+                if path == header:
+                    reads += 1
+                    if reads == 2:
+                        raise OSError("second header read failed")
+                return original_read(path)
+
+            with mock.patch.object(Path, "read_bytes", read):
+                result, payload = self.run_list_json(sdk, "--example", "hello_world")
+            self.assertEqual(result, ExitCode.CONFIG, payload)
+            self.assertIn("second header read failed", payload["diagnostics"][0]["message"])
+
+    def test_project_list_discovers_components_once_per_invocation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = create_sdk(Path(directory) / "sdk")
+            for example in (sdk / "examples").rglob("ecos-example.yml"):
+                example.write_text(
+                    example.read_text(encoding="utf-8") + "components: [demo]\n",
+                    encoding="utf-8",
+                )
+            component = sdk / "components/ecos-component.yml"
+            component.write_text("schema: 1\nid: demo\n", encoding="utf-8")
+
+            with mock.patch.dict(os.environ, {"ECOS_USER_BSP_ROOT": str(sdk / "boards")}):
+                with mock.patch.object(
+                    project_model,
+                    "_component_candidates",
+                    wraps=project_model._component_candidates,
+                ) as discover:
+                    result, payload = self.run_list_json(sdk)
+                    self.assertEqual(result, ExitCode.OK, payload)
+                    discover.assert_called_once()
+
+                duplicate = sdk / "drivers/ecos-component.yml"
+                duplicate.write_bytes(component.read_bytes())
+                result, payload = self.run_list_json(sdk)
+
+            self.assertEqual(result, ExitCode.CONFIG, payload)
+            diagnostic = payload["diagnostics"][0]
+            self.assertEqual(diagnostic["code"], "ECOS_PROJECT_COMPONENT_INVALID")
+            self.assertIn(str(component.resolve()), diagnostic["message"])
+            self.assertIn(str(duplicate.resolve()), diagnostic["message"])
+
+    def test_project_list_skips_component_discovery_without_roots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = create_sdk(Path(directory) / "sdk")
+            (sdk / "components/ecos-component.yml").write_text("id: [", encoding="utf-8")
+
+            with mock.patch.dict(os.environ, {"ECOS_USER_BSP_ROOT": str(sdk / "boards")}):
+                result, payload = self.run_list_json(sdk)
+            self.assertEqual(result, ExitCode.OK, payload)
 
     def test_list_rejects_invalid_current_board_schema(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -763,8 +894,10 @@ class ProjectCreateTest(unittest.TestCase):
                 "ecos_cli.build.toolchain.installation_status",
                 return_value={"state": "installed", "active_root": str(active_toolchain)},
             ) as installation_status, mock.patch(
-                "ecos_cli.build.subprocess.run", side_effect=fake_cmake
-            ) as run, mock.patch(
+                "ecos_cli.build.subprocess", run=mock.Mock(side_effect=fake_cmake)
+            ) as process, mock.patch(
+                "ecos_cli.build.build_state.capture", return_value={}
+            ), mock.patch(
                 "ecos_cli.build.artifacts.create_manifest",
                 return_value={
                     "files": {},
@@ -776,7 +909,7 @@ class ProjectCreateTest(unittest.TestCase):
                 )
 
             self.assertEqual(result, ExitCode.OK)
-            command = run.call_args_list[0].args[0]
+            command = process.run.call_args_list[0].args[0]
             self.assertEqual(command[1], "-S")
             self.assertEqual(
                 Path(command[2]),
@@ -849,8 +982,10 @@ class ProjectCreateTest(unittest.TestCase):
                 "ecos_cli.build.toolchain.installation_status",
                 return_value={"state": "installed", "active_root": str(active_toolchain)},
             ), mock.patch(
-                "ecos_cli.build.subprocess.run", side_effect=fake_cmake
-            ) as run, mock.patch(
+                "ecos_cli.build.subprocess", run=mock.Mock(side_effect=fake_cmake)
+            ) as process, mock.patch(
+                "ecos_cli.build.build_state.capture", return_value={}
+            ), mock.patch(
                 "ecos_cli.build.artifacts.create_manifest",
                 return_value={
                     "files": {},
@@ -862,7 +997,7 @@ class ProjectCreateTest(unittest.TestCase):
                 )
 
             self.assertEqual(result, ExitCode.OK)
-            configure = run.call_args_list[0].args[0]
+            configure = process.run.call_args_list[0].args[0]
             self.assertEqual(configure[0], str(cmake.resolve()))
             self.assertIn(
                 f"-DCMAKE_MAKE_PROGRAM={ninja.resolve().as_posix()}", configure
@@ -930,7 +1065,7 @@ class ProjectCreateTest(unittest.TestCase):
             )
 
             output = StringIO()
-            with mock.patch("ecos_cli.build.subprocess.run") as run, redirect_stdout(
+            with mock.patch("ecos_cli.build.subprocess") as process, redirect_stdout(
                 output
             ), redirect_stderr(output):
                 result = main(
@@ -938,7 +1073,7 @@ class ProjectCreateTest(unittest.TestCase):
                 )
 
             self.assertEqual(result, ExitCode.CONFIG)
-            self.assertFalse(run.called)
+            process.run.assert_not_called()
 
     def test_example_name_resolves_nested_example(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -977,6 +1112,155 @@ class ProjectCreateTest(unittest.TestCase):
                 "ECOS_PROJECT_EXAMPLE_AMBIGUOUS",
             )
             self.assertFalse((workspace / "hello").exists())
+
+    def test_python_creation_cannot_skip_source_or_hardware_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sdk = create_sdk(root / "sdk")
+            context = SdkResolver().resolve(explicit=str(sdk))
+            workspace = root / "workspace"
+            workspace.mkdir()
+            destination = workspace / "hello_world"
+            destination.mkdir()
+            old = destination / "keep.txt"
+            old.write_bytes(b"original")
+            manifest = sdk / "examples/hello_world/ecos-example.yml"
+            original = manifest.read_text(encoding="utf-8")
+            manifest.write_text(original + "requires: [absent]\n", encoding="utf-8")
+            for dry_run in (True, False):
+                for selection in ({"board": "l4"}, {"target": "ysyx-l3"}):
+                    with self.subTest(dry_run=dry_run, selection=selection):
+                        with self.assertRaisesRegex(
+                            project_model.CapabilityMismatchError, "absent"
+                        ):
+                            project.create_project(
+                                context, "hello_world", parent=workspace, force=True,
+                                dry_run=dry_run, **selection,
+                            )
+                        self.assertEqual(old.read_bytes(), b"original")
+                        self.assertEqual(list(workspace.iterdir()), [destination])
+            manifest.write_text(original + "components: [missing]\n", encoding="utf-8")
+            with self.assertRaisesRegex(project_model.ComponentResolutionError, "missing"):
+                project.create_project(
+                    context, "hello_world", parent=workspace, force=True,
+                    source_validator=lambda *_: None,
+                )
+            self.assertEqual(old.read_bytes(), b"original")
+
+    def test_python_selection_validates_candidate_before_writing_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sdk = create_sdk(root / "sdk")
+            context = SdkResolver().resolve(explicit=str(sdk))
+            board = sdk / "boards/StarrySkyL4/ecos-board.yml"
+            board.write_text(
+                board.read_text(encoding="utf-8") +
+                "build:\n  profiles: [default]\n  default_profile: default\n",
+                encoding="utf-8",
+            )
+            manifest = sdk / "examples/hello_world/ecos-example.yml"
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8") +
+                "unsupported_boards: [starrysky-l3-1]\n",
+                encoding="utf-8",
+            )
+            data = project.create_project(context, "hello_world", parent=root, board="l4")
+            metadata = Path(data["metadata"])
+            before = metadata.read_bytes()
+            for dry_run in (False, True):
+                with self.subTest(dry_run=dry_run):
+                    with self.assertRaises(project_model.CapabilityMismatchError):
+                        project.set_board(
+                            context, "l3_1", project_root=Path(data["path"]),
+                            dry_run=dry_run, validator=lambda _: None,
+                        )
+                    with self.assertRaises(project_model.ManifestValidationError):
+                        project.set_profile(
+                            context, "unknown", project_root=Path(data["path"]),
+                            dry_run=dry_run,
+                        )
+                    self.assertEqual(metadata.read_bytes(), before)
+            app = Path(data["path"]) / "ecos-example.yml"
+            app.write_text(
+                app.read_text(encoding="utf-8") + "requires: [absent]\n", encoding="utf-8"
+            )
+            with self.assertRaises(project_model.CapabilityMismatchError):
+                project.set_target(context, "ysyx-l3", project_root=Path(data["path"]))
+            self.assertEqual(metadata.read_bytes(), before)
+
+    def test_create_discovers_once_and_revalidates_component_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            sdk = create_sdk(root / "sdk")
+            workspace = root / "workspace"
+            workspace.mkdir()
+            example = sdk / "examples/hello_world/ecos-example.yml"
+            example.write_text(
+                example.read_text(encoding="utf-8") + "components: [demo]\n",
+                encoding="utf-8",
+            )
+            (sdk / "components/ecos-component.yml").write_text(
+                "schema: 1\nid: demo\ninclude_dirs: [include]\n", encoding="utf-8"
+            )
+            header = sdk / "components/include/demo.h"
+            header.parent.mkdir()
+            header.write_bytes(b"/* demo */")
+            original_read = Path.read_bytes
+
+            for flags in (["--dry-run"], []):
+                with self.subTest(flags=flags):
+                    reads = 0
+
+                    def read(path):
+                        nonlocal reads
+                        if path == header:
+                            reads += 1
+                            if reads == 2:
+                                raise OSError("second header read failed")
+                        return original_read(path)
+
+                    with (
+                        mock.patch.dict(os.environ, {"ECOS_USER_BSP_ROOT": str(sdk / "boards")}),
+                        mock.patch.object(
+                            project, "resolve_example", wraps=project.resolve_example
+                        ) as find,
+                        mock.patch.object(
+                            project_model, "_component_candidates",
+                            wraps=project_model._component_candidates,
+                        ) as discover,
+                        mock.patch.object(Path, "read_bytes", read),
+                    ):
+                        result, payload = self.run_json(
+                            sdk, "hello_world", "--board", "l4", "--path", str(workspace), *flags
+                        )
+
+                    find.assert_called_once()
+                    discover.assert_called_once()
+                    self.assertEqual(result, ExitCode.CONFIG, payload)
+                    self.assertIn("second header read failed", payload["diagnostics"][0]["message"])
+                    self.assertEqual(list(workspace.iterdir()), [])
+
+    def test_create_rechecks_components_when_copying_into_a_resource_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = create_sdk(Path(directory) / "sdk")
+            example = sdk / "examples/hello_world"
+            manifest = example / "ecos-example.yml"
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8") + "components: [demo]\n",
+                encoding="utf-8",
+            )
+            for parent in (example, sdk / "components"):
+                (parent / "ecos-component.yml").write_text(
+                    "schema: 1\nid: demo\n", encoding="utf-8"
+                )
+
+            with mock.patch.dict(os.environ, {"ECOS_USER_BSP_ROOT": str(sdk / "boards")}):
+                result, payload = self.run_json(
+                    sdk, "hello_world", "--board", "l4", "--path", str(sdk / "drivers")
+                )
+            self.assertEqual(result, ExitCode.CONFIG, payload)
+            self.assertIn("ambiguous", payload["diagnostics"][0]["message"])
+            self.assertEqual(list((sdk / "drivers").iterdir()), [])
 
     def test_dry_run_does_not_write(self):
         with tempfile.TemporaryDirectory() as directory:

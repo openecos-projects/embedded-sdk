@@ -24,3 +24,10 @@ static void write_uart0(void)
         (void)ecos_uart_write(ECOS_UART_PORT_0, message, sizeof(message) - 1u);
 }
 ```
+
+## CH32V103
+
+USART1 从 APB2 取时钟，USART2 与 USART3 从 APB1 取时钟。
+仅支持 8N1。波特率高于总线频率的 1/16 或计算出的 BRR 超出 16 位时，
+`ecos_uart_init()` 返回 `ECOS_ERR_UNSUPPORTED`，并保留原配置。
+更改总线分频后应重新初始化串口。

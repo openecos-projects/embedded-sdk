@@ -10,9 +10,16 @@ import tempfile
 from pathlib import Path
 from typing import Any, Optional
 
+from . import build_state
+from .build_contract import (
+    ARTIFACT_MANIFEST_NAME as ARTIFACT_MANIFEST_NAME,
+    REQUIRED_BUILD_OUTPUTS,
+    BuildLayout,
+)
+from .sdk_context import SdkContext
+
 
 ARTIFACT_SCHEMA_VERSION = 1
-ARTIFACT_MANIFEST_NAME = "artifacts.json"
 EM_RISCV = 243
 EF_RISCV_RVE = 0x8
 PT_LOAD = 1
@@ -329,35 +336,46 @@ def _validate_elf(elf: dict[str, Any], resolved: dict[str, Any]) -> dict[str, An
     }
 
 
-def _artifact_paths(
-    build_dir: Path, firmware_name: str, outputs: list[str]
-) -> dict[str, Path]:
-    paths: dict[str, Path] = {}
-    for output in outputs:
-        if output == "compile_commands":
-            paths[output] = build_dir / "compile_commands.json"
-        else:
-            paths[output] = build_dir / f"{firmware_name}.{output}"
-    return paths
+def resolve_firmware_name(value: str) -> str:
+    """Return a portable output stem shared by CMake and the artifact manifest."""
+    if value == "":
+        return "retrosoc_fw"
+    if (
+        not isinstance(value, str)
+        or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,249}", value)
+        or value.endswith(".")
+    ):
+        raise ArtifactValidationError(f"invalid FIRMWARE_NAME: {value!r}")
+    # The generated .txt must not overwrite CMakeCache.txt.
+    stem = value.partition(".")[0].upper()
+    if value.lower() == "cmakecache" or re.fullmatch(
+        r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", stem
+    ):
+        raise ArtifactValidationError(f"reserved FIRMWARE_NAME: {value!r}")
+    return value
 
 
 def create_manifest(
     project_root: Path,
     resolved: dict[str, Any],
     *,
-    firmware_name: str = "retrosoc_fw",
+    firmware_name: Optional[str] = None,
+    native_build: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
+    if firmware_name is None:
+        firmware_name = resolved["configuration"].get("values", {}).get("FIRMWARE_NAME", "")
+    firmware_name = resolve_firmware_name(firmware_name)
     root = project_root.resolve()
-    build_dir = root / "build"
+    layout = BuildLayout(root)
+    build_dir = layout.build_dir
     outputs = resolved["build"]["outputs"]
-    required_outputs = {"elf", "bin", "hex", "map", "size", "compile_commands"}
-    missing_contract = sorted(required_outputs.difference(outputs))
+    missing_contract = sorted(REQUIRED_BUILD_OUTPUTS.difference(outputs))
     if missing_contract:
         raise ArtifactValidationError(
             "resolved Target omits required artifact outputs: "
             + ", ".join(missing_contract)
         )
-    paths = _artifact_paths(build_dir, firmware_name, outputs)
+    paths = layout.artifact_paths(firmware_name, outputs)
     missing = sorted(name for name, path in paths.items() if not path.is_file())
     if missing:
         raise ArtifactValidationError(
@@ -423,10 +441,17 @@ def create_manifest(
         "files": files,
         "elf": elf,
     }
-    manifest_path = build_dir / ARTIFACT_MANIFEST_NAME
+    if native_build is not None:
+        manifest["native_build"] = native_build
+    manifest_path = layout.artifact_manifest
     content = json.dumps(manifest, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     temporary_path: Optional[Path] = None
     try:
+        if (
+            manifest_path.is_file() and manifest_path.resolve() == manifest_path
+            and manifest_path.read_bytes() == content.encode("utf-8")
+        ):
+            return {**manifest, "manifest": str(manifest_path)}
         with tempfile.NamedTemporaryFile(
             "w",
             encoding="utf-8",
@@ -526,8 +551,7 @@ def _validate_manifest_structure(value: Any, path: Path) -> dict[str, Any]:
     ):
         raise ArtifactManifestError(f"artifact manifest ELF metadata is invalid: {path}")
     files = value.get("files")
-    required_files = {"elf", "bin", "hex", "map", "size", "compile_commands"}
-    if not isinstance(files, dict) or required_files.difference(files):
+    if not isinstance(files, dict) or REQUIRED_BUILD_OUTPUTS.difference(files):
         raise ArtifactManifestError(f"artifact manifest files mapping is incomplete: {path}")
     if firmware["image"] not in files:
         raise ArtifactManifestError(f"artifact manifest firmware image is missing: {path}")
@@ -542,20 +566,44 @@ def _validate_manifest_structure(value: Any, path: Path) -> dict[str, Any]:
     return value
 
 
-def load_manifest(project_root: Path, *, verify: bool = True) -> dict[str, Any]:
-    root = project_root.resolve()
-    path = root / "build" / ARTIFACT_MANIFEST_NAME
+def load_manifest(
+    project_root: Path, *, verify: bool = True, context: Optional[SdkContext] = None,
+) -> dict[str, Any]:
+    layout = BuildLayout(project_root.resolve())
+    path = layout.artifact_manifest
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except OSError as exc:
         raise ArtifactManifestError(
             f"artifact manifest does not exist: {path}; run 'ecos build'"
         ) from exc
-    except json.JSONDecodeError as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ArtifactManifestError(f"artifact manifest is invalid JSON: {path}") from exc
+    return validate_manifest(layout, value, verify=verify, context=context)
+
+
+def validate_manifest(
+    layout: BuildLayout, value: Any, *, verify: bool = True,
+    context: Optional[SdkContext] = None,
+) -> dict[str, Any]:
+    """Validate the same parsed manifest used for project identity checks."""
+    root = layout.root
+    path = layout.artifact_manifest
     value = _validate_manifest_structure(value, path)
     files = value["files"]
     if verify:
+        if layout.incomplete_build.exists():
+            raise ArtifactManifestError("incomplete native build; run 'ecos build'")
+        if context is not None and (
+            "native_build" in value or (layout.build_dir / "build.ninja").exists()
+        ):
+            try:
+                build_state.verify_dependencies(layout, context, value.get("native_build"))
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise ArtifactManifestError(
+                    f"cannot verify native build inputs: {exc}; run 'ecos build'"
+                ) from exc
+        build_root = layout.build_dir.resolve()
         seen_paths: set[Path] = set()
         for name, item in files.items():
             if (
@@ -571,7 +619,7 @@ def load_manifest(project_root: Path, *, verify: bool = True) -> dict[str, Any]:
                 raise ArtifactManifestError(f"artifact {name!r} is invalid in {path}")
             artifact_path = (root / item["path"]).resolve()
             try:
-                artifact_path.relative_to((root / "build").resolve())
+                artifact_path.relative_to(build_root)
             except ValueError as exc:
                 raise ArtifactManifestError(
                     f"artifact {name!r} resolves outside the build directory: {artifact_path}"

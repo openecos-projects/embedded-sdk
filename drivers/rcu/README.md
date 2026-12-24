@@ -68,3 +68,13 @@ if (ecos_rcu_pll_apply(ECOS_RCU_DEFAULT, &pll_config) == ECOS_OK &&
     /* ... */
 }
 ```
+
+## CH32V103 的总线时钟
+
+CH32V103 从内部 8 MHz HSI 启动，`ecos_rcu_init()` 选择 HSI 和 AHB 分频，
+APB1、APB2 与 AHB 同频。UART、SPI 和 I²C 初始化会读取当前的总线分频，
+不会改写系统时钟源或 AHB、APB 分频。若时钟源不是 HSI 或处于切换中，
+这些外设会返回 `ECOS_ERR_UNSUPPORTED`。
+
+建议先配置 RCU，再初始化外设。运行期间更改分频前应先停止相关传输，
+之后重新初始化相应外设和控制台。RCU 不会自动重配已启动的外设。

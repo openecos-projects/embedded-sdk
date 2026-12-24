@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import sys
 import os
+import sys
+import time
 from dataclasses import dataclass
 from typing import Optional, TextIO
 
@@ -20,7 +21,7 @@ class DownloadStatus:
     failed: bool = False
 
 
-def _format_bytes(value: float) -> str:
+def format_bytes(value: float) -> str:
     units = ("B", "KiB", "MiB", "GiB", "TiB")
     size = float(value)
     for unit in units:
@@ -44,7 +45,7 @@ def _format_duration(seconds: float) -> str:
 def format_download_status(status: DownloadStatus, width: int = 24) -> str:
     elapsed = max(status.elapsed, 0.001)
     speed = status.downloaded / elapsed
-    speed_text = f"{_format_bytes(speed)}/s"
+    speed_text = f"{format_bytes(speed)}/s"
     if status.total and status.total > 0:
         ratio = min(status.downloaded / status.total, 1.0)
         filled = min(round(ratio * width), width)
@@ -53,10 +54,10 @@ def format_download_status(status: DownloadStatus, width: int = 24) -> str:
         eta = _format_duration(remaining / speed) if speed > 0 else "--"
         return (
             f"Downloading [{bar}] {ratio * 100:5.1f}%  "
-            f"{_format_bytes(status.downloaded)} / {_format_bytes(status.total)}  "
+            f"{format_bytes(status.downloaded)} / {format_bytes(status.total)}  "
             f"{speed_text}  ETA {eta}"
         )
-    return f"Downloading {_format_bytes(status.downloaded)}  {speed_text}"
+    return f"Downloading {format_bytes(status.downloaded)}  {speed_text}"
 
 
 class ConsoleProgress:
@@ -80,6 +81,7 @@ class ConsoleProgress:
         )
         self._download_active = False
         self._last_log_elapsed = -log_interval
+        self._transfer_start = time.monotonic()
 
     def message(self, message: str) -> None:
         self.info(message)
@@ -98,6 +100,16 @@ class ConsoleProgress:
             return
         self._end_live_line()
         print(f"{self._prefix(level, color)} {message}", file=self.stream, flush=True)
+
+    def transfer(self, received: int, total: Optional[int]) -> None:
+        """Render archive callbacks, resetting time and throughput for each retry."""
+        now = time.monotonic()
+        if received == 0:
+            self._transfer_start = now
+            self._last_log_elapsed = -self.log_interval
+        self.download(DownloadStatus(
+            received, total, now - self._transfer_start, done=total is not None and received == total,
+        ))
 
     def download(self, status: DownloadStatus) -> None:
         if not self.enabled:

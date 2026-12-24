@@ -11,7 +11,7 @@
             return esp01s_result;                \
     } while (0)
 
-#define ESP01S_RESPONSE_SIZE 256u
+#define ESP01S_MAX_POLLS_PER_MS 128u
 #define ESP01S_COMMAND_SIZE 160u
 #define ESP01S_SHORT_TIMEOUT_MS 2000u
 #define ESP01S_JOIN_TIMEOUT_MS 20000u
@@ -32,84 +32,90 @@ static size_t esp01s_length(const char *text)
     return length;
 }
 
-static void esp01s_copy(char *destination, const char *source)
+static int esp01s_line_is(const char *prefix, size_t length, const char *token)
 {
-    while (*source != '\0')
-        *destination++ = *source++;
-    *destination = '\0';
+    if (length != esp01s_length(token))
+        return 0;
+    for (size_t index = 0u; index < length; ++index) {
+        if (prefix[index] != token[index])
+            return 0;
+    }
+    return 1;
 }
 
-/* Returns 1 when haystack contains needle, comparing at most
- * haystack_length bytes. */
-static int esp01s_contains(const char *haystack,
-                           size_t haystack_length,
-                           const char *needle)
+static ecos_err_t esp01s_write(ecos_esp01s_t *module, const void *data, size_t size)
 {
-    size_t needle_length = esp01s_length(needle);
-    size_t index;
+    int result = ecos_uart_write(module->config.uart, data, size);
 
-    if (needle_length == 0u || haystack_length < needle_length)
-        return 0;
-    for (index = 0u; index + needle_length <= haystack_length; ++index) {
-        size_t offset = 0u;
-
-        while (offset < needle_length &&
-               haystack[index + offset] == needle[offset])
-            ++offset;
-        if (offset == needle_length)
-            return 1;
-    }
-    return 0;
+    if (result < 0)
+        return (ecos_err_t)result;
+    return (size_t)result == size ? ECOS_OK : ECOS_ERR_IO;
 }
 
 static ecos_err_t esp01s_write_string(ecos_esp01s_t *module, const char *text)
 {
-    int result = ecos_uart_write(
-        module->config.uart, text, esp01s_length(text)
-    );
-
-    return result < 0 ? (ecos_err_t)result : ECOS_OK;
+    return esp01s_write(module, text, esp01s_length(text));
 }
 
-/* Collects the response until the expected terminator appears or the
- * deadline passes. The accumulated bytes are NUL-terminated in response
- * when response is not NULL. */
+/* Keep only a short prefix for status lines. Optional version output may
+ * truncate independently without interfering with end-of-response parsing. */
 static ecos_err_t esp01s_await(ecos_esp01s_t *module,
                                ecos_esp01s_expect_t expect,
                                uint32_t timeout_ms,
-                               char *response,
-                               size_t response_size)
+                               char *version,
+                               size_t version_size)
 {
+    char prefix[sizeof("AT+GMR") - 1u];
     size_t length = 0u;
-    uint32_t elapsed = 0u;
+    uint32_t idle_ms = 0u;
+    /* Delay only on idle polls. Also bound a continuously readable UART,
+     * since not all targets expose a free-running clock. */
+    uint32_t polls_left = timeout_ms * ESP01S_MAX_POLLS_PER_MS;
 
-    for (;;) {
+    while (polls_left-- != 0u) {
         uint8_t byte;
-        int read_result = ecos_uart_try_read(module->config.uart, &byte);
+        int result = ecos_uart_try_read(module->config.uart, &byte);
 
-        if (read_result < 0)
-            return (ecos_err_t)read_result;
-        if (read_result == 1 && length < ESP01S_RESPONSE_SIZE - 1u) {
-            response[length++] = (char)byte;
-            if (esp01s_contains(response, length, "ERROR"))
-                return ECOS_ERR_IO;
-            if (expect == ESP01S_EXPECT_OK &&
-                esp01s_contains(response, length, "OK"))
-                break;
-            if (expect == ESP01S_EXPECT_PROMPT &&
-                esp01s_contains(response, length, ">"))
-                break;
-        }
-        if (read_result == 0) {
-            if (elapsed >= timeout_ms)
+        if (result < 0)
+            return (ecos_err_t)result;
+        if (result == 0) {
+            if (idle_ms >= timeout_ms)
                 return ECOS_ERR_TIMEOUT;
             ESP01S_TRY(ecos_timer_delay_ms(ECOS_TIMER_DEFAULT,
                                            ESP01S_POLL_INTERVAL_MS));
-            elapsed += ESP01S_POLL_INTERVAL_MS;
+            idle_ms += ESP01S_POLL_INTERVAL_MS;
+            continue;
         }
+        if (expect == ESP01S_EXPECT_PROMPT && length == 0u && byte == '>')
+            return ECOS_OK;
+        if (byte != '\r' && byte != '\n') {
+            if (length < sizeof(prefix))
+                prefix[length] = (char)byte;
+            if (version != NULL && length < version_size - 1u)
+                version[length] = (char)byte;
+            ++length;
+            continue;
+        }
+        if (length == 0u)
+            continue;
+        if (length <= sizeof(prefix)) {
+            if (esp01s_line_is(prefix, length, "ERROR") ||
+                esp01s_line_is(prefix, length, "FAIL"))
+                return ECOS_ERR_IO;
+            if (expect == ESP01S_EXPECT_OK && esp01s_line_is(prefix, length, "OK"))
+                return version == NULL ? ECOS_OK : ECOS_ERR_IO;
+            if (version != NULL && esp01s_line_is(prefix, length, "AT+GMR")) {
+                length = 0u;
+                continue;
+            }
+        }
+        if (version != NULL) {
+            version[length < version_size ? length : version_size - 1u] = '\0';
+            version = NULL;
+        }
+        length = 0u;
     }
-    response[length] = '\0';
-    return ECOS_OK;
+    return ECOS_ERR_TIMEOUT;
 }
 
 /* Sends one AT command line (terminated with CRLF) and waits for OK. */
@@ -137,7 +143,6 @@ static ecos_err_t esp01s_check_ready(const ecos_esp01s_t *module)
 ecos_err_t ecos_esp01s_init(ecos_esp01s_t *module,
                             const ecos_esp01s_config_t *config)
 {
-    char response[ESP01S_RESPONSE_SIZE];
     ecos_uart_config_t uart_config = ECOS_UART_CONFIG_DEFAULT;
 
     if (module == NULL || config == NULL)
@@ -149,11 +154,11 @@ ecos_err_t ecos_esp01s_init(ecos_esp01s_t *module,
     uart_config.baud_rate = config->baud_rate;
     ESP01S_TRY(ecos_uart_init(config->uart, &uart_config));
 
-    module->initialized = 1u;
     ESP01S_TRY(esp01s_command(module, "AT", ESP01S_SHORT_TIMEOUT_MS,
-                              response, sizeof(response)));
+                              NULL, 0u));
     ESP01S_TRY(esp01s_command(module, "ATE0", ESP01S_SHORT_TIMEOUT_MS,
-                              response, sizeof(response)));
+                              NULL, 0u));
+    module->initialized = 1u;
     return ECOS_OK;
 }
 
@@ -170,29 +175,23 @@ ecos_err_t ecos_esp01s_get_version(ecos_esp01s_t *module,
                                    char *version,
                                    size_t size)
 {
-    char response[ESP01S_RESPONSE_SIZE];
-    size_t length;
+    ecos_err_t result;
 
     ESP01S_TRY(esp01s_check_ready(module));
     if (version == NULL || size == 0u)
         return ECOS_ERR_INVALID_ARGUMENT;
 
-    ESP01S_TRY(esp01s_command(module, "AT+GMR", ESP01S_SHORT_TIMEOUT_MS,
-                              response, sizeof(response)));
-    length = esp01s_length(response);
-    if (length >= size)
-        length = size - 1u;
-    for (size_t index = 0u; index < length; ++index)
-        version[index] = response[index];
-    version[length] = '\0';
-    return ECOS_OK;
+    result = esp01s_command(module, "AT+GMR", ESP01S_SHORT_TIMEOUT_MS,
+                            version, size);
+    if (result != ECOS_OK)
+        version[0] = '\0';
+    return result;
 }
 
 ecos_err_t ecos_esp01s_set_mode(ecos_esp01s_t *module,
                                 ecos_esp01s_mode_t mode)
 {
     char command[] = "AT+CWMODE=0";
-    char response[ESP01S_RESPONSE_SIZE];
 
     ESP01S_TRY(esp01s_check_ready(module));
     if (mode < ECOS_ESP01S_MODE_STA || mode > ECOS_ESP01S_MODE_AP_STA)
@@ -200,14 +199,13 @@ ecos_err_t ecos_esp01s_set_mode(ecos_esp01s_t *module,
 
     command[sizeof(command) - 2u] = (char)('0' + (int)mode);
     return esp01s_command(module, command, ESP01S_SHORT_TIMEOUT_MS,
-                          response, sizeof(response));
+                          NULL, 0u);
 }
 
 ecos_err_t ecos_esp01s_set_connection_mode(
     ecos_esp01s_t *module, ecos_esp01s_connection_mode_t mode)
 {
     char command[] = "AT+CIPMUX=0";
-    char response[ESP01S_RESPONSE_SIZE];
 
     ESP01S_TRY(esp01s_check_ready(module));
     if (mode != ECOS_ESP01S_CONNECTION_SINGLE &&
@@ -216,7 +214,7 @@ ecos_err_t ecos_esp01s_set_connection_mode(
 
     command[sizeof(command) - 2u] = (char)('0' + (int)mode);
     return esp01s_command(module, command, ESP01S_SHORT_TIMEOUT_MS,
-                          response, sizeof(response));
+                          NULL, 0u);
 }
 
 ecos_err_t ecos_esp01s_wifi_join(ecos_esp01s_t *module,
@@ -224,7 +222,6 @@ ecos_err_t ecos_esp01s_wifi_join(ecos_esp01s_t *module,
                                  const char *password)
 {
     char command[ESP01S_COMMAND_SIZE];
-    char response[ESP01S_RESPONSE_SIZE];
     char *cursor = command;
     char *end = command + sizeof(command) - 1u;
 
@@ -246,7 +243,7 @@ ecos_err_t ecos_esp01s_wifi_join(ecos_esp01s_t *module,
     *cursor = '\0';
 
     return esp01s_command(module, command, ESP01S_JOIN_TIMEOUT_MS,
-                          response, sizeof(response));
+                          NULL, 0u);
 }
 
 ecos_err_t ecos_esp01s_tcp_connect(ecos_esp01s_t *module,
@@ -254,7 +251,6 @@ ecos_err_t ecos_esp01s_tcp_connect(ecos_esp01s_t *module,
                                    const char *port)
 {
     char command[ESP01S_COMMAND_SIZE];
-    char response[ESP01S_RESPONSE_SIZE];
     char *cursor = command;
     char *end = command + sizeof(command) - 1u;
 
@@ -276,33 +272,28 @@ ecos_err_t ecos_esp01s_tcp_connect(ecos_esp01s_t *module,
     *cursor = '\0';
 
     return esp01s_command(module, command, ESP01S_JOIN_TIMEOUT_MS,
-                          response, sizeof(response));
+                          NULL, 0u);
 }
 
 ecos_err_t ecos_esp01s_enter_passthrough(ecos_esp01s_t *module)
 {
-    char response[ESP01S_RESPONSE_SIZE];
-
     ESP01S_TRY(esp01s_check_ready(module));
     ESP01S_TRY(esp01s_command(module, "AT+CIPMODE=1",
                               ESP01S_SHORT_TIMEOUT_MS,
-                              response, sizeof(response)));
+                              NULL, 0u));
     ESP01S_TRY(esp01s_write_string(module, "AT+CIPSEND\r\n"));
     return esp01s_await(module, ESP01S_EXPECT_PROMPT,
                         ESP01S_SHORT_TIMEOUT_MS,
-                        response, sizeof(response));
+                        NULL, 0u);
 }
 
 ecos_err_t ecos_esp01s_send(ecos_esp01s_t *module,
                             const void *data,
                             size_t size)
 {
-    int result;
-
     ESP01S_TRY(esp01s_check_ready(module));
     if (data == NULL && size != 0u)
         return ECOS_ERR_INVALID_ARGUMENT;
 
-    result = ecos_uart_write(module->config.uart, data, size);
-    return result < 0 ? (ecos_err_t)result : ECOS_OK;
+    return esp01s_write(module, data, size);
 }

@@ -49,6 +49,16 @@ class ReleaseManifestTest(unittest.TestCase):
                 self.assertTrue(_covers(relative, paths))
                 self.assertFalse(_covers(relative, excludes))
 
+    def test_release_omits_internal_test_directories(self):
+        manifest = sdk_manifest.load_manifest(SDK_ROOT)
+        excludes = sdk_manifest.release_excludes(manifest)
+        for tree in ("components", "devices", "drivers", "hal"):
+            for folder in (SDK_ROOT / tree).rglob("tests"):
+                if folder.is_dir():
+                    relative = folder.relative_to(SDK_ROOT).as_posix()
+                    with self.subTest(directory=relative):
+                        self.assertTrue(_covers(relative, excludes), relative)
+
     def test_release_ships_every_component_and_example(self):
         manifest = sdk_manifest.load_manifest(SDK_ROOT)
         paths = sdk_manifest.release_paths(manifest)

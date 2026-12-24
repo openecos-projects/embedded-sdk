@@ -33,7 +33,11 @@ void* memset(void* s, int c, size_t n);
  */
 size_t strlen(const char* s);
 
+/* SDK 3.x compatibility: use the unsigned return value for equality only. */
 size_t memcmp(const void* ptr1, const void* ptr2, size_t num);
+
+/* Compare as unsigned bytes, returning a negative, zero or positive result. */
+int ecos_memcmp(const void *left, const void *right, size_t count);
 
 char* strchr(const char* str, int c);
 

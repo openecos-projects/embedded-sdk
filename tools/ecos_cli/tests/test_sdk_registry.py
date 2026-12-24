@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -22,6 +23,7 @@ from ecos_cli.sdk_manifest import (  # noqa: E402
 from ecos_cli.sdk_registry import (  # noqa: E402
     SdkRegistrationConflict,
     SdkRegistry,
+    SdkRegistryError,
     default_registry_path,
 )
 from ecos_cli.sdk_resolver import (  # noqa: E402
@@ -63,6 +65,206 @@ def create_sdk(root: Path, version: str) -> Path:
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     return root
+
+
+class SdkSelectionTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.sdk = create_sdk(self.root / "sdk", "3.0.0")
+        self.registry = SdkRegistry(self.root / "sdks.json")
+        self.resolver = SdkResolver(self.registry, environ={})
+        self.project = self.root / "project"
+        self.project.mkdir()
+
+    def run_writer(self, operation):
+        script = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from ecos_cli.sdk_registry import SdkRegistry, SdkRegistryError
+registry = SdkRegistry(Path(sys.argv[2]))
+assert registry.path.parent == Path.cwd()
+if sys.argv[3] == 'crash':
+    with registry._lock():
+        os._exit(73)
+if sys.argv[3] == 'contend':
+    try:
+        with registry._lock(timeout=0.1):
+            sys.exit('unexpected lock acquisition')
+    except SdkRegistryError as exc:
+        assert 'timed out' in str(exc)
+else:
+    registry.register(Path.cwd() / 'sdk', name=sys.argv[3])
+"""
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", script, str(SOURCE_ROOT.resolve()),
+             str(self.registry.path), operation],
+            cwd=self.root, timeout=20, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 73 if operation == "crash" else 0, result.stderr)
+
+    def test_old_lock_is_held_until_owner_exits(self):
+        self.registry.register(self.sdk, name="alpha")
+        with self.registry._lock():
+            path = self.registry.lock_path
+            stale = path.stat().st_mtime - 61
+            os.utime(path, (stale, stale))
+            self.run_writer("contend")
+        self.run_writer("beta")
+        self.assertEqual(set(self.registry.load()["sdks"]), {"alpha", "beta"})
+
+    def test_concurrent_processes_do_not_lose_registrations(self):
+        names = {f"worker{i}" for i in range(4)}
+        with ThreadPoolExecutor(max_workers=len(names)) as workers:
+            list(workers.map(self.run_writer, names))
+        self.assertEqual(set(self.registry.load()["sdks"]), names)
+        self.assertFalse(self.registry.lock_path.exists())
+
+    def test_preserves_legacy_pid_lock_even_past_old_expiration(self):
+        path = self.registry.lock_path
+        marker = f"{os.getpid()}\n".encode("ascii")
+        path.write_bytes(marker)
+        stale = path.stat().st_mtime - 61
+        os.utime(path, (stale, stale))
+        with self.assertRaisesRegex(SdkRegistryError, "timed out"):
+            with self.registry._lock(timeout=0):
+                self.fail("overrode a legacy lock")
+        self.assertEqual(path.read_bytes(), marker)
+
+    def test_process_exit_releases_registry_lock_immediately(self):
+        self.run_writer("crash")
+        with self.registry._lock(timeout=0):
+            self.assertEqual(self.registry.load()["sdks"], {})
+
+    def test_changed_manifest_rejected_before_activation_and_pin(self):
+        self.registry.register(self.sdk, name="dev")
+        self.registry.register(
+            create_sdk(self.root / "other", "3.1.0"), name="other", activate=True
+        )
+        before = self.registry.path.read_bytes()
+        path = self.sdk / "tools/sdk-manifest.json"
+        original = json.loads(path.read_text(encoding="utf-8"))
+        release_paths = [
+            "LICENSE", "tools/install.py", "tools/sdk-manifest.json",
+            *original["layout"].values(),
+        ]
+        for changes in (
+            {"sdk_id": "other-sdk"},
+            {"sdk_version": "3.2.0"},
+            {"channel": "release", "release": {"paths": release_paths}},
+        ):
+            with self.subTest(changes=changes):
+                path.write_text(json.dumps({**original, **changes}), encoding="utf-8")
+                with self.assertRaisesRegex(SdkRegistryError, "no longer matches"):
+                    self.registry.use("dev")
+                self.assertEqual(self.registry.path.read_bytes(), before)
+                with self.assertRaisesRegex(SdkResolutionError, "no longer matches"):
+                    self.resolver.resolve_registered("dev", source="pin-command")
+                with self.assertRaisesRegex(SdkResolutionError, "no longer matches"):
+                    self.resolver.resolve(explicit=str(self.sdk))
+                status = self.registry.doctor()
+                self.assertFalse(status["valid"])
+                self.assertEqual(status["entries"][0]["state"], "invalid")
+
+    def test_cli_pin_rejects_stale_registration_and_keeps_previous_pin(self):
+        self.registry.register(self.sdk, name="dev")
+        write_project_pin(self.project, self.resolver.resolve_registered("dev"))
+        pin = self.project / ".ecos/sdk.json"
+        before = pin.read_bytes()
+        create_sdk(self.sdk, "3.1.0")
+
+        output = StringIO()
+        with redirect_stdout(output):
+            result = main([
+                "sdk", "--registry", str(self.registry.path),
+                "pin", "dev", "--project", str(self.project), "--format", "json",
+            ])
+        self.assertEqual(result, ExitCode.CONFIG, output.getvalue())
+        error = json.loads(output.getvalue())["diagnostics"][0]
+        self.assertEqual(error["code"], "ECOS_SDK_CONFIG_INVALID")
+        self.assertIn("no longer matches", error["message"])
+        self.assertEqual(pin.read_bytes(), before)
+
+    def test_removed_pin_name_cannot_resolve_to_another_sdk_of_same_version(self):
+        self.registry.register(self.sdk)
+        write_project_pin(self.project, self.resolver.resolve_registered("3.0.0"))
+        self.registry.register(
+            create_sdk(self.root / "other", "3.0.0"), name="other", activate=True
+        )
+        self.registry.unregister("3.0.0")
+
+        # A user-entered version is a selector, but the stored name is exact.
+        context = self.resolver.resolve_registered("3.0.0", source="pin-command")
+        self.assertEqual(context.registration_name, "other")
+        self.assertEqual(context.source, "pin-command")
+        with self.assertRaisesRegex(SdkResolutionError, "unavailable"):
+            self.resolver.resolve(project=self.project)
+        with self.assertRaisesRegex(SdkResolutionError, "not registered"):
+            self.resolver.resolve_registered(str(self.sdk))
+
+    def test_explicit_path_skips_stale_registration_of_same_checkout(self):
+        self.registry.register(self.sdk, name="first", activate=True)
+        create_sdk(self.sdk, "3.1.0")
+        self.registry.register(self.sdk, name="second", kind="release")
+        context = self.resolver.resolve(explicit=str(self.sdk))
+        self.assertEqual(context.registration_name, "second")
+        self.assertEqual(context.kind, "release")
+        self.assertEqual(context.source, "explicit-path")
+        with self.assertRaisesRegex(SdkResolutionError, "no longer matches"):
+            self.resolver.resolve(project=self.project)
+        self.registry.unregister("second")
+        with self.assertRaisesRegex(SdkResolutionError, "no longer matches"):
+            self.resolver.resolve(explicit=str(self.sdk))
+
+    def test_project_pin_rejects_incompatible_or_invalid_metadata_before_writing(self):
+        self.registry.register(self.sdk, name="dev")
+        self.registry.register(create_sdk(self.root / "new", "3.1.0"), name="new")
+        context = self.resolver.resolve_registered("dev")
+        result = write_project_pin(self.project, context)
+        path = Path(result["path"])
+        old_pin = path.read_bytes()
+        metadata = path.with_name("project.yml")
+        legacy = {
+            "schema": 1, "name": "app", "example": "hello", "board": None,
+            "profile": None, "sdk": {
+                "id": context.sdk_id, "version": context.version, "registration": None,
+            },
+        }
+        metadata.write_text(json.dumps(legacy), encoding="utf-8")
+        self.assertFalse(write_project_pin(self.project, context)["changed"])
+        with self.assertRaisesRegex(SdkResolutionError, "ecos project migrate"):
+            write_project_pin(self.project, self.resolver.resolve_registered("new"))
+        legacy["sdk"]["id"] = "other-sdk"
+        metadata.write_text(json.dumps(legacy), encoding="utf-8")
+        with self.assertRaisesRegex(SdkResolutionError, "ecos project migrate"):
+            write_project_pin(self.project, context)
+        metadata.write_text("sdk: [", encoding="utf-8")
+        with self.assertRaises(SdkResolutionError):
+            write_project_pin(self.project, self.resolver.resolve_registered("new"))
+        self.assertEqual(path.read_bytes(), old_pin)
+
+    def test_register_uses_complete_expected_state_before_writing(self):
+        initial = self.registry.load()
+        self.registry.register(self.sdk, name="dev", expected_state=initial)
+        preview = self.registry.load()
+        self.registry.register(self.sdk, name="other")
+        before = self.registry.path.read_bytes()
+        with self.assertRaisesRegex(SdkRegistryError, "registry changed"):
+            self.registry.register(
+                self.sdk, name="dev", activate=True, expected_state=preview
+            )
+        self.assertEqual(self.registry.path.read_bytes(), before)
+
+    def test_checkout_revision_is_informational_for_selection(self):
+        self.registry.register(self.sdk, name="dev")
+        state = self.registry.load()
+        state["sdks"]["dev"]["revision"] = "a" * 40
+        self.registry.path.write_text(json.dumps(state), encoding="utf-8")
+        self.registry.use("dev")
+        self.assertTrue(self.registry.doctor()["valid"])
+        self.assertEqual(self.resolver.resolve(project=self.project).root, self.sdk)
 
 
 class SdkRegistryTest(unittest.TestCase):
@@ -345,6 +547,9 @@ class SdkRegistryTest(unittest.TestCase):
             registry.register(sdk)
             sdk.rename(root / "moved")
 
+            with self.assertRaises(SdkRegistryError):
+                registry.use("3.0.0")
+            self.assertIsNone(registry.active_name())
             status = registry.doctor()
             self.assertFalse(status["valid"])
             self.assertEqual(status["entries"][0]["state"], "invalid")

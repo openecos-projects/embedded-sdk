@@ -6,6 +6,8 @@
 
 SDK 3.0 引入了Driver和BSP层，将SoC和板卡定义分离开，方便用户更加自由的进行配置。采用python构建kconfig 图形化配置与 CMake/Ninja 构建系统，致力于提供高效、安全的嵌入式开发体验。同时替换默认工具链为Xpack 多平台交叉编译工具链，使得SDK可以在多平台进行工作（目前主要支持Windows和Linux）
 
+当前 `3.2-dev` 的 SDK 为 `3.2.0-dev.0`，CLI 为 `3.2.0.dev0`。可用 `ecos sdk update --check` 查看 SDK 更新，用 `ecos self update --check` 单独检查受管 CLI。多版本共存和工程回退见[安装指南](docs/install.md)，破坏性变更提案见 [v4 开发计划](docs/v4-development-plan.md)。
+
 SDK 和 CLI 正式版均为 `3.1.1`。本版新增实验性 CH32V103 支持。RTC 备份域修复已纳入，实机复测待完成。详见[发布说明](docs/release-notes-3.1.1.md)。
 版本与发布规则见 [docs/versioning.md](docs/versioning.md)。
 
@@ -40,7 +42,7 @@ SDK 和 CLI 正式版均为 `3.1.1`。本版新增实验性 CH32V103 支持。RT
 ```bash
 python3 tools/install.py
 ```
-安装器会读取 `tools/sdk-manifest.json` 中的 SDK `3.1.1` 标识，并将安装目录
+安装器会读取 `tools/sdk-manifest.json` 中的 SDK 标识，并将开发目录或正式安装目录
 注册为 active SDK。它会识别 Bash、Zsh、Fish 或 PowerShell，安装对应的 `ecos` 自动
 补全，并在该 Shell 的用户启动文件中维护带 `ECOS SDK` 标记的配置块。该配置块会添加
 SDK CLI、CMake/Ninja 路径和补全，不会持久设置 `ECOS_SDK_HOME`。安装完成后按输出提示
@@ -129,11 +131,11 @@ ecos build --project ~/my_workspace/my_smoke_test --format json
 构建产物和 `artifacts.json` 位于工程的 `build/` 目录。切换 Board 时修改工程元数据后
 重新执行 `ecos configure` 和 `ecos build`，不需要复制板卡专用应用源码。
 
-CI 的 Ubuntu 全量构建会遍历每个 Board 支持的全部 Example，并上传
-`ecos-firmware-matrix-<commit>` 产物。压缩包和其中的 `firmware/` 目录包含按
+Ubuntu CI 分组交叉构建各 Board 声明支持的 Example。L4C1、T1-Pico、C2 和 L5 的固件会上传为
+`ecos-firmware-matrix-<commit>`。CH32V103 和其他板卡提供独立构建报告。压缩包和其中的 `firmware/` 目录包含按
 `<example>-<board>.bin` 命名的固件、`manifest.json` 和 `SHA256SUMS`；清单记录实际
 profile、ISA、ABI、大小、摘要以及源码/配置指纹，自动化测试可以据此选择并校验固件。
-本地可用同一命令复现：`python tools/ci_host_smoke.py --all-examples --firmware-dir ci-firmware`。
+本地运行 `python tools/ci_host_smoke.py --all-examples --firmware-dir ci-firmware` 可构建并打包全部支持组合。
 
 硬件操作使用同一 CLI：
 

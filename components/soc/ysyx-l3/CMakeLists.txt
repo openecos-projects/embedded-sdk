@@ -1,3 +1,8 @@
+if(CMAKE_CURRENT_LIST_DIR STREQUAL CMAKE_SOURCE_DIR)
+    cmake_minimum_required(VERSION 3.20)
+    project(ecos_legacy_target LANGUAGES C ASM)
+endif()
+
 set(ECOS_SOC_ROOT "${CMAKE_CURRENT_LIST_DIR}")
 set(ECOS_SOC_MARCH "rv64ifd_zifencei")
 set(ECOS_SOC_ABI "lp64")

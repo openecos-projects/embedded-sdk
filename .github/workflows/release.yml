@@ -103,13 +103,14 @@ jobs:
             dist/ecos-embedded-sdk-*.tar.gz
             dist/ecos-embedded-sdk-*.zip
             dist/ecos-embedded-sdk-*.spdx.json
+            dist/ecos-embedded-sdk-*.cli.json
 
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="$GITHUB_REF_NAME"
-          assets=(dist/SHA256SUMS dist/*.tar.gz dist/*.zip dist/*.spdx.json)
+          assets=(dist/SHA256SUMS dist/*.tar.gz dist/*.zip dist/*.spdx.json dist/*.cli.json)
           if gh release view "$tag" >/dev/null 2>&1; then
             existing="$RUNNER_TEMP/ecos-existing-release"
             mkdir -p "$existing"

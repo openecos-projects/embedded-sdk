@@ -15,13 +15,14 @@ from typing import Any, Callable
 
 try:
     from ci_firmware import FirmwarePackage
+    from run_cli_tests import run_tests, suite_environment
 except ModuleNotFoundError:  # Support importing this script as tools.ci_host_smoke.
     from tools.ci_firmware import FirmwarePackage
+    from tools.run_cli_tests import run_tests, suite_environment
 
 
 SDK_ROOT = Path(__file__).resolve().parent.parent
 CLI_SOURCE = SDK_ROOT / "tools/ecos.py"
-PYTHON_SOURCE = SDK_ROOT / "tools/ecos_cli/src"
 
 
 def _json_command(
@@ -60,17 +61,17 @@ def _json_command(
     return data
 
 
-def _install(host_prefix: Path, workspace: Path) -> Path:
+def _install(host_prefix: Path, workspace: Path, environment: dict[str, str]) -> Path:
     command = [
         sys.executable, str(SDK_ROOT / "tools/install.py"),
         "--shell", "none", "--prefix", str(workspace / "SDKs"),
         "--host-prefix", str(host_prefix),
         "--cache-dir", str(workspace / "cache"),
-        "--registry", str(workspace / "sdks.json"),
+        "--registry", str(workspace / "installed-sdks.json"),
         "--format", "json",
     ]
     result = subprocess.run(
-        command, cwd=SDK_ROOT, capture_output=True, text=True, check=False
+        command, cwd=SDK_ROOT, env=environment, capture_output=True, text=True, check=False
     )
     if result.returncode:
         raise RuntimeError(
@@ -81,29 +82,6 @@ def _install(host_prefix: Path, workspace: Path) -> Path:
     if payload.get("status") != "ok":
         raise RuntimeError(f"SDK installation returned {payload!r}")
     return Path(payload["data"]["prefix"])
-
-
-def _environment(host_prefix: Path) -> dict[str, str]:
-    environment = os.environ.copy()
-    python_paths = [
-        str(PYTHON_SOURCE), str(host_prefix / "lib/ecos/python"),
-    ]
-    if environment.get("PYTHONPATH"):
-        python_paths.append(environment["PYTHONPATH"])
-    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
-    host_paths = [
-        str(host_prefix / "lib/ecos/host/cmake/data/bin"),
-        str(host_prefix / "lib/ecos/host/bin"),
-    ]
-    environment["PATH"] = os.pathsep.join([*host_paths, environment.get("PATH", "")])
-    return environment
-
-
-def _tests(environment: dict[str, str]) -> None:
-    subprocess.run(
-        [sys.executable, "-m", "unittest", "discover", "-s", "tools/ecos_cli/tests", "-q"],
-        cwd=SDK_ROOT, env=environment, check=True,
-    )
 
 
 def _smoke(
@@ -230,15 +208,25 @@ def main() -> int:
         parser.error("--firmware-dir requires --all-examples or --board")
 
     with tempfile.TemporaryDirectory(prefix="ecos-ci-") as directory:
-        workspace = Path(directory)
-        host_prefix = workspace / "host"
-        sdk_root = SDK_ROOT if args.skip_install else _install(host_prefix, workspace)
-        environment = _environment(host_prefix)
+        workspace = Path(directory).resolve()
+        # Install and test under the same disposable profile so compiler-backed
+        # cases see the toolchain without consulting the developer's account.
+        environment = suite_environment(workspace)
+        host_prefix = Path(environment["ECOS_HOST_PREFIX"])
+        sdk_root = SDK_ROOT if args.skip_install else _install(host_prefix, workspace, environment)
         cli = CLI_SOURCE if args.skip_install else (
             host_prefix / "bin/ecos.cmd" if os.name == "nt" else host_prefix / "bin/ecos"
         )
         if not args.skip_tests:
-            _tests(environment)
+            run_tests(workspace)
+        if args.skip_install:
+            # Only explicit local builds may locate the existing compiler. Keep
+            # the registry, project bindings and user BSP inside the workspace.
+            for key in ("HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME"):
+                if key in os.environ:
+                    environment[key] = os.environ[key]
+                else:
+                    environment.pop(key, None)
         smoke = _smoke(cli, sdk_root, environment, workspace)
         matrix: list[dict[str, Any]] = []
         firmware: FirmwarePackage | None = None

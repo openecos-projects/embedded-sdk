@@ -1,0 +1,4 @@
+schema: 1
+name: cl1-2606-pll-smoke
+sources: [main.c]
+components: [cl1-2606-clock, cl1-2606-i2s, cl1-2606-mshc]

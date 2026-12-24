@@ -32,6 +32,7 @@ class CompletionTest(unittest.TestCase):
                 self.assertIn("set-board", generated)
                 self.assertIn("set-target", generated)
                 self.assertIn("set-profile", generated)
+                self.assertIn("explain", generated)
                 self.assertIn("info", generated)
                 self.assertIn("board", generated)
                 self.assertIn("target", generated)
@@ -42,7 +43,11 @@ class CompletionTest(unittest.TestCase):
                 self.assertIn("describe", generated)
                 self.assertIn("validate", generated)
                 self.assertIn("uninstall", generated)
+                for name in ("available", "update", "self", "migrate", "rollback", "sha256", "allow-pinned",
+                             "details", "with-cli"):
+                    self.assertIn(name, generated)
                 self.assertIn("-l name" if shell == "fish" else "--name", generated)
+                self.assertIn("-l example" if shell == "fish" else "--example", generated)
                 self.assertIn("completion", generated)
                 self.assertIn("powershell", generated)
                 self.assertNotIn("init_project", generated)

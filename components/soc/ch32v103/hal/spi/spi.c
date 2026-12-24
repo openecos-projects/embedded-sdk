@@ -3,12 +3,13 @@
  * Chip select remains a software GPIO owned by driver-spi.
  */
 #include "ecos/hal/spi.h"
+#include "ch32v103_clock_internal.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
-#define REG16(address) (*(volatile uint16_t *)(uintptr_t)(address))
-#define REG32(address) (*(volatile uint32_t *)(uintptr_t)(address))
+#define REG16 CH32V103_REG16
+#define REG32 CH32V103_REG32
 #define RCC_APB2PCENR REG32(0x40021018u)
 #define RCC_APB1PCENR REG32(0x4002101Cu)
 #define AFIO_PCFR1    REG32(0x40010004u)
@@ -50,15 +51,24 @@ static uint32_t spi_base(hal_spi_id_t spi)
     return spi == 0u ? SPI1_BASE : SPI2_BASE;
 }
 
-static uint16_t baud_code(uint32_t clock_hz)
+/* Choose the fastest divisor that never exceeds the requested frequency.
+ * Compare against HCLK to avoid rounding down fractional APB frequencies. */
+static ecos_err_t baud_code(hal_spi_id_t spi, uint32_t clock_hz, uint16_t *baud)
 {
-    static const uint32_t divisors[] = { 2u, 4u, 8u, 16u, 32u, 64u, 128u, 256u };
-    uint16_t code;
-    if (clock_hz == 0u) return 0xFFFFu;
-    for (code = 0u; code < 8u; ++code)
-        if (8000000u / divisors[code] <= clock_hz)
-            return (uint16_t)(code << 3);
-    return 7u << 3;
+    uint32_t cfgr = CH32V103_REG32(CH32V103_RCC_CFGR0);
+    uint32_t hclk = ch32v103_hclk(cfgr);
+    uint32_t shift = spi == 0u ? CH32V103_APB2_SHIFT : CH32V103_APB1_SHIFT;
+    uint32_t divisor = 2u * ch32v103_apb_divider(cfgr, shift);
+
+    if (hclk == 0u)
+        return ECOS_ERR_UNSUPPORTED;
+    for (uint16_t code = 0u; code < 8u; ++code, divisor <<= 1) {
+        if ((hclk + divisor - 1u) / divisor <= clock_hz) {
+            *baud = (uint16_t)(code << 3);
+            return ECOS_OK;
+        }
+    }
+    return ECOS_ERR_UNSUPPORTED;
 }
 
 static void configure_pins(hal_spi_id_t spi)
@@ -89,10 +99,10 @@ ecos_err_t hal_spi_init(hal_spi_id_t spi, const hal_spi_config_t *config)
     uint32_t base;
 
     if (!valid_id(spi) || config == NULL || !valid_mode(config->mode) ||
-        !valid_order(config->bit_order))
+        !valid_order(config->bit_order) || config->clock_hz == 0u)
         return ECOS_ERR_INVALID_ARGUMENT;
-    baud = baud_code(config->clock_hz);
-    if (baud == 0xFFFFu) return ECOS_ERR_INVALID_ARGUMENT;
+    if (baud_code(spi, config->clock_hz, &baud) != ECOS_OK)
+        return ECOS_ERR_UNSUPPORTED;
     if (spi == 0u) {
         RCC_APB2PCENR |= (1u << 0) | (1u << 2) | (1u << 12);
     } else {

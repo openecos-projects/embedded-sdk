@@ -1,6 +1,6 @@
-# ECOS 3.1 命令行接口
+# ECOS 3.x 命令行接口
 
-本文管理 ECOS SDK 3.1 的 CLI 命令层级、命名规则、实现状态和公共行为。新增、重命名或
+本文管理 ECOS SDK 3.x 的 CLI 命令层级、命名规则、实现状态和公共行为。新增、重命名或
 废弃命令时，必须同时更新本文、Python 参数解析、帮助、四类 Shell 补全和对应测试。
 
 本文中的状态含义如下：
@@ -11,7 +11,7 @@
 | 计划中 | 已确定命令职责，但尚未实现；不得出现在正式帮助和补全中。 |
 | 已废弃 | 仅为迁移保留，执行时必须给出替代命令和移除版本。 |
 
-当前 CLI 包版本为 `3.1.1`。SDK 版本以 `tools/sdk-manifest.json` 为唯一来源，不能
+`3.2-dev` 的 CLI 包版本为 `3.2.0.dev0`。SDK 版本以 `tools/sdk-manifest.json` 为唯一来源，不能
 根据 CLI 包版本推断 SDK 版本。
 
 ## 1. 命令模型
@@ -92,6 +92,10 @@ ecos toolchain --sdk 3.1.1 status
 
 | 命令 | 作用 |
 | --- | --- |
+| `ecos sdk available` | 列出官方 3.x SDK 发布包。 |
+| `ecos sdk install VERSION` | 在线或从已校验的本地 ZIP 安装指定版本。 |
+| `ecos sdk update` | 检查或前向更新全局 active SDK。 |
+| `ecos self update` | 检查或更新正在运行的受管 CLI。 |
 | `ecos sdk register PATH` | 注册 SDK checkout 或 release 安装。 |
 | `ecos sdk list` | 列出已注册 SDK 及 active SDK。 |
 | `ecos sdk current` | 按固定优先级解析当前使用的 SDK。 |
@@ -105,6 +109,7 @@ ecos toolchain --sdk 3.1.1 status
 | `ecos toolchain install` | 下载或导入并安装锁定的工具链。 |
 | `ecos project list` | 列出可创建的 Example、有效能力需求和兼容 Board。 |
 | `ecos project explain EXAMPLE --board ID` | 只读说明指定 Board 与 Example 的兼容性。 |
+| `ecos project migrate SELECTOR` | 预览、切换或回退工程 SDK。 |
 | `ecos project create EXAMPLE` | 从指定 Example 创建外部工程并写入工程元数据。 |
 | `ecos project set-board BOARD` | 设置 Board，并用 Board 清单映射覆盖 Target。 |
 | `ecos project set-target TARGET` | 设置 Target/SoC，并清空工程的 Board。 |
@@ -173,19 +178,45 @@ ecos sdk register PATH [--name NAME] [--kind checkout|release] [--activate] [--r
 ### 4.2 查询和切换
 
 ```bash
-ecos sdk list [--format text|json]
+ecos sdk list [--details [--project PATH]...] [--format text|json]
 ecos sdk current [--project PATH] [--sdk SELECTOR] [--format text|json]
 ecos sdk use SELECTOR [--format text|json]
 ecos sdk pin SELECTOR [--project PATH] [--format text|json]
 ecos sdk unregister NAME [--format text|json]
-ecos sdk uninstall NAME [--dry-run] [--format text|json]
+ecos sdk uninstall NAME [--project PATH]... [--allow-pinned] [--dry-run] [--format text|json]
 ecos sdk doctor [--format text|json]
 ```
 
 `sdk use` 修改用户注册表中的 active 项，不修改 `PATH`。`sdk pin` 写入工程 pin，其优先级
 高于 active SDK。`sdk current` 是查询命令，不得修改注册表或工程。
-`sdk uninstall` 只接受带有效安装标记、内容摘要未改变的 release 目录；`--dry-run`
-仅预览路径和文件数量。checkout、被其他注册项引用的目录和已修改的目录不会被删除。
+
+`sdk list` 和 `sdk doctor` 只读检查本机各注册项，输出 `data.valid` 和条目状态 `state`、错误 `error`、修复建议 `suggestion`。它们不查询在线版本。`sdk list --details` 另行检查受管发布目录，返回 `size_bytes`（含安装标记，无法核实时为 `null`）、`blocked`、`blockers`、`pinned_projects`、`rollback_projects` 和 `unverified_projects`。只检查索引、当前目录和显式传入的工程，卸载前仍会重新校验。
+
+`sdk uninstall` 只接受带有效安装标记、内容摘要未改变且没有其他注册项引用的 release 目录。预览成功时检查 `data.blocked` 和 `data.blockers`。工程详情见 `pinned_projects`、`rollback_projects` 和 `unverified_projects`。先切换 active，迁移仍有绑定的工程。旧工程或移动后的工程可重复指定 `--project PATH`。显式选项 `--allow-pinned` 仅忽略工程引用保护。
+
+`sdk use` 会重新检查注册路径和清单身份，失败时保留原 active。注册名优先，版本或 SDK ID 必须唯一。已有 pin 严格按注册名还原，原名称失效时显式报错。已有工程只能用 `sdk pin` 绑定相同 ID 和版本，跨版本见第 6 节。
+
+### 4.3 安装、检查与更新
+
+```text
+ecos sdk available [--prerelease]
+ecos sdk install VERSION [--prefix DIR] [--no-activate] [--prerelease] [--archive ZIP --sha256 HEX] [--dry-run]
+ecos sdk update [--check] [--dry-run] [--prefix DIR] [--no-activate] [--prerelease] [--with-cli] [--project PATH]
+ecos self update [--check] [--dry-run] [--prerelease]
+ecos self update --rollback [--dry-run]
+```
+
+上述命令均支持 `--format text|json`。默认只选择 3.x 正式发布，`--prerelease` 允许在线选择预发布版。`VERSION` 可带 `v` 前缀。离线安装必须同时给出 ZIP 和 SHA-256，版本必须与包内清单一致。安装目标为 `DIR/VERSION`。相同内容可复用，已有不同内容时拒绝覆盖。
+
+`sdk update` 以注册表 active 为升级基准，工程 pin 不改变升级目标。默认沿用 active 正式安装的版本目录父路径，其他情况使用系统默认位置。无 active 时可安装最新版本。成功时默认激活目标，`--no-activate` 保留当前选择。旧版本不会自动删除。更新与检查的 JSON 分别给出 `data.changed` 和 `data.update_available`，无更新也返回成功。
+
+SDK 更新的 `data.active_before` 和 `data.active_after` 表示执行前及计划执行后的全局选择。在线 ZIP 的 `archive_size` 以字节计，未知时为 `null`。下载进度只出现在文本模式。传输中断可自动重试，校验和本地写盘失败直接报错。
+
+`--check` 比较版本，`--dry-run` 预览操作。默认在线 SDK 预览只请求发布列表，并核对已有同版本安装的本地内容。离线预览还会校验 ZIP 并比对待装文件。受管 CLI 检查与预览优先校验绑定到 ZIP 的独立版本元数据。旧发布缺少该文件时仍校验完整发布包。只有 `self update` 和显式指定 `sdk update --with-cli` 才能升级当前受管 CLI，拒绝从源码或 pip 入口覆盖其他安装。网络失败返回退出码 6。详细操作见[安装指南](install.md)。
+
+仅在 `sdk update --check` 或 `--dry-run` 时可传 `--project PATH`。预览的 `data.project` 为工程实际选择与预期版本，当前目录没有工程时为 `null`，选择出错时为 `unavailable` 并附原因。预览的 `data.cli` 默认保留当前版本。显式 `--with-cli` 时按受管 CLI 的规则验证版本元数据，必要时读取完整 ZIP。联合预览中 `data.cli.compatibility=identity-checked` 表示 CLI 主版本和 schema 已核对。实际升级时才启动新进程验证启动器和私有依赖。联合升级中 `data.update_available` 仍指 SDK，`data.cli.update_available` 独立表示 CLI，`data.changed` 覆盖任一实际变更。实际安装只下载一份 ZIP，`--no-activate` 仅保留 SDK 的全局选择。
+
+`self update` 优先检查本地恢复记录。若存在未完成的安装，检查和预览返回 `state=recovery-pending`、`recovery_pending=true` 及恢复建议。正常检查返回 `rollback_available`。`--rollback` 从本地恢复上一次升级前的 CLI，支持 `--dry-run`，不能与 `--check` 或 `--prerelease` 合用。
 
 ## 5. 工具链命令组
 
@@ -210,26 +241,49 @@ SHA-256 校验。`--force` 允许替换无效安装；正常且匹配的安装�
 
 ## 6. 工程命令组设计
 
+### 工程 SDK 迁移
+
+```text
+ecos project migrate SELECTOR [--project PATH] [--dry-run] [--format text|json]
+ecos project migrate --rollback [--project PATH] [--dry-run] [--format text|json]
+```
+
+迁移前按目标注册项重新解析工程，包括 Board、Target、组件和清单依赖。仅支持相同 SDK ID 的 3.x 工程和目标。预览不写文件，`data.previous` 和 `data.sdk` 给出变更前后的选择。`data.changed` 表示文件内容是否需要变化。
+
+迁移或回退的 `--dry-run` 还提供 `data.preview`，包括组件解析、所需能力、工具链、板卡 profile 和直接声明的 Kconfig 输入差异、构建目录处理及回退 SDK 状态。缺少旧版时比较结果可能为未知。预览不求值 Kconfig，也不保证固件可构建。
+
+若构建时使用了 SDK 内的 Target CMake 入口，旧的 `build/` 会绑定该 SDK 路径。迁移或回退的预演和执行都会在改写元数据前提示先清理。保留当前 SDK，先用 `ecos clean --project PATH --dry-run` 核对路径，确认后去掉 `--dry-run`，再重试。需要保留产物或无法确认目录归属时，可先把 `build/` 移到其他位置。使用工程根目录 CMake 入口的工程通常无需此步骤。
+
+应用时更新 `.ecos/project.yml` 和 `.ecos/sdk.json`，保存最近一次有变化的原始内容到 `.ecos/migration-backup.json`。不修改源文件、构建产物或全局 active。YAML 重新序列化可能改变注释和排版。替换首个文件前会写入 `.ecos/.migration-pending.json`。若进程中断，先用原命令加 `--dry-run` 检查计划，再重跑原迁移或用 `ecos project migrate --rollback` 撤销未提交的迁移。回退本身中断时，重跑回退即可。只有文件仍符合记录的前态或后态才允许恢复。出现意外修改时先备份并核对，不要删除日志。恢复前自动选择或覆盖 pin 及相关 SDK 卸载会受到限制。旧版在日志生成前就中断的迁移无法自动还原。
+
+`--rollback` 恢复上一步元数据并消耗备份，迁移后文件被编辑则拒绝覆盖。回退不会自动安装或重新注册旧 SDK。请保留旧版本，操作后执行 `ecos validate` 并重新配置、构建。
+
+### 查询和创建工程
+
 使用以下只读命令查看可创建的工程、有效能力需求和兼容 Board：
 
 ```bash
-ecos project list [--format text|json]
+ecos project list [--example NAME] [--format text|json]
 ```
 
 列表从 SDK 的 Example、Component、Board 和 Target 清单实时解析兼容关系。清单损坏或
 Example 名称重名时命令明确失败，不生成临时工程或 `.ecos` 派生文件。
 
-只查一组 Example 与 Board 的默认配置时，可以运行：
+指定 `--example NAME` 时，命令仍检查所有 Example 清单的名称和唯一性，保留完整的
+Board 目录，只解析指定 Example 及各 Board 所需的组件和兼容关系。JSON 中的
+`data.examples` 只包含该 Example。名称不存在时返回 `ECOS_PROJECT_EXAMPLE_NOT_FOUND`。
+
+要检查一个 Example 与指定 Board 在默认配置下是否兼容，可以运行以下命令。
 
 ```bash
 ecos project explain hello --board starrysky-l4-c1
 ecos project explain hello --board starrysky-l4-c1 --format json
 ```
 
-该命令复用项目校验的解析流程，不创建工程或构建固件。JSON 的 `data.compatible`
-给出结论，`reasons` 给出缺失项/显式排除和要核对的清单字段。已知结果（包括不兼容）
-均为成功查询；未知 ID、清单错误等仍返回非零退出码。若缺失项无法从 SDK 中的已有声明
-确定归属，会同时提示核对 Board 和 Target，不猜它一定是哪一层。
+该命令复用工程校验流程，不创建工程或构建固件。JSON 的 `data.compatible` 给出结论，
+`data.reasons` 列出缺失项或显式排除原因，以及需要核对的清单字段。若已有声明无法确定
+缺失项的归属，会同时提示核对 Board 和 Target。查询成功时即使不兼容也返回退出码 0，
+未知 ID、清单错误等返回非零退出码。
 
 工程创建的正式接口为：
 
@@ -258,6 +312,7 @@ ecos project create EXAMPLE [--name NAME] [--path DIRECTORY]
 ```bash
 ecos project list
 ecos project list --format json
+ecos project list --example hello --format json
 ecos project create hello
 ecos project create hello --board starrysky-l4-c1
 ecos project create hello --name my-app
@@ -296,9 +351,15 @@ ecos build
 
 `ecos build` 必须重新验证 Board 到 Target 的映射，随后从
 `components/soc/<target>/CMakeLists.txt` 加载目标构建规则，并使用 Ninja 生成器。
-StarrySky L4C1 当前生成 `build/retrosoc_fw.elf`、`.bin`、`.txt`、`.hex`、`.map`、`.size`
+StarrySky L4C1 默认生成 `build/retrosoc_fw.elf`、`.bin`、`.txt`、`.hex`、`.map`、`.size`
 和 `compile_commands.json`；缺少 ELF、BIN、HEX、MAP、size 报告或编译数据库时即使
 底层构建命令返回成功也视为失败。
+
+可通过 `ecos menuconfig` 设置固件名，也可以在 `.ecos/project.config` 中写入
+`CONFIG_FIRMWARE_NAME="sensor-v2.1"`，再运行 `ecos build`。产物清单和
+`ecos project info` 会使用新的文件名。未设置或为空时沿用 `retrosoc_fw`。
+固件名最长 250 个字符，以英文字母、数字或下划线开头，后续还可以使用点号和连字符。
+末尾不能是点号。禁止使用路径、Windows 保留设备名及与构建缓存冲突的 `CMakeCache`。
 
 创建工程必须完成以下工作：
 
@@ -356,6 +417,8 @@ ecos monitor [--project PATH] [--port PORT] [--baudrate RATE]
 工具链、源码指纹和配置指纹。`flash` 只接受摘要完整、配置未过期且符合当前 Board 的产物清单，
 不会猜测固件文件名。
 
+构建清单中的 `native_build` 记录原生构建图和输入摘要，包括 Ninja 记下的额外头文件及 CMake 依赖。只有原产物、工具和构建图通过校验后，才复用已有配置。源文件在修改后保留旧时间戳、产物内容被替换或上次构建中断时，可能触发重新配置及全量重建。旧版产物缺少校验依据时，先重新运行 `ecos build`。
+
 StarrySky L4C1 的 mass-storage provider 在 GNU/Linux、macOS 和 Windows 上由 Python 查找
 卷标，也允许 `--device` 显式指定挂载目录。`monitor` 使用 PySerial 发现或打开串口；JSON
 模式必须通过 `--timeout` 或 `--expect` 保证命令能够结束。
@@ -375,9 +438,10 @@ Windows 默认受管 wlink 使用 x86 构建，兼容常见的 WCH WDM 驱动；
 会说明 x86 默认路径，以及 x64 wlink 所需的 WinUSB/设备标识设置。CLI 不会自动换工具、
 改绑驱动或继续擦写；驱动安装与已安装 CLI 清单的刷新方法见 [install.md](install.md)。
 
-`ecos clean` 只删除 CMake 缓存指向当前工程及其生成配置的 `build/`；无法识别的目录
-会保留并报错。`--dry-run` 返回待删除路径，不写入文件。`ecos build --clean` 保留为
-兼容入口，使用同一归属检查。
+`ecos clean` 和 `ecos build --clean` 使用相同的构建目录归属检查。
+工程缺少 `CMakeLists.txt` 时，CLI 还会核对 Target 的 CMake 入口、构建目录和生成配置。
+切板并重新配置后，旧 Target 需要相符的产物清单。无法确认归属时保留目录并报错。
+`--dry-run` 只返回待删除路径。
 
 `ecos doctor` 不修改工程。工程、宿主 CMake/Ninja 或锁定工具链不可用时返回错误；
 已声明的烧录器卷或串口暂未连接时返回 warning，允许离线编译开发。
@@ -412,6 +476,9 @@ status
 data
 diagnostics
 ```
+
+已识别的子命令在参数校验或 SDK 解析失败时也会保留完整的 `command`，
+例如 `project.info` 或 `board.describe`，调用方可以按原命令读取 `diagnostics`。
 
 JSON 数据写入标准输出；日志、警告和下载进度写入标准错误。机器模式不得包含颜色控制符。
 面向人的文本输出使用统一的 `【ECOS-INFO】`、`【ECOS-WARN】` 和 `【ECOS-ERR】` 前缀。

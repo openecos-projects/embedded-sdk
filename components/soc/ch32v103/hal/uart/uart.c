@@ -1,16 +1,15 @@
 /* CH32V103 polling USART backend.
  * Port 0: USART1 PA9/PA10 (console), port 1: USART2 PA2/PA3,
- * port 2: USART3 PB10/PB11. All ports use the internal 8 MHz HSI and 8N1.
+ * port 2: USART3 PB10/PB11. All ports use HSI-derived APB clocks and 8N1.
  */
 #include "ecos/hal/uart.h"
+#include "ch32v103_clock_internal.h"
 
 #include <limits.h>
 #include <stdint.h>
 
-#define REG16(address) (*(volatile uint16_t *)(uintptr_t)(address))
-#define REG32(address) (*(volatile uint32_t *)(uintptr_t)(address))
-#define RCC_CTLR       REG32(0x40021000u)
-#define RCC_CFGR0      REG32(0x40021004u)
+#define REG16 CH32V103_REG16
+#define REG32 CH32V103_REG32
 #define RCC_APB2PCENR  REG32(0x40021018u)
 #define RCC_APB1PCENR  REG32(0x4002101Cu)
 #define AFIO_PCFR1     REG32(0x40010004u)
@@ -26,8 +25,6 @@
 #define USART_CTLR1(base) REG16((base) + 0x0Cu)
 #define USART_CTLR2(base) REG16((base) + 0x10u)
 #define USART_CTLR3(base) REG16((base) + 0x14u)
-#define CLOCK_TIMEOUT 1000000u
-#define HSI_HZ 8000000u
 
 static int valid_port(hal_uart_port_t port)
 {
@@ -43,24 +40,6 @@ static uint32_t usart_base(hal_uart_port_t port)
 {
     return port == HAL_UART_PORT_0 ? USART1_BASE :
            (port == HAL_UART_PORT_1 ? USART2_BASE : USART3_BASE);
-}
-
-static ecos_err_t configure_hsi(void)
-{
-    uint32_t timeout;
-
-    RCC_CTLR |= 1u;
-    for (timeout = CLOCK_TIMEOUT; (RCC_CTLR & (1u << 1)) == 0u; --timeout) {
-        if (timeout == 0u)
-            return ECOS_ERR_TIMEOUT;
-    }
-    RCC_CFGR0 &= ~3u;
-    for (timeout = CLOCK_TIMEOUT; (RCC_CFGR0 & (3u << 2)) != 0u; --timeout) {
-        if (timeout == 0u)
-            return ECOS_ERR_TIMEOUT;
-    }
-    RCC_CFGR0 &= ~((15u << 4) | (7u << 8) | (7u << 11));
-    return ECOS_OK;
 }
 
 static void configure_pins(hal_uart_port_t port)
@@ -93,23 +72,31 @@ static void enable_clock(hal_uart_port_t port)
 ecos_err_t hal_uart_init(hal_uart_port_t port, const hal_uart_config_t *config)
 {
     uint32_t base;
+    uint32_t pclk;
+    uint32_t brr;
 
     if (!valid_port(port) || config == NULL)
         return ECOS_ERR_INVALID_ARGUMENT;
-    if (config->baud_rate == 0u || config->baud_rate > HSI_HZ ||
+    if (config->baud_rate == 0u ||
         config->data_bits != 8u || config->stop_bits != 1u ||
         config->parity != HAL_UART_PARITY_NONE)
         return ECOS_ERR_UNSUPPORTED;
 
-    if (configure_hsi() != ECOS_OK)
-        return ECOS_ERR_TIMEOUT;
+    pclk = ch32v103_pclk(port == HAL_UART_PORT_0 ? CH32V103_APB2_SHIFT :
+                                                     CH32V103_APB1_SHIFT);
+    /* 16x oversampling with a 12-bit mantissa and four fractional bits. */
+    if (config->baud_rate > pclk / 16u)
+        return ECOS_ERR_UNSUPPORTED;
+    brr = (pclk + config->baud_rate / 2u) / config->baud_rate;
+    if (brr > UINT16_MAX)
+        return ECOS_ERR_UNSUPPORTED;
     enable_clock(port);
     configure_pins(port);
     base = usart_base(port);
     USART_CTLR1(base) = 0u;
     USART_CTLR2(base) = 0u;
     USART_CTLR3(base) = 0u;
-    USART_BRR(base) = (HSI_HZ + config->baud_rate / 2u) / config->baud_rate;
+    USART_BRR(base) = (uint16_t)brr;
     USART_CTLR1(base) = (1u << 13) | (1u << 3) | (1u << 2); /* UE, TE, RE */
     return ECOS_OK;
 }

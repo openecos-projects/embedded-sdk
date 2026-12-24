@@ -32,6 +32,8 @@ int puts(const char *str);
  */
 int vprintf(const char *fmt, va_list args);
 
+/* Return the required length excluding the terminator, even for size zero.
+ * Return -1 if the width or total length cannot be represented as an int. */
 int vsnprintf(char *str, size_t size, const char *fmt, va_list args);
 
 int snprintf(char *buffer, size_t size, const char *format, ...);

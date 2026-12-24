@@ -15,10 +15,14 @@ CI 检查推送到 `main`、`3.0`、`3.1`、`3.2-dev` 的提交和以这些分�
 
 ## 2. SDK 与 CLI 版本
 
-SDK 版本和通道以 `tools/sdk-manifest.json` 为准。开发版使用 SemVer，例如
+SDK 版本和通道以 `tools/sdk-manifest.json` 为准。`3.2-dev` 当前使用 `development` 通道，SDK 的 SemVer 为
 `3.2.0-dev.0`。Python CLI 使用 PEP 440，对应写法为 `3.2.0.dev0`，
 `tools/ecos_cli/pyproject.toml` 和 `tools/ecos_cli/src/ecos_cli/__init__.py` 中的版本须一致。
 新增向后兼容的 Target、Board 或公共 API 时递增次版本，兼容修复递增补丁版本。
+
+3.x 更新只比较同一主版本内的发布包。SDK 使用 SemVer 排序，受管 CLI 单独读取包版本和输出 schema。正式版和 RC 仍使用 `release` 通道，RC 通过预发布标记区分。3.1.1 的发布包及标签保持不变。
+
+改变工程锁定格式、版本选择优先级或发布信任要求的提案见 [v4 开发计划](v4-development-plan.md)。
 
 ### 原 `3.0.1` 基线与历史复现
 
@@ -46,10 +50,12 @@ git switch --detach adf5293dae197fbcce6c364fe3232ebd4a710c89
 `menuconfig`。测试应使用隔离的 `ECOS_SDK_REGISTRY`，不要为了通过测试改写用户全局
 active SDK、工程 pin 或工具链配置。
 
-版本迁移至少检查：
+在源码仓库运行 `python3 tools/run_cli_tests.py`，也可追加测试模块名。该入口为测试子进程分配独立的用户目录、SDK 注册表、主机前缀和 BSP 路径。本地隔离环境缺少编译器时会跳过依赖项，CI 在同一临时环境安装并验证交叉工具链。
+
+版本迁移至少检查以下内容。
 
 - CLI 完整回归、SDK manifest / schema 校验，以及 Python 包版本一致性；
-- CH32V103 的 29 个兼容示例创建、无头构建、ELF / ISA / ABI / 容量契约；
+- CH32V103 的全部兼容示例创建、无头构建、ELF / ISA / ABI / 容量契约；
 - 发布路径完整性，确认 CH32 Target/Board、公共 Driver/HAL、示例、Skill 与其显式
   安装器进入 SDK 包，用户 BSP、测试工程和内部资料不进入制品；
 - 开发通道不能作为正式版本发布，RC / 正式标签必须与清单精确匹配；
@@ -69,7 +75,7 @@ CH32 第一阶段范围保持关闭；本次版本迁移**不增加实机验收�
 - 不宣称 CAN、DMA2、TouchKey、I2C2、ADC2、TIM3/TIM4、完整 HSE/PLL 切换、USB class
   或外设集成 DMA API 已受支持；标准 SPI 继续使用 `hal/spi`、`drivers/spi`。
 
-## 4. 后续 RC 流程（本次不执行）
+## 4. 候选版流程
 
 在 `3.2-dev` 通过回归并完成候选范围评审后，再创建候选分支：
 
@@ -127,8 +133,8 @@ git push origin v3.2.0
 1. 标签去掉 `v` 后与 `sdk_version` 完全一致，且 `channel` 为 `release`。
 2. `--ref` 必须解析为标签指向的提交。
 3. `.github/workflows/release.yml` 的宿主 / SDK 矩阵、测试、归档安装与代表固件构建通过。
-4. 制品包括 `.tar.gz`、`.zip`、SPDX 2.3 `.spdx.json`、`SHA256SUMS`，并关联 Artifact
-   Attestation。已有同版本制品摘要不同时拒绝替换。
+4. 制品包括 `.tar.gz`、`.zip`、SPDX 2.3 `.spdx.json`、绑定 ZIP 摘要的 `.cli.json` 和 `SHA256SUMS`，并关联 Artifact
+   Attestation。已有同版本制品摘要不同时拒绝替换。ZIP 使用 Git 归档的 UTC 时间和 Unix 属性，文本制品使用 LF。以原有标签重打包时仅做离线对照，不能据此覆盖历史制品。
 
 正式发布后才建立维护分支，并补充其 CI 分支触发配置：
 

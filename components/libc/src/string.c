@@ -1,5 +1,4 @@
-#include <stddef.h>
-#include <stdint.h>
+#include "string.h"
 
 // 简单的 memcpy 实现
 void *memcpy(void *dest, const void *src, size_t n) {
@@ -33,7 +32,7 @@ size_t strlen(const char *s) {
     return len;
 }
 
-size_t memcmp(const void* ptr1, const void* ptr2, size_t num) {
+int ecos_memcmp(const void* ptr1, const void* ptr2, size_t num) {
     const unsigned char* p1 = (const unsigned char*)ptr1;
     const unsigned char* p2 = (const unsigned char*)ptr2;
     
@@ -46,6 +45,11 @@ size_t memcmp(const void* ptr1, const void* ptr2, size_t num) {
     }
     
     return 0;
+}
+
+size_t memcmp(const void *left, const void *right, size_t count)
+{
+    return (size_t)ecos_memcmp(left, right, count);
 }
 
 char* strchr(const char* str, int c) {
@@ -71,22 +75,17 @@ int strcmp(const char* src, const char* dst)
     return (unsigned char)*src - (unsigned char)*dst;
 }
 
-char *strncpy(char *dst, const char *src, size_t len)  
-{  
-    char *res = dst;  
-    if (dst >= src && dst <= src + len - 1)//重叠,从后向前复制  
-    {  
-        dst = dst + len - 1;  
-        src = src + len - 1;  
-        while (len--)  
-            *dst-- = *src--;  
-    }  
-    else  
-    {  
-        while (len--)  
-            *dst++ = *src++;  
-    }  
-    return res;  
+char *strncpy(char *dst, const char *src, size_t len)
+{
+    size_t i = 0;
+
+    while (i < len && src[i] != '\0') {
+        dst[i] = src[i];
+        ++i;
+    }
+    while (i < len)
+        dst[i++] = '\0';
+    return dst;
 }
 
 char *strcpy(char *dest, const char *src)

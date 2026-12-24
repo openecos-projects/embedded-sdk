@@ -6,7 +6,7 @@
 /* K&R 风格首次适配空闲链表；单线程裸机模型，无锁、无 libc 依赖。 */
 
 #define HEAP_MAX_POOLS      4u
-#define HEAP_ALIGN          4u
+#define HEAP_ALIGN          _Alignof(heap_block_t)
 #define HEAP_ALIGN_MASK     (HEAP_ALIGN - 1u)
 
 typedef struct heap_block {
@@ -59,13 +59,28 @@ ecos_err_t ecos_heap_add_pool(uintptr_t base, size_t size, ecos_heap_zone_t zone
 {
     heap_pool_t *pool;
     heap_block_t *initial;
-    uintptr_t aligned_base = (uintptr_t)heap_align_up(base);
+    uintptr_t aligned_base;
+    size_t capacity;
+    size_t index;
 
     if (zone != ECOS_HEAP_ZONE_INTERNAL && zone != ECOS_HEAP_ZONE_EXTERNAL)
         return ECOS_ERR_INVALID_ARGUMENT;
-    if (aligned_base < base ||
-        size < sizeof(heap_block_t) + HEAP_ALIGN + (aligned_base - base))
+    if (base == 0u || size > UINTPTR_MAX - base || size < HEAP_ALIGN)
         return ECOS_ERR_INVALID_ARGUMENT;
+
+    /* Keep both aligned endpoints inside the caller-provided extent. */
+    aligned_base = (base + HEAP_ALIGN_MASK) & ~(uintptr_t)HEAP_ALIGN_MASK;
+    capacity = (size - (aligned_base - base)) & ~(size_t)HEAP_ALIGN_MASK;
+    if (capacity < sizeof(heap_block_t) + HEAP_ALIGN)
+        return ECOS_ERR_INVALID_ARGUMENT;
+
+    for (index = 0u; index < g_pool_count; ++index) {
+        const heap_pool_t *other = &g_pools[index];
+
+        if (aligned_base < other->base + other->size &&
+            other->base < aligned_base + capacity)
+            return ECOS_ERR_INVALID_ARGUMENT;
+    }
     if (g_pool_count >= HEAP_MAX_POOLS)
         return ECOS_ERR_NO_MEMORY;
 
@@ -75,7 +90,7 @@ ecos_err_t ecos_heap_add_pool(uintptr_t base, size_t size, ecos_heap_zone_t zone
 
     initial = (heap_block_t *)aligned_base;
     initial->next = NULL;
-    initial->size = heap_align_up(size - (aligned_base - base));
+    initial->size = capacity;
     pool->size = initial->size;
     pool->free_list = initial;
 
@@ -88,7 +103,7 @@ void *ecos_heap_alloc(ecos_heap_zone_t zone, size_t size)
     size_t needed;
     size_t index;
 
-    if (size == 0u)
+    if (size == 0u || size > SIZE_MAX - sizeof(heap_block_t) - HEAP_ALIGN_MASK)
         return NULL;
 
     needed = heap_align_up(size + sizeof(heap_block_t));
@@ -108,7 +123,7 @@ void *ecos_heap_alloc(ecos_heap_zone_t zone, size_t size)
                 continue;
             }
 
-            if (block->size >= needed + sizeof(heap_block_t) + HEAP_ALIGN) {
+            if (block->size - needed >= sizeof(heap_block_t) + HEAP_ALIGN) {
                 /* 尾部足够大，拆出一个新空闲块留在链上。 */
                 heap_block_t *remainder =
                     (heap_block_t *)((uint8_t *)block + needed);
@@ -204,7 +219,7 @@ void ecos_heap_free(void *ptr)
 
     /* 按地址有序插入空闲链。 */
     cursor = pool->free_list;
-    while (cursor != NULL && cursor < block) {
+    while (cursor != NULL && (uintptr_t)cursor < (uintptr_t)block) {
         prev = cursor;
         cursor = cursor->next;
     }

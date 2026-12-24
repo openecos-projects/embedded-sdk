@@ -14,9 +14,9 @@ from unittest import mock
 SOURCE_ROOT = Path(__file__).parents[1] / "src"
 sys.path.insert(0, str(SOURCE_ROOT))
 
-from ecos_cli import artifacts, configuration, doctor, flashing, monitoring  # noqa: E402
+from ecos_cli import artifacts, build, configuration, doctor, flashing, monitoring, project  # noqa: E402
 from ecos_cli.cli import ExitCode, main  # noqa: E402
-from ecos_cli.project_model import ManifestValidationError, _read_manifest  # noqa: E402
+from ecos_cli.project_model import ManifestValidationError, _Inputs, _read_manifest  # noqa: E402
 from ecos_cli.sdk_context import SdkContext  # noqa: E402
 from ecos_cli.sdk_manifest import context_from_root  # noqa: E402
 from test_project import create_sdk  # noqa: E402
@@ -103,11 +103,11 @@ def create_project(
     return workspace / "hello_world"
 
 
-def write_fake_outputs(root: Path) -> None:
+def write_fake_outputs(root: Path, firmware_name: str = "retrosoc_fw") -> None:
     build = root / "build"
     build.mkdir()
     for suffix in ("elf", "bin", "hex", "txt", "map", "size"):
-        (build / f"retrosoc_fw.{suffix}").write_bytes(f"{suffix}-output".encode())
+        (build / f"{firmware_name}.{suffix}").write_bytes(f"{suffix}-output".encode())
     (build / "compile_commands.json").write_text(
         '[{"directory":"build","command":"cc -c main.c","file":"main.c"}]\n',
         encoding="utf-8",
@@ -128,6 +128,395 @@ def fake_elf() -> dict:
         "segments": [],
         "symbols": {"_start": 0x1000, "main": 0x1010},
     }
+
+
+class IncludeDirectoryTest(unittest.TestCase):
+    def test_tracks_nested_headers_and_excludes_project_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in (
+                "build/ignored.h",
+                ".git/ignored.hh",
+                ".ecos/generated/ignored.inc",
+                ".ecos/config.H",
+                "src/build/nested.HpP",
+                "src/main.c",
+            ):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"test")
+            (root / "empty.h").mkdir()
+
+            inputs = _Inputs(root, root)
+            inputs.add_include_directory(root)
+            self.assertEqual(
+                [item["identity"] for item in inputs.values()],
+                ["project:.ecos/config.H", "project:src/build/nested.HpP"],
+            )
+
+    def test_rechecks_cmake_helpers_and_nonstandard_includes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            top = root / "soc/ysyx-l3/CMakeLists.txt"
+            paths = [root / "include/nested/table.def", root / "soc/cmake/components.cmake",
+                     root / "soc/legacy-common/CMakeLists.txt",
+                     root / "soc/legacy-common/generate_outputs.cmake"]
+            for item in paths:
+                item.parent.mkdir(parents=True, exist_ok=True)
+                item.write_bytes(b"first")
+
+            def fingerprint():
+                inputs = _Inputs(root, root)
+                inputs.add_cmake_dependencies(top)
+                inputs.add_include_directory(root / "include")
+                return inputs.fingerprint()
+
+            for item in paths:
+                before = fingerprint()
+                item.write_bytes(b"second")
+                self.assertNotEqual(before, fingerprint())
+
+    def test_escaping_header_link_is_rechecked_after_successful_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "project"
+            root.mkdir()
+            path = root / "part.h"
+            path.write_bytes(b"initial")
+            inputs = _Inputs(root, root)
+            inputs.add_include_directory(root)
+            path.unlink()
+            outside = root.parent / "other.h"
+            outside.write_bytes(b"outside")
+            try:
+                path.symlink_to(outside)
+            except OSError as exc:
+                self.skipTest(f"cannot create symbolic links here: {exc}")
+            with self.assertRaisesRegex(ManifestValidationError, "outside"):
+                inputs.add_include_directory(root)
+
+    def test_include_scan_propagates_io_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inputs = _Inputs(root, root)
+            with mock.patch("os.scandir", side_effect=OSError("scan failed")):
+                with self.assertRaisesRegex(OSError, "scan failed"):
+                    inputs.add_include_directory(root)
+
+    def test_rescans_and_rereads_headers_in_sorted_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "z.h").write_bytes(b"first")
+            inputs = _Inputs(root, root)
+            inputs.add_include_directory(root)
+
+            (root / "a.inc").write_bytes(b"second")
+            inputs.add_include_directory(root)
+            self.assertEqual(
+                [item["identity"] for item in inputs.values()],
+                ["project:a.inc", "project:z.h"],
+            )
+
+            with mock.patch.object(Path, "read_bytes", side_effect=OSError("read failed")):
+                with self.assertRaisesRegex(ManifestValidationError, r"a\.inc: read failed"):
+                    inputs.add_include_directory(root)
+
+
+class BuildContractTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name).resolve()
+        self.sdk = create_sdk(root / "sdk")
+        self.context = sdk_context(self.sdk)
+        self.target = self.sdk / "components/soc/ysyx-2512"
+        workspace = root / "workspace"
+        workspace.mkdir()
+        self.project = create_project(self.sdk, workspace)
+        self.output = self.project / "build"
+        self.generated = self.project / ".ecos/generated"
+
+    def generated_snapshot(self, *, backdate=False):
+        snapshot = {}
+        for path in self.generated.rglob("*"):
+            if path.is_file():
+                if backdate:
+                    # Use a distinct old timestamp, even on coarse filesystems.
+                    stamp = 1_600_000_000_123_456_700
+                    os.utime(path, ns=(stamp, stamp))
+                name = path.relative_to(self.generated).as_posix()
+                snapshot[name] = (path.read_bytes(), path.stat().st_mtime_ns)
+        return snapshot
+
+    def test_source_edit_preserves_unchanged_build_inputs(self):
+        first = configuration.configure_project(self.context, project_root=self.project)
+        before = self.generated_snapshot(backdate=True)
+        (self.project / "main.c").write_text("int main(void) { return 1; }\n", encoding="utf-8")
+        preview = configuration.configure_project(
+            self.context, project_root=self.project, dry_run=True
+        )
+        self.assertTrue(preview.data["changed"])
+        self.assertEqual(self.generated_snapshot(), before)
+
+        result = configuration.configure_project(self.context, project_root=self.project)
+        self.assertTrue(result.data["changed"])
+        self.assertNotEqual(first.data["source_fingerprint"], result.data["source_fingerprint"])
+        after = self.generated_snapshot()
+        for name in ("configuration.fingerprint", "resolved-project.json"):
+            old, old_time = before.pop(name)
+            new, new_time = after.pop(name)
+            self.assertNotEqual(old, new)
+            self.assertGreater(new_time, old_time)
+        self.assertEqual(before, after)
+        self.assertEqual(configuration.load_resolved_project(self.project), result.resolved)
+
+    def test_configure_updates_changed_header_and_repairs_tampered_outputs(self):
+        with (self.target / "ecos-soc.yml").open("a", encoding="utf-8") as stream:
+            stream.write("  kconfig: Kconfig\n")
+        (self.target / "Kconfig").write_text(
+            'config LEVEL\n    int "Level"\n    default 1\n', encoding="utf-8"
+        )
+        configuration.configure_project(self.context, project_root=self.project)
+        before = self.generated_snapshot(backdate=True)
+        (self.project / ".ecos/project.config").write_text("CONFIG_LEVEL=2\n", encoding="utf-8")
+        configuration.configure_project(self.context, project_root=self.project)
+        after = self.generated_snapshot()
+        self.assertIn(b"#define CONFIG_LEVEL 2", after["sdkconfig.h"][0])
+        self.assertGreater(after["sdkconfig.h"][1], before["sdkconfig.h"][1])
+        resources = "include/ecos/board_resources.h"
+        self.assertEqual(before[resources], after[resources])
+
+        after = self.generated_snapshot(backdate=True)
+        header = self.generated / "sdkconfig.h"
+        header.write_bytes(after["sdkconfig.h"][0].replace(b"LEVEL 2", b"LEVEL 9"))
+        stamp = after["sdkconfig.h"][1]
+        os.utime(header, ns=(stamp, stamp))
+        (self.generated / "sdkconfig.cmake").unlink()
+        result = configuration.configure_project(self.context, project_root=self.project)
+        self.assertTrue(result.data["changed"])
+        repaired = self.generated_snapshot()
+        for name in ("sdkconfig.h", "sdkconfig.cmake"):
+            self.assertEqual(repaired[name][0], after[name][0])
+            self.assertGreater(repaired[name][1], after[name][1])
+
+    def test_configure_does_not_reuse_linked_headers_or_directories(self):
+        configuration.configure_project(self.context, project_root=self.project)
+        before = self.generated_snapshot(backdate=True)
+        for name in ("sdkconfig.h", "include"):
+            path = self.generated / name
+            external = path.rename(self.project.parent / name)
+            try:
+                path.symlink_to(external, target_is_directory=external.is_dir())
+            except OSError as exc:
+                self.skipTest(f"symlinks unavailable: {exc}")
+        result = configuration.configure_project(self.context, project_root=self.project)
+        self.assertTrue(result.data["changed"])
+        self.assertFalse((self.generated / "include").is_symlink())
+        for name in ("sdkconfig.h", "include/ecos/board_resources.h"):
+            path = self.generated / name
+            self.assertFalse(path.is_symlink())
+            self.assertEqual(path.read_bytes(), before[name][0])
+            self.assertGreater(path.stat().st_mtime_ns, before[name][1])
+            self.assertEqual((self.project.parent / name).read_bytes(), before[name][0])
+
+    def test_configure_refuses_linked_output_root(self):
+        configuration.configure_project(self.context, project_root=self.project)
+        external = self.generated.rename(self.project.parent / "external")
+        try:
+            self.generated.symlink_to(external, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"symlinks unavailable: {exc}")
+        with self.assertRaises(configuration.ConfigurationWriteError):
+            configuration.configure_project(self.context, project_root=self.project)
+        self.assertTrue(self.generated.is_symlink())
+        self.assertTrue((external / "sdkconfig.h").is_file())
+
+    def test_failed_install_rolls_back_entire_generated_directory(self):
+        configuration.configure_project(self.context, project_root=self.project)
+        before = self.generated_snapshot(backdate=True)
+        (self.project / "main.c").write_text("int main(void) { return 2; }\n", encoding="utf-8")
+        replace = Path.replace
+
+        def fail_install(source, destination):
+            if source.name.startswith(".generated.ecos-") and destination == self.generated:
+                self.assertEqual(source.parent, destination.parent)
+                self.assertFalse(destination.exists())
+                raise OSError("simulated install failure")
+            return replace(source, destination)
+
+        with mock.patch.object(Path, "replace", fail_install):
+            with self.assertRaisesRegex(configuration.ConfigurationWriteError, "simulated"):
+                configuration.configure_project(self.context, project_root=self.project)
+        self.assertEqual(self.generated_snapshot(), before)
+        self.assertFalse(list(self.generated.parent.glob(".generated.*")))
+
+    def write_cache(self, **overrides):
+        fields = {
+            "CMAKE_HOME_DIRECTORY": self.target,
+            "CMAKE_CACHEFILE_DIR": self.output,
+            "ECOS_TARGET_DIR": self.target,
+            "ECOS_PROJECT_CONFIG": self.project / ".ecos/generated/resolved-project.cmake",
+            **overrides,
+        }
+        (self.output / "CMakeCache.txt").write_text(
+            "".join(f"{key}:INTERNAL={path}\n" for key, path in fields.items()),
+            encoding="utf-8",
+        )
+
+    def test_clean_recognizes_target_entry_after_board_change(self):
+        configured = configuration.configure_project(self.context, project_root=self.project)
+        write_fake_outputs(self.project)
+        self.write_cache()
+        with mock.patch.object(artifacts, "inspect_elf", return_value=fake_elf()):
+            artifacts.create_manifest(self.project, configured.resolved)
+
+        output = StringIO()
+        with redirect_stdout(output):
+            code = main([
+                "--sdk", str(self.sdk), "clean", "--project", str(self.project),
+                "--dry-run", "--format", "json",
+            ])
+        self.assertEqual(code, ExitCode.OK, output.getvalue())
+        self.assertFalse(json.loads(output.getvalue())["data"]["removed"])
+        self.assertTrue(self.output.is_dir())
+
+        project.set_board(self.context, "l3_1", project_root=self.project)
+        configuration.configure_project(self.context, project_root=self.project)
+        result = build.build_project(self.context, project_root=self.project, clean=True)
+        self.assertTrue(result["removed"])
+        self.assertFalse(self.output.exists())
+
+    def test_clean_rejects_unverified_and_mismatched_target_caches(self):
+        self.output.mkdir()
+        marker = self.output / "keep.txt"
+        marker.write_text("keep", encoding="utf-8")
+        self.write_cache()
+        with self.assertRaises(build.BuildConfigurationError):
+            build.clean_project(context=self.context, project_root=self.project)
+
+        configuration.configure_project(self.context, project_root=self.project)
+        other = self.sdk / "components/soc/ysyx-l3"
+        for overrides in (
+            {"ECOS_PROJECT_CONFIG": self.sdk / "elsewhere.cmake"},
+            {"CMAKE_CACHEFILE_DIR": self.sdk / "build"},
+            {"CMAKE_HOME_DIRECTORY": self.sdk},
+            {"CMAKE_HOME_DIRECTORY": other, "ECOS_TARGET_DIR": other},
+            {"ECOS_TARGET_DIR": self.target / ".." / self.target.name},
+        ):
+            with self.subTest(overrides=overrides):
+                self.write_cache(**overrides)
+                with self.assertRaises(build.BuildConfigurationError):
+                    build.clean_project(context=self.context, project_root=self.project)
+                self.assertTrue(marker.exists())
+
+    def test_clean_accepts_aliased_project_prefix_only(self):
+        alias = self.project.parent.parent / "workspace-alias"
+        try:
+            alias.symlink_to(self.project.parent, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"directory symlinks unavailable: {exc}")
+        cached = alias / self.project.name
+        self.output.mkdir()
+        self.write_cache(
+            CMAKE_HOME_DIRECTORY=cached,
+            CMAKE_CACHEFILE_DIR=cached / "build",
+            ECOS_PROJECT_CONFIG=cached / ".ecos/generated/resolved-project.cmake",
+        )
+        result = build.clean_project(project_root=self.project, dry_run=True)
+        self.assertEqual(result["paths"], [str(self.output)])
+        self.assertTrue(self.output.exists())
+
+        linked_output = self.project / "other"
+        linked_output.symlink_to(self.output, target_is_directory=True)
+        self.write_cache(CMAKE_HOME_DIRECTORY=cached, CMAKE_CACHEFILE_DIR=linked_output)
+        with self.assertRaises(build.BuildConfigurationError):
+            build.clean_project(project_root=self.project, dry_run=True)
+
+    def test_clean_rejects_linked_build_directory(self):
+        outside = self.project.parent / "outside"
+        outside.mkdir()
+        try:
+            self.output.symlink_to(outside, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"directory symlinks unavailable: {exc}")
+        self.write_cache(CMAKE_HOME_DIRECTORY=self.project)
+        with self.assertRaises(build.BuildConfigurationError):
+            build.clean_project(context=self.context, project_root=self.project)
+        self.assertTrue((outside / "CMakeCache.txt").exists())
+
+    def test_native_build_preserves_unmanaged_tree_and_rejects_failed_outputs(self):
+        configured = configuration.configure_project(self.context, project_root=self.project)
+        write_fake_outputs(self.project)
+        marker = self.output / "preserve-me"
+        marker.write_bytes(b"untouched")
+        args = (
+            self.context, build.BuildLayout(self.project), configured.resolved,
+            ["cmake"], "ninja", self.target / "gcc", {}, "retrosoc_fw", False,
+        )
+        with mock.patch.object(build.subprocess, "run") as process:
+            with self.assertRaisesRegex(build.BuildConfigurationError, "unrecognized"):
+                build._build_native(*args)
+            process.assert_not_called()
+        self.assertEqual(marker.read_bytes(), b"untouched")
+
+        self.write_cache()
+        with mock.patch.object(artifacts, "inspect_elf", return_value=fake_elf()):
+            artifacts.create_manifest(self.project, configured.resolved)
+        self.assertTrue(artifacts.load_manifest(self.project))
+        with mock.patch.object(build.subprocess, "run", side_effect=[
+            mock.Mock(returncode=0), mock.Mock(returncode=1),
+        ]) as process:
+            with self.assertRaises(build.BuildCommandError):
+                build._build_native(*args)
+            self.assertIn("--clean-first", process.call_args.args[0])
+        with self.assertRaisesRegex(artifacts.ArtifactManifestError, "incomplete native build"):
+            artifacts.load_manifest(self.project)
+        with (
+            mock.patch.object(build.subprocess, "run", return_value=mock.Mock(returncode=0)),
+            mock.patch.object(build.build_state, "capture", return_value={"dependencies": {}}),
+            mock.patch.object(artifacts, "inspect_elf", return_value=fake_elf()),
+        ):
+            build._build_native(*args)
+        self.assertTrue(artifacts.load_manifest(self.project, context=self.context))
+
+    def test_firmware_name_reaches_cmake_and_manifest(self):
+        manifest = self.target / "ecos-soc.yml"
+        with manifest.open("a", encoding="utf-8") as stream:
+            stream.write("  kconfig: Kconfig\n")
+        (self.target / "Kconfig").write_text(
+            'config FIRMWARE_NAME\n    string "Firmware name"\n', encoding="utf-8"
+        )
+        (self.project / ".ecos/project.config").write_text(
+            'CONFIG_FIRMWARE_NAME="sensor-v2.1"\n', encoding="utf-8"
+        )
+        write_fake_outputs(self.project, "sensor-v2.1")
+        self.write_cache()
+        with (
+            mock.patch.object(build, "_resolve_host_tool", return_value="tool"),
+            mock.patch.object(build.toolchain, "detect_host", return_value="linux-x86_64"),
+            mock.patch.object(
+                build.toolchain, "compatible_installation_status",
+                return_value={"state": "installed", "active_root": str(self.sdk)},
+            ),
+            mock.patch.object(build.toolchain, "compiler_path", return_value=manifest),
+            mock.patch.object(build.build_state, "capture", return_value={}),
+            mock.patch.object(build.subprocess, "run", return_value=mock.Mock(returncode=0)) as run,
+            mock.patch.object(artifacts, "inspect_elf", return_value=fake_elf()),
+        ):
+            result = build.build_project(self.context, project_root=self.project)
+        self.assertIn("-DFIRMWARE_NAME=sensor-v2.1", run.call_args_list[0].args[0])
+        self.assertEqual(Path(result["outputs"]["elf"]), self.output / "sensor-v2.1.elf")
+        data = artifacts.load_manifest(self.project)
+        self.assertEqual(data["firmware"]["name"], "sensor-v2.1")
+        self.assertEqual(data["files"]["bin"]["path"], "build/sensor-v2.1.bin")
+
+    def test_invalid_firmware_name_rejected_before_generating_or_building(self):
+        for name in ("../other", r"sub\path", "bad;name", "NUL.v1", "LPT1", "CMakeCache"):
+            with self.subTest(name=name), mock.patch.object(
+                configuration, "_evaluate_kconfig", return_value=("", "", {"FIRMWARE_NAME": name})
+            ):
+                with self.assertRaisesRegex(build.BuildConfigurationError, "FIRMWARE_NAME"):
+                    build.build_project(self.context, project_root=self.project)
+                self.assertFalse((self.project / ".ecos/generated").exists())
 
 
 class ConfigurationWorkflowTest(unittest.TestCase):

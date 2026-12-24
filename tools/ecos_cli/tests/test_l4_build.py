@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -59,6 +60,82 @@ def sdk_toolchain_is_ready() -> bool:
     "SDK Python/CMake/Ninja dependencies or the SDK toolchain is not installed",
 )
 class StarrySkyL4C1BuildTest(unittest.TestCase):
+    def test_build_rejects_stale_native_inputs_and_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "hello"
+            output = StringIO()
+
+            def run(*args):
+                output.seek(0)
+                output.truncate()
+                with redirect_stdout(output), redirect_stderr(output):
+                    rc = main(["--sdk", str(SDK_ROOT), *args, "--format", "json"])
+                self.assertEqual(rc, ExitCode.OK, output.getvalue())
+                return json.loads(output.getvalue())["data"]
+
+            def build():
+                data = run("build", "--project", str(root))
+                return Path(data["outputs"]["bin"]).read_bytes()
+
+            def built():
+                return run("project", "info", "--project", str(root))["built"]
+
+            def edit(path, old, new):
+                stat = path.stat()
+                content = path.read_bytes()
+                self.assertIn(old, content)
+                path.write_bytes(content.replace(old, new))
+                os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+            run("project", "create", "hello", "--path", directory, "--board", "starrysky-l4-c1")
+            source = root / "main.c"
+            source.write_bytes(
+                b'#include "message.def"\n' +
+                source.read_bytes().replace(b'"Hello, World!"', b'"Hello, " WORD "!"')
+            )
+            # One transitive header with a non-standard extension, and one
+            # included CMake fragment not declared in the project manifest.
+            header = root / "message.def"
+            header.write_text('#include "word.value"\n', encoding="utf-8")
+            value = root / "word.value"
+            value.write_text('#define WORD "World"\n', encoding="utf-8")
+            fragment = root / "extra.cmake"
+            fragment.write_text("# first\n", encoding="utf-8")
+            with (root / "CMakeLists.txt").open("a", encoding="utf-8") as file:
+                file.write('\ninclude("${CMAKE_CURRENT_LIST_DIR}/extra.cmake")\n')
+
+            first = build()
+            self.assertNotIn(root.as_posix().encode(), first)
+            self.assertIn(b"project/main.c", first)
+            self.assertTrue(built())
+            stable = [root / "build" / p for p in ("artifacts.json", "compile_commands.json")]
+            stamps = [p.stat().st_mtime_ns for p in stable]
+            self.assertEqual(build(), first)
+            self.assertEqual([p.stat().st_mtime_ns for p in stable], stamps)
+
+            edit(source, b"Hello, ", b"Howdy, ")
+            self.assertFalse(built())
+            second = build()
+            self.assertNotEqual(second, first)
+            output_bin = root / "build" / "retrosoc_fw.bin"
+            output_bin.write_bytes(first)
+            self.assertFalse(built())
+            self.assertEqual(build(), second)
+            self.assertTrue(built())
+
+            edit(value, b"World", b"Earth")
+            self.assertFalse(built())
+            third = build()
+            self.assertNotEqual(third, second)
+            edit(header, b'#include "word.value"', b'#define WORD "Third"')
+            self.assertFalse(built())
+            self.assertNotEqual(build(), third)
+            self.assertTrue(built())
+            edit(fragment, b"first", b"other")
+            self.assertFalse(built())
+            build()
+            self.assertTrue(built())
+
     def test_hello_size_optimized_build_links_libc(self):
         with tempfile.TemporaryDirectory() as directory:
             output = StringIO()
