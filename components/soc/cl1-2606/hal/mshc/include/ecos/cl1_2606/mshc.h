@@ -28,7 +28,9 @@ ecos_err_t cl1_sd_read(uint32_t lba, void *buffer, uint16_t blocks, cl1_sd_mode_
 ecos_err_t cl1_sd_write(uint32_t lba, const void *buffer, uint16_t blocks, cl1_sd_mode_t mode);
 /* Pure SDIO cards share the host, clock, width, status and deinit calls.
  * CMD52 addresses function 0 (CCCR/FBR) or 1..io_functions. CMD53 transfers
- * 1..512 bytes in byte mode; increment=false addresses a fixed FIFO. */
+ * 1..512 bytes in byte mode; increment=false addresses a fixed FIFO.
+ * Use cl1_sd_set_width() for width changes. CMD52 writes to CCCR 0x07 must
+ * preserve the current width; CMD53 writes covering 0x07 are rejected. */
 ecos_err_t cl1_sdio_init(uint32_t transfer_hz, unsigned width);
 ecos_err_t cl1_sdio_enable(unsigned function, bool enable);
 ecos_err_t cl1_sdio_readb(unsigned function, uint32_t address, uint8_t *value);

@@ -21,6 +21,8 @@
 #define DATA 0x20u
 #define R1_ERRORS 0xfdffe008u
 #define BLOCK 512u
+#define CCCR_BUS_IF 0x07u
+#define CCCR_WIDTH_MASK 3u
 
 static cl1_sd_status_t sd;
 #ifdef CONFIG_BOARD_SD_WRITE_1BIT
@@ -116,6 +118,13 @@ ecos_err_t cl1_sd_set_clock(uint32_t hz)
     return set_clock(hz);
 }
 
+/* Internal callers have validated the function and address. Only set_width
+ * may change the card's bus width, in lockstep with HOST and sd.width. */
+static ecos_err_t write_cmd52(unsigned fn, uint32_t addr, uint8_t value)
+{
+    return command(52, 0x80000000u | (fn << 28) | (addr << 9) | value, R1, 0);
+}
+
 static ecos_err_t set_width(unsigned width)
 {
     if (!sd.ready) return ECOS_ERR_NOT_INITIALIZED;
@@ -123,9 +132,9 @@ static ecos_err_t set_width(unsigned width)
     if (sd.io_functions) {
         if (width == 4 && (sd.io_caps & 0xc0u) == 0x40u) return ECOS_ERR_UNSUPPORTED;
         uint8_t control;
-        ECOS_RETURN_ON_ERROR(cl1_sdio_readb(0, 7, &control));
-        control = (control & ~3u) | (width == 4 ? 2u : 0u);
-        ECOS_RETURN_ON_ERROR(cl1_sdio_writeb(0, 7, control));
+        ECOS_RETURN_ON_ERROR(cl1_sdio_readb(0, CCCR_BUS_IF, &control));
+        control = (control & ~CCCR_WIDTH_MASK) | (width == 4 ? 2u : 0u);
+        ECOS_RETURN_ON_ERROR(write_cmd52(0, CCCR_BUS_IF, control));
     } else {
         if (sd.width == width) return ECOS_OK;
         ECOS_RETURN_ON_ERROR(command(55, sd.rca, R1, 0));
@@ -368,7 +377,10 @@ ecos_err_t cl1_sdio_readb(unsigned fn, uint32_t addr, uint8_t *value)
 ecos_err_t cl1_sdio_writeb(unsigned fn, uint32_t addr, uint8_t value)
 {
     ECOS_RETURN_ON_ERROR(io_address(fn, addr));
-    return command(52, 0x80000000u | (fn << 28) | (addr << 9) | value, R1, 0);
+    if (fn == 0 && addr == CCCR_BUS_IF &&
+        (value & CCCR_WIDTH_MASK) != (sd.width == 4 ? 2u : 0u))
+        return ECOS_ERR_INVALID_ARGUMENT;
+    return write_cmd52(fn, addr, value);
 }
 
 ecos_err_t cl1_sdio_enable(unsigned fn, bool enable)
@@ -391,6 +403,11 @@ static ecos_err_t io_bytes(unsigned fn, uint32_t addr, bool inc, uint8_t *rx,
 {
     ECOS_RETURN_ON_ERROR(io_address(fn, addr));
     if ((!rx && !tx) || !bytes || bytes > BLOCK || (inc && addr + bytes > 0x20000u))
+        return ECOS_ERR_INVALID_ARGUMENT;
+    /* Reject both fixed-address and incrementing writes covering BUS_IF
+     * before a transfer can switch width or send any command. */
+    if (tx && fn == 0 && addr <= CCCR_BUS_IF &&
+        (addr == CCCR_BUS_IF || (inc && addr + bytes > CCCR_BUS_IF)))
         return ECOS_ERR_INVALID_ARGUMENT;
 #ifdef CONFIG_BOARD_SD_WRITE_1BIT
     ECOS_RETURN_ON_ERROR(prepare_width(tx != 0));

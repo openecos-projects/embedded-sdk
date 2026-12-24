@@ -11,6 +11,8 @@ ecos_err_t result = ecos_sdram_init();
 
 [T2-Pico](../../boards/StarrySkyT2Pico/README.md) 默认不启用外部堆。
 启用 `CONFIG_BOARD_SDRAM_HEAP` 后，启动代码完成初始化并注册外部堆。
-在相同配置下重复调用初始化接口可安全返回。运行时单独初始化控制器不会创建堆。
+重复初始化时仍须在限定时间内等到控制器空闲并核对配置。持续忙返回 `ECOS_ERR_TIMEOUT`，
+刷新参数不匹配返回 `ECOS_ERR_INVALID_STATE`。启动时初始化失败只保留片内堆；
+之后即使单独调用初始化接口成功，也不会自动创建外部堆。
 `sdram-init` Example 从外部内存池分配 4 KiB 并校验读写；真实容量、长时间稳定性和
 断电启动仍需按人工验收清单验证。

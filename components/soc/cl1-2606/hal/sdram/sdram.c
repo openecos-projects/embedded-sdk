@@ -38,6 +38,17 @@ static ecos_err_t sdram_wait(uint32_t delay_us, bool wait_idle)
     return ECOS_ERR_TIMEOUT;
 }
 
+/* A timed-out final command can leave the programmed values in place while
+ * EngineBusy is still asserted. Never publish the heap based on those alone. */
+static ecos_err_t sdram_check_ready(uint32_t refresh)
+{
+    ECOS_RETURN_ON_ERROR(sdram_wait(0u, true));
+    if (REG_SDRAM_CONTROL != SDRAM_CONTROL_NORMAL || REG_SDRAM_REFRESH != refresh ||
+        (REG_SDRAM_COMMAND & (SDRAM_COMMAND_MASK | SDRAM_ENGINE_BUSY)))
+        return ECOS_ERR_INVALID_STATE;
+    return ECOS_OK;
+}
+
 ecos_err_t hal_sdram_init(void)
 {
     uint32_t hclk = cl1_2606_clock_hz(REG_CRU_CLK_STATUS & (1u << 8),
@@ -50,7 +61,7 @@ ecos_err_t hal_sdram_init(void)
         return ECOS_ERR_UNSUPPORTED;
     if (REG_SDRAM_CONTROL == SDRAM_CONTROL_NORMAL &&
         (REG_SDRAM_COMMAND & SDRAM_COMMAND_MASK) == 0u)
-        return REG_SDRAM_REFRESH == refresh ? ECOS_OK : ECOS_ERR_INVALID_STATE;
+        return sdram_check_ready(refresh);
 
     /* 先清理缓存，保证后续模式寄存器读到达控制器。 */
     cl1_dma_sync();
@@ -77,5 +88,5 @@ ecos_err_t hal_sdram_init(void)
     ECOS_RETURN_ON_ERROR(sdram_wait(0u, true));
     ECOS_RETURN_ON_ERROR(sdram_wait(2u, false));
     ECOS_RETURN_ON_ERROR(sdram_write(&REG_SDRAM_COMMAND, 0u, SDRAM_COMMAND_MASK));
-    return sdram_wait(0u, true);
+    return sdram_check_ready(refresh);
 }

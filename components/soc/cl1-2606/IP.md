@@ -77,7 +77,9 @@ ecos_err_t read_first_sector(void)
   IOReady。`cl1_sdio_readb/writeb` 使用 CMD52；`cl1_sdio_read/write` 使用 CMD53 字节模式，
   一次 1–512 字节，`increment=false` 固定 FIFO 地址，`true` 递增。实际长度须符合设备
   允许的传输大小。使用 17 位地址，功能 0 用于 CCCR/FBR。当前不支持组合卡、CMD53 块模式、
-  卡中断或 UHS。不要直接改写 CCCR 位宽字段，使用 `cl1_sd_set_width`。
+  卡中断或 UHS。位宽只能通过 `cl1_sd_set_width()` 修改。对功能 0 的 CCCR `0x07`，
+  CMD52 只允许保留实际位宽的写入；CMD53 固定地址或递增范围覆盖此寄存器的写入
+  返回 `ECOS_ERR_INVALID_ARGUMENT`，不会发送命令或触发位宽切换。
 - 卡脚时钟来自 CRU，MSHC 的频率选择输出未连到卡脚。识别阶段不超过 400 kHz。
   参考时钟 20/24 MHz、复位 N=32 时，若 PLL 未被使用，初始化可将其 OD 改为 /8，
   分别得到 80/96 MHz 再除以 200/240。借用前检查外设空闲，用 UART0 分频输出
