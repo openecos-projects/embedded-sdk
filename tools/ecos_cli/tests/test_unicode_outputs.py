@@ -27,6 +27,7 @@ class UnicodeOutputTest(unittest.TestCase):
         workspace.mkdir(exist_ok=True)
         for board, example, profile in (
             ("starrysky-t1-pico", "mini-os", "flash_xip"),
+            ("starrysky-t2-pico", "sdram-init", "flash_xip"),
             ("starrysky-l3-1", "hello", "flash-xip"),
             ("starrysky-l3-1", "hello", "mem"),
             ("starrysky-l3", "hello", "mem"),
@@ -49,6 +50,10 @@ class UnicodeOutputTest(unittest.TestCase):
                 # Linux accepts absolute Unicode paths too, so also check the actual
                 # generated link and post-build arguments on every host.
                 ninja = (build / "build.ninja").read_text(encoding="utf-8")
+                # GNU as on Windows cannot encode Unicode parent names embedded
+                # in the relative object path for an out-of-tree application.
+                if example == "sdram-init":
+                    self.assertIn("build CMakeFiles/firmware.dir/main.c.obj:", ninja)
                 self.assertIn("-Wl,-Map,retrosoc_fw.map", ninja)
                 self.assertIn("-DINPUT_ELF=retrosoc_fw.elf", ninja)
                 self.assertIn("-DOUTPUT_DIR=.", ninja)

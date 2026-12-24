@@ -60,6 +60,8 @@ done
 
 `tools/ci_host_smoke.py` 的 `reproducibility` 字段记录 L4C1 `hello`、T1 Pico `mini-os`、L3.1 `hello`、T2 Pico `sdram-init`、C2 `fcc` 和 CH32V103C8T6 `gpio-basic`。CI 在所有宿主任务完成后下载同一次运行的报告，执行 `python3 tools/ci_host_smoke.py --compare-reports <报告1> <报告2> ...`。缺少或重复工程、配置标识不同、BIN 或 HEX 摘要不匹配均失败。
 
+官方示例在应用根目录提供 `CMakeLists.txt`，通过 `include("${ECOS_TARGET_DIR}/CMakeLists.txt")` 引入 Target 规则。使用中文父目录的旧工程若直接以 Target 目录为 CMake 源目录，GNU 汇编器在 Windows 上可能无法创建含中文的 `.obj` 路径。可先执行 `ecos clean`，再参照 `examples/peripherals/sdram/init/CMakeLists.txt` 添加应用入口并重新构建。
+
 ## P0-16 非默认配置回归
 
 Ubuntu x64 在初始化 AM 子模块后运行 `--check-variants`。这些独立工程位于含中文和空格的路径中，结果写入 `ci-report.json` 的 `variants`，不参与默认固件打包或 R4 跨宿主比较。普通工程及其他宿主的 R4 工程无需 AM。
