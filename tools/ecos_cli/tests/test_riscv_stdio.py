@@ -28,6 +28,8 @@ class RiscVStdioTest(unittest.TestCase):
                       "components/libc/src/stdio_port.c"],
             "string": ["components/libc/tests/test_string.c"],
             "math": ["components/libgcc/tests/test_math.c"],
+            "heap": ["-Icomponents/heap/include", "components/heap/tests/test_heap.c",
+                     "components/heap/src/heap.c"],
             "dispatch": ["components/letter-shell/tests/test_dispatch.c",
                          "components/letter-shell/src/shell_ext.c"],
         }

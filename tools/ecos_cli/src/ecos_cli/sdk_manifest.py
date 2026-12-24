@@ -202,27 +202,24 @@ def validate_manifest(manifest: dict[str, Any], source: Path) -> dict[str, Any]:
     build = manifest.get("build", {})
     if not isinstance(build, dict):
         raise SdkManifestError("SDK manifest build must be an object")
-    unknown_build_keys = sorted(set(build).difference({"core_components", "kconfig"}))
+    component_lists = ("core_components", "exclusive_heap_components")
+    unknown_build_keys = sorted(set(build).difference({*component_lists, "kconfig"}))
     if unknown_build_keys:
         raise SdkManifestError(
             "SDK manifest build contains unsupported fields: "
             + ", ".join(unknown_build_keys)
         )
-    core_components = build.get("core_components", [])
-    if not isinstance(core_components, list) or not all(
-        isinstance(item, str)
-        and COMPONENT_ID_PATTERN.fullmatch(item)
-        and item not in {".", ".."}
-        for item in core_components
-    ):
-        raise SdkManifestError(
-            "SDK manifest build.core_components must be a component ID list"
-        )
-    if len(core_components) != len(set(core_components)):
-        raise SdkManifestError(
-            "SDK manifest build.core_components contains duplicate values"
-        )
-    normalized_build: dict[str, Any] = {"core_components": list(core_components)}
+    normalized_build: dict[str, Any] = {}
+    for field in component_lists:
+        ids = build.get(field, [])
+        if not isinstance(ids, list) or not all(
+            isinstance(item, str) and COMPONENT_ID_PATTERN.fullmatch(item)
+            and item not in {".", ".."} for item in ids
+        ):
+            raise SdkManifestError(f"SDK manifest build.{field} must be a component ID list")
+        if len(ids) != len(set(ids)):
+            raise SdkManifestError(f"SDK manifest build.{field} contains duplicate values")
+        normalized_build[field] = list(ids)
     if "kconfig" in build:
         normalized_build["kconfig"] = _validate_relative_path(
             "build.kconfig", build["kconfig"]

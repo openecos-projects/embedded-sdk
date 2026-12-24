@@ -36,6 +36,11 @@ class RuntimeBoundaryTest(unittest.TestCase):
                       "-DSHELL_PARAMETER_MAX_NUMBER=16", "components/letter-shell/src/shell_ext.c",
                       "components/letter-shell/tests/test_dispatch.c")
 
+    def test_heap(self):
+        self.run_case("-O2", "-DHEAP_STRESS_STEPS=100000", "-Icomponents/core/include",
+                      "-Icomponents/heap/include", "components/heap/src/heap.c",
+                      "components/heap/tests/test_heap.c")
+
     def test_string(self):
         self.run_case("-Icomponents/libc/include", "components/libc/src/string.c",
                       "components/libc/tests/test_string.c")

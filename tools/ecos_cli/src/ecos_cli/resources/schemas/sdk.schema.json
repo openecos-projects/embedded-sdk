@@ -47,6 +47,11 @@
           "uniqueItems": true,
           "items": {"$ref": "#/$defs/identifier"}
         },
+        "exclusive_heap_components": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        },
         "kconfig": {"$ref": "#/$defs/relativePath"}
       }
     },

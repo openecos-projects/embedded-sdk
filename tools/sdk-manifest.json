@@ -22,6 +22,7 @@
     "core_components": [
       "core-runtime"
     ],
+    "exclusive_heap_components": ["am-runtime"],
     "kconfig": "tools/ecos_cli/src/ecos_cli/resources/Kconfig.build"
   },
   "toolchain": {
@@ -57,6 +58,7 @@
       "components/LightCoroutine/tests",
       "components/core/tests",
       "components/fcc/tests",
+      "components/heap/tests",
       "components/letter-shell/tests",
       "components/letter-shell-fs/tests",
       "components/libc/tests",

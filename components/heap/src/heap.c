@@ -1,129 +1,105 @@
 #include "ecos/heap.h"
 
-#include <stddef.h>
-#include <stdint.h>
-
-/* K&R 风格首次适配空闲链表；单线程裸机模型，无锁、无 libc 依赖。 */
-
-#define HEAP_MAX_POOLS      4u
-#define HEAP_ALIGN          4u
-#define HEAP_ALIGN_MASK     (HEAP_ALIGN - 1u)
+/* Single-threaded first-fit pools. A block belongs to exactly one list. */
+#define HEAP_MAX_POOLS 4u
+#define HEAP_ALIGN _Alignof(max_align_t)
+#define HEAP_ALIGN_MASK (HEAP_ALIGN - 1u)
 
 typedef struct heap_block {
-    struct heap_block *next;
-    size_t size;    /* 整块字节数，含头部 */
+    _Alignas(max_align_t) struct heap_block *next;
+    size_t size; /* Includes the aligned header. */
 } heap_block_t;
 
 typedef struct {
-    uintptr_t base;
-    size_t size;
+    uintptr_t base, end; /* Original half-open range, including unused padding. */
     ecos_heap_zone_t zone;
     heap_block_t *free_list;
+    heap_block_t *allocated;
 } heap_pool_t;
 
 static heap_pool_t g_pools[HEAP_MAX_POOLS];
 static size_t g_pool_count;
 
-static size_t heap_align_up(size_t value)
-{
-    return (value + HEAP_ALIGN_MASK) & ~(size_t)HEAP_ALIGN_MASK;
-}
+#ifdef ECOS_LINKER_HEAP_EXCLUSIVE
+extern unsigned char _heap_start[], _heap_end[];
+#endif
 
-static heap_pool_t *heap_find_pool(void *ptr)
+/* Never infer a header from an untrusted pointer. Scan only live allocations,
+ * reusing the existing link field rather than a separate allocation table. */
+static heap_block_t **find_allocation(void *ptr, heap_pool_t **owner)
 {
-    uintptr_t header = (uintptr_t)ptr - sizeof(heap_block_t);
-    size_t index;
-
-    for (index = 0u; index < g_pool_count; ++index) {
-        if (header >= g_pools[index].base &&
-            header < g_pools[index].base + g_pools[index].size)
-            return &g_pools[index];
+    uintptr_t address = (uintptr_t)ptr;
+    for (size_t i = 0; i < g_pool_count; ++i) {
+        heap_pool_t *pool = &g_pools[i];
+        if (address < pool->base || address >= pool->end)
+            continue;
+        for (heap_block_t **link = &pool->allocated; *link; link = &(*link)->next) {
+            if ((void *)(*link + 1) == ptr) {
+                *owner = pool;
+                return link;
+            }
+        }
+        break;
     }
     return NULL;
 }
 
-static heap_block_t *heap_block_of(void *ptr)
-{
-    return (heap_block_t *)((uint8_t *)ptr - sizeof(heap_block_t));
-}
-
-static void heap_copy_bytes(uint8_t *dest, const uint8_t *src, size_t size)
-{
-    size_t index;
-
-    for (index = 0u; index < size; ++index)
-        dest[index] = src[index];
-}
-
 ecos_err_t ecos_heap_add_pool(uintptr_t base, size_t size, ecos_heap_zone_t zone)
 {
-    heap_pool_t *pool;
-    heap_block_t *initial;
-    uintptr_t aligned_base = (uintptr_t)heap_align_up(base);
+    if (!base || size > UINTPTR_MAX - base ||
+        (zone != ECOS_HEAP_ZONE_INTERNAL && zone != ECOS_HEAP_ZONE_EXTERNAL))
+        return ECOS_ERR_INVALID_ARGUMENT;
 
-    if (zone != ECOS_HEAP_ZONE_INTERNAL && zone != ECOS_HEAP_ZONE_EXTERNAL)
+    uintptr_t end = base + size;
+    size_t skip = (0u - base) & HEAP_ALIGN_MASK;
+    if (size < skip || size - skip < sizeof(heap_block_t) + HEAP_ALIGN)
         return ECOS_ERR_INVALID_ARGUMENT;
-    if (aligned_base < base ||
-        size < sizeof(heap_block_t) + HEAP_ALIGN + (aligned_base - base))
-        return ECOS_ERR_INVALID_ARGUMENT;
+#ifdef ECOS_LINKER_HEAP_EXCLUSIVE
+    if (base < (uintptr_t)_heap_end && (uintptr_t)_heap_start < end)
+        return ECOS_ERR_BUSY;
+#endif
+    for (size_t i = 0; i < g_pool_count; ++i) {
+        if (base < g_pools[i].end && g_pools[i].base < end)
+            return ECOS_ERR_BUSY;
+    }
     if (g_pool_count >= HEAP_MAX_POOLS)
         return ECOS_ERR_NO_MEMORY;
 
-    pool = &g_pools[g_pool_count];
-    pool->base = aligned_base;
-    pool->zone = zone;
-
-    initial = (heap_block_t *)aligned_base;
+    /* Round both boundaries inward; never extend the supplied storage. */
+    heap_block_t *initial = (heap_block_t *)(base + skip);
     initial->next = NULL;
-    initial->size = heap_align_up(size - (aligned_base - base));
-    pool->size = initial->size;
-    pool->free_list = initial;
-
-    ++g_pool_count;
+    initial->size = (size - skip) & ~HEAP_ALIGN_MASK;
+    g_pools[g_pool_count++] = (heap_pool_t){base, end, zone, initial, NULL};
     return ECOS_OK;
 }
 
 void *ecos_heap_alloc(ecos_heap_zone_t zone, size_t size)
 {
-    size_t needed;
-    size_t index;
-
-    if (size == 0u)
+    if (!size || size > SIZE_MAX - sizeof(heap_block_t) - HEAP_ALIGN_MASK)
         return NULL;
+    size_t needed = (size + sizeof(heap_block_t) + HEAP_ALIGN_MASK) & ~HEAP_ALIGN_MASK;
 
-    needed = heap_align_up(size + sizeof(heap_block_t));
-
-    for (index = 0u; index < g_pool_count; ++index) {
-        heap_pool_t *pool = &g_pools[index];
-        heap_block_t **link = &pool->free_list;
-
+    for (size_t i = 0; i < g_pool_count; ++i) {
+        heap_pool_t *pool = &g_pools[i];
         if (pool->zone != zone)
             continue;
-
-        while (*link != NULL) {
+        for (heap_block_t **link = &pool->free_list; *link; link = &(*link)->next) {
             heap_block_t *block = *link;
-
-            if (block->size < needed) {
-                link = &block->next;
+            if (block->size < needed)
                 continue;
-            }
-
-            if (block->size >= needed + sizeof(heap_block_t) + HEAP_ALIGN) {
-                /* 尾部足够大，拆出一个新空闲块留在链上。 */
-                heap_block_t *remainder =
-                    (heap_block_t *)((uint8_t *)block + needed);
-
+            size_t left = block->size - needed;
+            if (left >= sizeof(heap_block_t) + HEAP_ALIGN) {
+                heap_block_t *remainder = (heap_block_t *)((uintptr_t)block + needed);
                 remainder->next = block->next;
-                remainder->size = block->size - needed;
+                remainder->size = left;
                 *link = remainder;
                 block->size = needed;
             } else {
-                /* 剩余不足以成块，整块分配。 */
                 *link = block->next;
             }
-
-            block->next = NULL;
-            return (uint8_t *)block + sizeof(heap_block_t);
+            block->next = pool->allocated;
+            pool->allocated = block;
+            return block + 1;
         }
     }
     return NULL;
@@ -136,52 +112,38 @@ void *ecos_heap_malloc(size_t size)
 
 void *ecos_heap_calloc(ecos_heap_zone_t zone, size_t count, size_t size)
 {
-    size_t total = count * size;
-    uint8_t *ptr;
-
-    if (count != 0u && total / count != size)
+    if (!size || count > SIZE_MAX / size)
         return NULL;
-
-    ptr = ecos_heap_alloc(zone, total);
-    if (ptr != NULL) {
-        size_t index;
-
-        for (index = 0u; index < total; ++index)
-            ptr[index] = 0u;
+    size_t total = count * size;
+    uint8_t *ptr = ecos_heap_alloc(zone, total);
+    if (ptr) {
+        for (size_t i = 0; i < total; ++i)
+            ptr[i] = 0;
     }
     return ptr;
 }
 
 void *ecos_heap_realloc(void *ptr, size_t size)
 {
-    heap_block_t *block;
-    heap_pool_t *pool;
-    void *resized;
-    size_t old_payload;
-    size_t copy_size;
-
-    if (ptr == NULL)
+    if (!ptr)
         return ecos_heap_malloc(size);
-    if (size == 0u) {
+    if (!size) {
         ecos_heap_free(ptr);
         return NULL;
     }
-
-    pool = heap_find_pool(ptr);
-    if (pool == NULL)
+    heap_pool_t *pool;
+    heap_block_t **link = find_allocation(ptr, &pool);
+    if (!link)
         return NULL;
-
-    block = heap_block_of(ptr);
-    old_payload = block->size - sizeof(heap_block_t);
-    if (old_payload >= size)
+    size_t capacity = (*link)->size - sizeof(heap_block_t);
+    if (size <= capacity)
         return ptr;
 
-    resized = ecos_heap_alloc(pool->zone, size);
-    if (resized == NULL)
+    uint8_t *resized = ecos_heap_alloc(pool->zone, size);
+    if (!resized)
         return NULL;
-
-    copy_size = old_payload;
-    heap_copy_bytes((uint8_t *)resized, (const uint8_t *)ptr, copy_size);
+    for (size_t i = 0; i < capacity; ++i)
+        resized[i] = ((const uint8_t *)ptr)[i];
     ecos_heap_free(ptr);
     return resized;
 }
@@ -189,59 +151,41 @@ void *ecos_heap_realloc(void *ptr, size_t size)
 void ecos_heap_free(void *ptr)
 {
     heap_pool_t *pool;
-    heap_block_t *block;
+    heap_block_t **live = find_allocation(ptr, &pool);
+    if (!live)
+        return;
+    heap_block_t *block = *live;
+    *live = block->next;
+
+    /* Free list is ordered by address. Merge only within this pool. */
     heap_block_t *prev = NULL;
-    heap_block_t *cursor;
-
-    if (ptr == NULL)
-        return;
-
-    pool = heap_find_pool(ptr);
-    if (pool == NULL)
-        return;
-
-    block = heap_block_of(ptr);
-
-    /* 按地址有序插入空闲链。 */
-    cursor = pool->free_list;
-    while (cursor != NULL && cursor < block) {
-        prev = cursor;
-        cursor = cursor->next;
+    heap_block_t **link = &pool->free_list;
+    while (*link && (uintptr_t)*link < (uintptr_t)block) {
+        prev = *link;
+        link = &prev->next;
     }
-    block->next = cursor;
-    if (prev == NULL)
-        pool->free_list = block;
-    else
-        prev->next = block;
-
-    /* 与后继空闲块合并。 */
-    if (cursor != NULL && (uint8_t *)block + block->size == (uint8_t *)cursor) {
-        block->size += cursor->size;
-        block->next = cursor->next;
+    heap_block_t *next = *link;
+    if (next && (uintptr_t)block + block->size == (uintptr_t)next) {
+        block->size += next->size;
+        next = next->next;
     }
-    /* 与前驱空闲块合并。 */
-    if (prev != NULL && (uint8_t *)prev + prev->size == (uint8_t *)block) {
+    if (prev && (uintptr_t)prev + prev->size == (uintptr_t)block) {
         prev->size += block->size;
-        prev->next = block->next;
+        prev->next = next;
+    } else {
+        block->next = next;
+        *link = block;
     }
 }
 
 size_t ecos_heap_free_bytes(ecos_heap_zone_t zone)
 {
-    size_t total = 0u;
-    size_t index;
-
-    for (index = 0u; index < g_pool_count; ++index) {
-        heap_block_t *block;
-
-        if (g_pools[index].zone != zone)
+    size_t total = 0;
+    for (size_t i = 0; i < g_pool_count; ++i) {
+        if (g_pools[i].zone != zone)
             continue;
-
-        for (block = g_pools[index].free_list; block != NULL;
-             block = block->next) {
-            if (block->size > sizeof(heap_block_t))
-                total += block->size - sizeof(heap_block_t);
-        }
+        for (heap_block_t *block = g_pools[i].free_list; block; block = block->next)
+            total += block->size - sizeof(heap_block_t);
     }
     return total;
 }

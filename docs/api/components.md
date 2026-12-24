@@ -61,7 +61,7 @@ assert(expr, fmt, ...);
 
 双区堆模型，对齐商用芯片的内部/外部 RAM 分工：
 
-- `ECOS_HEAP_ZONE_INTERNAL`：片上 SRAM 池，延迟低、启动即可用，
+- `ECOS_HEAP_ZONE_INTERNAL`：片上 SRAM 池，注册后可用，是
   `ecos_heap_malloc()` 的默认去向；
 - `ECOS_HEAP_ZONE_EXTERNAL`：外部大容量内存池（如 SDRAM），用于显式申请
   的大缓冲（帧缓冲、算法工作集）。
@@ -83,13 +83,12 @@ size_t ecos_heap_free_bytes(ecos_heap_zone_t zone);
 ```
 
 - 内存池由 Target 启动代码在 `main` 之前注册；未注册时分配返回 `NULL`。
-- 分配器为 K&R 风格首次适配空闲链表，4 字节对齐，`free` 合并相邻空闲块。
+- 首次适配，按 `max_align_t` 对齐，`free` 合并相邻空闲块。零长度和溢出分配返回 `NULL`。
 - 单线程裸机模型：接口无锁，不要在中断与主流程中并发调用。
 - `ecos_heap_free_bytes()` 返回该 zone 的空闲总量（含碎片，单次最大分配
   可能更小）。
-- 目前只有 StarrySky T1-Pico 在启动时注册池：INTERNAL = DSRAM 堆区，
-  EXTERNAL = 32 MiB SDRAM（启动代码同时完成 SDRAM 控制器初始化）。
-  其他 Target 上分配返回 `NULL`。
+- 原生 T1-Pico 注册 DSRAM 和 SDRAM。原生 T2-Pico 默认只注册 DSRAM，启用 `CONFIG_BOARD_SDRAM_HEAP` 且初始化成功后注册 SDRAM。
+- `am-runtime` 独占链接脚本堆区。SDK 不注册该片内池，独立外部池仍可使用。参见[注册与分配约定](../../components/heap/README.md)。
 
 ## LightCoroutine（轻量协程）
 

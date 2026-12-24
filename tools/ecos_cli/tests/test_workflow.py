@@ -16,7 +16,7 @@ sys.path.insert(0, str(SOURCE_ROOT))
 
 from ecos_cli import artifacts, configuration, doctor, flashing, monitoring  # noqa: E402
 from ecos_cli.cli import ExitCode, main  # noqa: E402
-from ecos_cli.project_model import ManifestValidationError, _read_manifest  # noqa: E402
+from ecos_cli.project_model import ComponentResolutionError, ManifestValidationError, _read_manifest  # noqa: E402
 from ecos_cli.sdk_context import SdkContext  # noqa: E402
 from ecos_cli.sdk_manifest import context_from_root  # noqa: E402
 from test_project import create_sdk  # noqa: E402
@@ -671,6 +671,19 @@ class ConfigurationWorkflowTest(unittest.TestCase):
                 ["base", "console-app"],
             )
             self.assertEqual(resolved["requirements"]["requested"], ["console"])
+            self.assertIsNone(resolved["build"]["exclusive_heap_owner"])
+            sdk_manifest = sdk / "tools/sdk-manifest.json"
+            manifest = json.loads(sdk_manifest.read_text(encoding="utf-8"))
+            manifest["build"] = {"exclusive_heap_components": ["base", "absent"]}
+            sdk_manifest.write_text(json.dumps(manifest), encoding="utf-8")
+            resolved = configuration.configure_project(sdk_context(sdk), project_root=project).resolved
+            self.assertEqual(resolved["build"]["exclusive_heap_owner"], "base")
+            header = Path(resolved["configuration"]["generated"]["header"])
+            self.assertIn("#define ECOS_LINKER_HEAP_EXCLUSIVE 1", header.read_text(encoding="utf-8"))
+            manifest["build"]["exclusive_heap_components"].append("console-app")
+            sdk_manifest.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ComponentResolutionError, "base, console-app"):
+                configuration.configure_project(sdk_context(sdk), project_root=project)
 
     def test_sdk_core_components_are_implicit_project_roots(self):
         with tempfile.TemporaryDirectory() as directory:

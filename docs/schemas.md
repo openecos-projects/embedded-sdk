@@ -154,6 +154,7 @@ sources:
 | `layout.environments` | 可选。声明后该目录必须存在。各子目录可提供 Component 清单和 `examples/` 示例，名称在 SDK 内全局解析。 |
 | `toolchain` | 必填；默认锁定的工具链 ID 和 Release。 |
 | `build.core_components` | 可选；每个工程默认加入的构建单元 ID。 |
+| `build.exclusive_heap_components` | 可选，独占链接脚本堆区的组件 ID 列表。仅实际选中时生效，含间接依赖。多个所有者冲突时配置失败。 |
 | `build.kconfig` | 可选；4.0 工程共享的构建 Kconfig 文件，相对 SDK 根目录；声明后必须存在且进入发布包。 |
 | `release.paths`, `release.exclude` | 发布通道必填的部署文件范围和可选排除路径。 |
 

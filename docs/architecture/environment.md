@@ -8,7 +8,13 @@ SDK 通过 `layout.environments` 查找可选组件和 `environments/<名称>/ex
 Target Startup → main(void) → bsp_console_init() → am_main("") → halt(code)
 ```
 
-`am-hello` 通过应用级 `defines` 将应用源码中的 `main` 编译成 `am_main`。`am-runtime` 保留 SDK 入口并调用 AM 程序。普通 `hello` 没有此定义，也无需链接 AM。在 T1 Pico 和 T2 Pico 上，`Area heap` 与 SDK 启动时注册的内部堆指向同一内存。使用 SDK 片内堆时，不得再把 `heap.start` 当作空闲区直接写入或交给独立分配器，以免覆盖分配器元数据。
+`am-hello` 通过应用级 `defines` 将应用源码中的 `main` 编译成 `am_main`。`am-runtime` 保留 SDK 入口并调用 AM 程序。普通 `hello` 没有此定义，也无需链接 AM。
+
+## 链接脚本堆区所有权
+
+SDK 清单的 `build.exclusive_heap_components` 列出需要独占链接脚本堆区的组件。CLI 按实际依赖图确定 `build.exclusive_heap_owner`，包含间接依赖。未选中时该值为 `null`，同时选中多个所有者时配置失败。
+
+选中 `am-runtime` 后，配置头定义 `ECOS_LINKER_HEAP_EXCLUSIVE`。AM 的 `Area heap` 独占 `[_heap_start, _heap_end)`。T1 Pico 和 T2 Pico 启动时跳过该片内池，SDK 也拒绝把与该区间重叠的内存注册到任一区。没有其他片内池时 `ecos_heap_malloc()` 返回 `NULL`。独立 SDRAM 池仍按板级配置注册，可通过 `ecos_heap_alloc(ECOS_HEAP_ZONE_EXTERNAL, size)` 申请。
 
 ## 支持范围
 

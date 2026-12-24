@@ -61,14 +61,16 @@ static void sdram_controller_init(void)
 }
 
 /* 由 start.S 在 C 运行环境就绪后、main 之前调用：
- * 初始化 SDRAM 控制器，并向 heap 组件注册 SRAM/SDRAM 两个内存池。 */
+ * SDRAM 独立于链接脚本堆区；运行环境独占片内堆时仍可使用外部池。 */
 void ecos_soc_early_init(void)
 {
     sdram_controller_init();
 
+#ifndef ECOS_LINKER_HEAP_EXCLUSIVE
     (void)ecos_heap_add_pool((uintptr_t)_heap_start,
-                             (size_t)(_heap_end - _heap_start),
+                             (uintptr_t)_heap_end - (uintptr_t)_heap_start,
                              ECOS_HEAP_ZONE_INTERNAL);
+#endif
     (void)ecos_heap_add_pool(CL1_2512_SDRAM_BASE_ADDR,
                              (size_t)CL1_2512_SDRAM_SIZE_BYTES,
                              ECOS_HEAP_ZONE_EXTERNAL);

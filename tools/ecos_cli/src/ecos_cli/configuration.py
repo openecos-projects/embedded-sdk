@@ -639,6 +639,7 @@ def validate_project(
                 "linker_script": build["linker_script"],
             },
             "components": components,
+            "exclusive_heap_owner": build["exclusive_heap_owner"],
             "roots": resolved["component_roots"],
             "outputs": build["outputs"],
         },
@@ -676,6 +677,10 @@ def configure_project(
                 else {}
             ),
         )
+    if resolved["build"]["exclusive_heap_owner"] is not None:
+        # Derived policy, not a user-overridable Kconfig switch. Applies to the
+        # Target startup and allocator as well as the application.
+        header_content += "\n#define ECOS_LINKER_HEAP_EXCLUSIVE 1\n"
     configuration_fingerprint = _configuration_fingerprint(
         resolved["source_fingerprint"], config_content
     )

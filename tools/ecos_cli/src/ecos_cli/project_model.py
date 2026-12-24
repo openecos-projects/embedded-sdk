@@ -1839,6 +1839,15 @@ def resolve_project(
     component_roots = list(dict.fromkeys(requested_components))
     components = _resolve_components(context, component_roots, inputs)
 
+    # Ownership follows the resolved graph, including transitive dependencies.
+    # Merely installing an optional environment must not affect native projects.
+    claimants = context.manifest.get("build", {}).get("exclusive_heap_components", [])
+    owners = [item["id"] for item in components if item["id"] in claimants]
+    if len(owners) > 1:
+        raise ComponentResolutionError(
+            "Conflicting exclusive linker heap owners: " + ", ".join(sorted(owners))
+        )
+
     requested_capabilities = set(example["requires"])
     for component in components:
         requested_capabilities.update(component["requires"])
@@ -1944,6 +1953,7 @@ def resolve_project(
             "available": sorted(available_capabilities),
         },
         "build": {
+            "exclusive_heap_owner": owners[0] if owners else None,
             "application_sources": example["sources"],
             "application_include_dirs": example["include_dirs"],
             "application_defines": example["defines"],

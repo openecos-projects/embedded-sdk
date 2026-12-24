@@ -10,16 +10,18 @@
 extern "C" {
 #endif
 
-/* INTERNAL：SoC 片上 SRAM，延迟低、启动即可用，默认分配去向；
+/* INTERNAL 为默认分配区，仅在注册片内池后可用。
  * EXTERNAL：外部大容量内存（如 SDRAM），容量大，适合显式申请的大缓冲。 */
 typedef enum {
     ECOS_HEAP_ZONE_INTERNAL = 0,
     ECOS_HEAP_ZONE_EXTERNAL
 } ecos_heap_zone_t;
 
-/* 注册一个内存池；一般由 Target 启动代码在 main 之前调用。 */
+/* 注册持续可写的 [base, base + size)，最多 4 个池。无效范围或区号返回
+ * INVALID_ARGUMENT，与已有池或独占堆区重叠返回 BUSY，池数已满返回 NO_MEMORY。 */
 ecos_err_t ecos_heap_add_pool(uintptr_t base, size_t size, ecos_heap_zone_t zone);
 
+/* 返回满足 max_align_t 对齐的地址。零长度、溢出或无可用空间时返回 NULL。 */
 void *ecos_heap_malloc(size_t size);
 void *ecos_heap_alloc(ecos_heap_zone_t zone, size_t size);
 void *ecos_heap_calloc(ecos_heap_zone_t zone, size_t count, size_t size);
