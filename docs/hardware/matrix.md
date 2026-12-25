@@ -57,3 +57,17 @@
 | `starrysky-l5` | `console`、`i2c-bus`、`pwm-output`、`qspi-bus` | `archinfo-chip-id`、`clint-clock`、`coremark`、`coroutine-smoke`、`crc-compute`、`flash-fatfs`、`flash-sfud`、`hello`、`i2c-aht20`、`i2c-at24c64`、`i2c-pcf8563`、`i2c-scan`、`i2c-sgp30`、`letter-shell-smoke`、`mini-os`、`pwm-basic`、`pwm-buzzer`、`rcu-status`、`rng-random`、`rtc-counter`、`station-smoke`、`test-smoke`、`text-editor`、`validate-uart-echo`、`ysyx-2611-smoke` |
 | `starrysky-t1-pico` | `button`、`console`、`gpio-demo`、`i2c-bus`、`led` | `blink`、`button-state`、`clint-clock`、`coremark`、`coroutine-smoke`、`flash-fatfs`、`flash-sfud`、`gpio-basic`、`gpio-interrupt`、`hello`、`i2c-aht20`、`i2c-at24c64`、`i2c-pcf8563`、`i2c-scan`、`i2c-sgp30`、`letter-shell-smoke`、`llm-chat`、`mini-os`、`plic`、`rcu-pll`、`rcu-status`、`sdram-init`、`station-smoke`、`test-smoke`、`timer-interrupt`、`validate-gpio`、`validate-gpio-irq`、`validate-timer-irq`、`validate-uart-echo` |
 | `starrysky-t2-pico` | `button`、`console`、`display`、`gpio-demo`、`i2c-bus`、`led`、`qspi-bus` | `blink`、`button-state`、`clint-clock`、`coremark`、`coroutine-smoke`、`display-donut`、`dma-memory-copy`、`flash-fatfs`、`flash-sfud`、`gpio-basic`、`hello`、`i2c-aht20`、`i2c-at24c64`、`i2c-pcf8563`、`i2c-scan`、`i2c-sgp30`、`letter-shell-smoke`、`mini-os`、`plic`、`rcu-pll`、`rcu-status`、`sdram-init`、`spi-master-st7735`、`station-smoke`、`test-smoke`、`timer-interrupt`、`timer-polling`、`validate-gpio`、`validate-timer-irq`、`validate-uart-echo` |
+
+## 自动化测试套件
+
+按 `ecos test list` 的清单和能力筛选生成，CASE 按固件报告顺序列出。板卡列表示固件兼容范围，Host 后端无需板卡。认领缺口和提交用例见[测试协作指南](test-contributing.md)。
+
+| 套件 | CASE 顺序 | 后端 | 兼容板卡 |
+| --- | --- | --- | --- |
+| `coremark` | `performance` → `validation` | `station` | `starrysky-l5`、`starrysky-t1-pico`、`starrysky-t2-pico` |
+| `station-smoke` | `runtime_state` → `error_names` → `overlap_copy` | `station` | 全部 11 板 |
+| `test-smoke` | `runtime_errors` → `overlapping_copy` | `host`、`serial`、`unicorn` | 全部 11 板 |
+| `validate-gpio` | `gpio_cycle` | `serial` | `ch32v103c8t6`、`starrysky-l4-c1`、`starrysky-l4-c2`、`starrysky-l4-c3`、`starrysky-t1-pico`、`starrysky-t2-pico` |
+| `validate-gpio-irq` | `gpio_edges` | `serial` | `ch32v103c8t6`、`starrysky-t1-pico` |
+| `validate-timer-irq` | `timer_irq` | `serial` | `ch32v103c8t6`、`starrysky-t1-pico`、`starrysky-t2-pico` |
+| `validate-uart-echo` | `uart_echo` | `uart-echo` | 全部 11 板 |

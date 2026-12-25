@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from tools import hardware_matrix, hardware_record
 from test_workflow import prepare_wlink_project
 
@@ -35,6 +37,31 @@ class HardwareDocsTest(unittest.TestCase):
         self.assertNotIn("`am-hello`", reference)
         self.assertEqual(reference, (DOCS / "matrix.md").read_text(encoding="utf-8"),
                          "Regenerate with python3 tools/hardware_matrix.py")
+
+    def test_contribution_tasks_and_suite_matrix(self):
+        guide = (DOCS / 'test-contributing.md').read_text(encoding='utf-8')
+        matrix = (DOCS / 'matrix.md').read_text(encoding='utf-8')
+        suites = matrix.split('## 自动化测试套件', 1)[1]
+        manifests = {}
+        for path in (ROOT / 'examples').rglob('ecos-example.yml'):
+            example = yaml.safe_load(path.read_text(encoding='utf-8'))
+            manifests[example['name']] = example
+            if 'test' in example:
+                cases = ' → '.join(f'`{case}`' for case in example['test']['cases'])
+                backends = hardware_matrix.names(example['test']['backends'])
+                self.assertIn(f"| `{example['name']}` | {cases} | {backends} |", suites)
+        tasks = re.findall(r'^\| ([^ |]+) \| P[012] \| [^|]+ \| ([^|]+) \|', guide, re.MULTILINE)
+        self.assertTrue(tasks)
+        self.assertEqual(len(tasks), len({key for key, _ in tasks}))
+        for key, source in tasks:
+            with self.subTest(case=key):
+                self.assertRegex(key, r'^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*$')
+                if source == '待开发':
+                    continue
+                entry = re.fullmatch(r'(套件|示例) `([^`]+)`', source)
+                self.assertIsNotNone(entry, source)
+                self.assertIn(entry[2], manifests)
+                self.assertEqual(entry[1] == '套件', 'test' in manifests[entry[2]])
 
     def test_local_references_ship_in_release(self):
         manifest = hardware_matrix.sdk_manifest.load_manifest(ROOT)

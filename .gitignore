@@ -14,6 +14,11 @@
 !.agents/skills/ecos-sdk/**
 
 !.github/
+!.github/ISSUE_TEMPLATE/
+!.github/ISSUE_TEMPLATE/test-case.md
+!.github/ISSUE_TEMPLATE/test-defect.md
+!.github/PULL_REQUEST_TEMPLATE/
+!.github/PULL_REQUEST_TEMPLATE/test.md
 !.github/workflows/
 !.github/workflows/release.yml
 !.github/workflows/ci.yml

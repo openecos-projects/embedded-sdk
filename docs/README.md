@@ -21,6 +21,7 @@
 
 | 任务 | 入口 |
 | --- | --- |
+| 认领测试任务、提交用例或报告缺陷 | [测试工程师协作指南](hardware/test-contributing.md) · [自动化套件矩阵](hardware/matrix.md#自动化测试套件) |
 | 自动执行测试 | [ecos test 命令](cli.md#71-测试套件) · [test-smoke 示例](../examples/validation/test-smoke/README.md) |
 | 编写跨板测试 | [测试与实板验证开发手册](hardware/development-guide-v4.md) · [十二类测试规程](hardware/test-cases-v4.md) |
 | 准备设备和记录结果 | [硬件验收索引](hardware/README.md) · [实机清单](hardware/board-checklist.md) · [可选 RTL 验证](hardware/rtl-checklist.md) · [证据等级](hardware/validation.md) |

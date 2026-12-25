@@ -6,7 +6,7 @@ English | [中文](README.md)
 
 See the [architecture guide](docs/architecture/README.md), [Board and Target mapping](docs/architecture/board-target.md) and [boardless CL1-2606 examples](components/soc/cl1-2606/README.md). Source checkouts can optionally initialize the [Abstract Machine submodule](environments/README.md). Native projects build without it.
 
-The `4.0-dev` branch uses SDK `4.0.0-dev.0` and CLI `4.0.0.dev0`. Start with the [cross-board testing guide](docs/hardware/development-guide-v4.md). Check the [hardware matrix](docs/hardware/matrix.md) for compatible examples and the [evidence index](docs/hardware/p0-17.md) for verified results and pending cases.
+The `4.0-dev` branch uses SDK `4.0.0-dev.0` and CLI `4.0.0.dev0`. See the [test contribution guide](docs/hardware/test-contributing.md) for tasks and templates, and the [cross-board testing guide](docs/hardware/development-guide-v4.md) for execution. Check the [hardware matrix](docs/hardware/matrix.md) for compatible examples and the [evidence index](docs/hardware/p0-17.md) for verified results and pending cases.
 
 [Documentation](docs/README.md) · [Public APIs](docs/api/README.md) · [Versioning and releases](docs/versioning.md)
 

@@ -81,6 +81,18 @@ def render() -> str:
     for board in boards:
         available = [e["name"] for e in examples if board["id"] in e["supported_boards"]]
         rows.append(f"| `{board['id']}` | {names(board['resources'])} | {names(available)} |")
+    suites = project_model.list_examples(context, tests_only=True)["examples"]
+    rows.extend([
+        "", "## 自动化测试套件", "",
+        "按 `ecos test list` 的清单和能力筛选生成，CASE 按固件报告顺序列出。"
+        "板卡列表示固件兼容范围，Host 后端无需板卡。认领缺口和提交用例见[测试协作指南](test-contributing.md)。", "",
+        "| 套件 | CASE 顺序 | 后端 | 兼容板卡 |", "| --- | --- | --- | --- |",
+    ])
+    for suite in suites:
+        cases = " → ".join(f"`{case}`" for case in suite["cases"])
+        compatible = suite["supported_boards"]
+        coverage = f"全部 {len(boards)} 板" if boards and len(compatible) == len(boards) else names(compatible)
+        rows.append(f"| `{suite['name']}` | {cases} | {names(suite['backends'])} | {coverage} |")
     return "\n".join(rows) + "\n"
 
 

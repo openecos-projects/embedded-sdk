@@ -4,6 +4,7 @@
 
 | 需要回答的问题 | 入口 |
 | --- | --- |
+| 测试工程师如何入门、领取任务和提交 PR？ | [测试协作指南](test-contributing.md) · [自动化套件矩阵](matrix.md#自动化测试套件) |
 | 如何从源码到实机完成一次跨板验证？ | [SDK 4.x 测试与实板验证开发手册](development-guide-v4.md) |
 | 如何设计功能、性能和故障恢复测试？ | [附录 A · 十二类硬件测试规程](test-cases-v4.md) |
 | 新芯片或 PCB 需要交付哪些材料？ | [附录 B · SoC 与 Board 交付规范](soc-delivery-v4.md) |
