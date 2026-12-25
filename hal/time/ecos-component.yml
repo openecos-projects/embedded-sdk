@@ -1,0 +1,6 @@
+schema: 1
+id: hal-time
+name: Monotonic Clock HAL Contract
+cmake_target: ecos::hal::time
+include_dirs: [include]
+dependencies: [core-runtime]

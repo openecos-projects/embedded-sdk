@@ -40,9 +40,11 @@ static void timer_irq(ecos_test_context_t *ctx)
         started = 1;
         ecos_interrupt_global_enable();
         for (unsigned expected = 1; expected <= 3; ++expected) {
-            unsigned left = ECOS_VALIDATION_POLLS;
-            while (ticks < expected && left != 0u)
-                --left;
+            ecos_validation_wait_t wait;
+            ECOS_TEST_ASSERT_EQ(ctx, ECOS_OK, ecos_validation_wait_start(&wait, 2500u));
+            while (ticks < expected)
+                ECOS_TEST_ASSERT_EQ(ctx, ECOS_OK, ecos_validation_wait_poll(&wait));
+            ECOS_TEST_ASSERT_EQ(ctx, ECOS_OK, ecos_validation_wait_finish(&wait));
             unsigned observed = ticks;
             printf("ECOS_OBS round-%u.tick-%u\n", round, observed);
             ECOS_TEST_ASSERT_EQ(ctx, expected, observed);

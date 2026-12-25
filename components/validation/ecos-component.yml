@@ -8,3 +8,4 @@ include_dirs:
   - include
 dependencies:
   - test
+  - time

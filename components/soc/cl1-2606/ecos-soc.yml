@@ -45,6 +45,9 @@ build:
     cl1-2606-mshc:
       - hal/mshc/mshc.c
       - hal/rcu/rcu.c
+    monotonic-time:
+      - ../common/hal/time/clint_time.c
+      - ../cl1-common/hal/clint/clint.c
     clint:
       - ../cl1-common/hal/clint/clint.c
     gpio:
@@ -87,6 +90,9 @@ build:
     cl1-2606-mshc:
       - hal/mshc/include
       - ../../../hal/rcu/include
+    monotonic-time:
+      - ../../../hal/time/include
+      - ../../../hal/clint/include
     clint:
       - ../../../hal/clint/include
     gpio:
@@ -132,6 +138,7 @@ capabilities:
   - cl1-2606-i2s
   - cl1-2606-mshc
   - clint
+  - monotonic-time
   - uart
   - gpio
   - gpio-interrupt

@@ -35,6 +35,9 @@ build:
     - include
     - ../../../arch/riscv/include
   capability_sources:
+    monotonic-time:
+      - ../common/hal/time/clint_time.c
+      - ../cl1-common/hal/clint/clint.c
     clint:
       - ../cl1-common/hal/clint/clint.c
     gpio:
@@ -61,6 +64,9 @@ build:
     sdram:
       - hal/sdram/sdram.c
   capability_include_dirs:
+    monotonic-time:
+      - ../../../hal/time/include
+      - ../../../hal/clint/include
     clint:
       - ../../../hal/clint/include
     gpio:
@@ -97,6 +103,7 @@ build:
     - compile_commands
 capabilities:
   - clint
+  - monotonic-time
   - uart
   - gpio
   - gpio-interrupt

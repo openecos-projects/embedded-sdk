@@ -13,14 +13,17 @@ ecos_err_t hal_clint_get_mtime(hal_clint_value_t *value)
 
     if (value == NULL)
         return ECOS_ERR_INVALID_ARGUMENT;
-    do {
+    for (unsigned attempt = 0; attempt < 4; ++attempt) {
         high_first = REG_CLINT_MTIME_HIGH;
         low = REG_CLINT_MTIME_LOW;
         high_second = REG_CLINT_MTIME_HIGH;
-    } while (high_first != high_second);
-    value->low = low;
-    value->high = high_second;
-    return ECOS_OK;
+        if (high_first == high_second) {
+            value->low = low;
+            value->high = high_second;
+            return ECOS_OK;
+        }
+    }
+    return ECOS_ERR_IO;
 }
 
 ecos_err_t hal_clint_set_mtime(const hal_clint_value_t *value)

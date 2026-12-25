@@ -15,6 +15,7 @@
     "defines": {"$ref": "#/$defs/strings"},
     "dependencies": {"$ref": "#/$defs/selections"},
     "private_dependencies": {"$ref": "#/$defs/selections"},
+    "optional_requires": {"$ref": "#/$defs/selections"},
     "requires": {"$ref": "#/$defs/selections"}
   },
   "$defs": {

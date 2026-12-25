@@ -32,12 +32,15 @@ static void gpio_cycle(ecos_test_context_t *ctx)
         int level = stage == 1 ? !initial : initial;
         printf("wait %s=%d\n", ECOS_BOARD_GPIO_DEMO_INPUT_LABEL, expected);
         unsigned stable = 0;
-        for (unsigned left = ECOS_VALIDATION_POLLS; left && stable < 32; --left) {
+        ecos_validation_wait_t wait;
+        ECOS_TEST_ASSERT_EQ(ctx, ECOS_OK, ecos_validation_wait_start(&wait, 8000u));
+        while (stable < 32) {
+            ECOS_TEST_ASSERT_EQ(ctx, ECOS_OK, ecos_validation_wait_poll(&wait));
             int sample = ecos_gpio_get_level(in.port, in.pin);
             ECOS_TEST_ASSERT(ctx, sample == 0 || sample == 1);
             stable = sample == expected ? stable + 1 : 0;
         }
-        ECOS_TEST_ASSERT_EQ(ctx, 32u, stable);
+        ECOS_TEST_ASSERT_EQ(ctx, ECOS_OK, ecos_validation_wait_finish(&wait));
         ECOS_TEST_ASSERT_EQ(ctx, ECOS_OK, ecos_gpio_set_level(out.port, out.pin, level));
         printf("ECOS_OBS %s\n", stages[stage]);
         printf("input=%d requested %s=%d\n", expected, ECOS_BOARD_GPIO_DEMO_OUTPUT_LABEL, level);

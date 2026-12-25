@@ -100,6 +100,7 @@ id: driver-demo
 | `sources`, `include_dirs`, `defines` | 源码、公开头文件目录和编译宏。 |
 | `dependencies`, `private_dependencies` | 向使用方传播的依赖和仅实现内部使用的依赖。 |
 | `requires` | Target 或 Board 必须提供的能力；不是链接依赖。 |
+| `optional_requires` | 可选的 Target 能力列表。只在选中该组件且 Target 声明相应能力时选择后端。缺失时不排除板卡，与 `requires` 不得重叠。 |
 
 典型错误：把 `cmake_target` 写成 `demo-driver`，校验返回 `ECOS_SCHEMA_INVALID`，
 `field` 为 `/cmake_target`。依赖环、重复 ID 和公开 CMake target 冲突由工程解析器检查。

@@ -1355,6 +1355,7 @@ def _resolve_components(
                 "cmake_target",
                 "dependencies",
                 "private_dependencies",
+                "optional_requires",
                 "requires",
             },
             kind="Component",
@@ -1385,13 +1386,16 @@ def _resolve_components(
             value.get("private_dependencies"), "Component.private_dependencies", path
         )
         requirements = _string_list(value.get("requires"), "Component.requires", path)
+        optional = _string_list(value.get("optional_requires"), "Component.optional_requires", path)
+        if set(optional).intersection(requirements):
+            raise ManifestValidationError(f"Component capability cannot be required and optional in {path}")
         overlapping_dependencies = sorted(set(dependencies).intersection(private_dependencies))
         if overlapping_dependencies:
             raise ManifestValidationError(
                 f"Component dependencies cannot be both public and private in {path}: "
                 + ", ".join(overlapping_dependencies)
             )
-        for item in [*dependencies, *private_dependencies, *requirements]:
+        for item in [*dependencies, *private_dependencies, *requirements, *optional]:
             project.validate_selection("Component dependency", item)
         visiting.append(component_id)
         for dependency in [*dependencies, *private_dependencies]:
@@ -1434,6 +1438,7 @@ def _resolve_components(
             "dependencies": dependencies,
             "private_dependencies": private_dependencies,
             "requires": requirements,
+            **({"optional_requires": optional} if optional else {}),
         }
 
     for component_id in requested_list:
@@ -1720,8 +1725,8 @@ def list_components(context: SdkContext) -> dict[str, Any]:
         "components": [
             {key: item[key] for key in (
                 "id", "name", "cmake_target", "dependencies",
-                "private_dependencies", "requires",
-            )}
+                "private_dependencies", "requires", "optional_requires",
+            ) if key in item}
             for item in sorted(components, key=lambda entry: entry["id"])
         ],
     }
@@ -1746,8 +1751,8 @@ def _list_component_resource(
         resource_name: [
             {key: item[key] for key in (
                 "id", "name", "cmake_target", "dependencies",
-                "private_dependencies", "requires",
-            )}
+                "private_dependencies", "requires", "optional_requires",
+            ) if key in item}
             for item in sorted(resolved, key=lambda entry: entry["id"])
             if Path(item["manifest"]).is_relative_to(resource_root)
         ],
@@ -1876,6 +1881,8 @@ def resolve_project(
     requested_capabilities = set(example["requires"])
     for component in components:
         requested_capabilities.update(component["requires"])
+        # Optional backends are Target capabilities, never Board wiring.
+        requested_capabilities.update(set(component.get("optional_requires", ())) & set(target["capabilities"]))
     available_capabilities = set(target["capabilities"])
     if board is not None:
         available_capabilities.update(board["resources"])

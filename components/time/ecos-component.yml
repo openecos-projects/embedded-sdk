@@ -1,0 +1,8 @@
+schema: 1
+id: time
+name: Monotonic Time and Timeout
+cmake_target: ecos::core::time
+sources: [src/time.c]
+dependencies: [core-runtime]
+private_dependencies: [hal-time]
+optional_requires: [monotonic-time]

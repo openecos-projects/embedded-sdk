@@ -30,11 +30,11 @@
 | Target ID | ISA / ABI | capabilities |
 | --- | --- | --- |
 | `ch32v103` | `rv32imac_zicsr_zifencei` / `ilp32` | `adc`、`archinfo`、`backup`、`crc`、`dma`、`flash`、`gpio`、`gpio-interrupt`、`i2c`、`interrupt`、`power`、`pwm`、`rcu`、`rtc`、`spi`、`systick`、`timer`、`timer-interrupt`、`uart`、`usb`、`wdg`、`wwdg` |
-| `cl1-2512` | `rv32imc_zicsr_zifencei` / `ilp32` | `clint`、`gpio`、`gpio-interrupt`、`i2c`、`interrupt`、`plic`、`qspi`、`rcu`、`rcu-pll`、`sdram`、`timer`、`timer-interrupt`、`uart` |
-| `cl1-2606` | `rv32imc_zicsr_zifencei` / `ilp32` | `cl1-2606-clock`、`cl1-2606-i2s`、`cl1-2606-mshc`、`clint`、`dma`、`gpio`、`gpio-interrupt`、`i2c`、`interrupt`、`plic`、`qspi`、`rcu`、`rcu-pll`、`sdram`、`spi`、`timer`、`timer-interrupt`、`uart` |
+| `cl1-2512` | `rv32imc_zicsr_zifencei` / `ilp32` | `clint`、`gpio`、`gpio-interrupt`、`i2c`、`interrupt`、`monotonic-time`、`plic`、`qspi`、`rcu`、`rcu-pll`、`sdram`、`timer`、`timer-interrupt`、`uart` |
+| `cl1-2606` | `rv32imc_zicsr_zifencei` / `ilp32` | `cl1-2606-clock`、`cl1-2606-i2s`、`cl1-2606-mshc`、`clint`、`dma`、`gpio`、`gpio-interrupt`、`i2c`、`interrupt`、`monotonic-time`、`plic`、`qspi`、`rcu`、`rcu-pll`、`sdram`、`spi`、`timer`、`timer-interrupt`、`uart` |
 | `ysyx-2512-1` | `rv32e` / `ilp32e` | `archinfo`、`crc`、`gpio`、`i2c`、`pwm`、`qspi`、`ram-64k`、`rcu`、`rng`、`rtc`、`timer`、`uart`、`uart-1` |
 | `ysyx-2512-2` | `rv32e` / `ilp32e` | `archinfo`、`crc`、`gpio`、`i2c`、`pwm`、`qspi`、`ram-64k`、`rcu`、`rng`、`rtc`、`timer`、`uart`、`uart-1` |
-| `ysyx-2611` | `rv32e` / `ilp32e` | `archinfo`、`clint`、`crc`、`gpio`、`i2c`、`pwm`、`qspi`、`ram-64k`、`rcu`、`rng`、`rtc`、`timer`、`uart`、`ysyx-2611-test` |
+| `ysyx-2611` | `rv32e` / `ilp32e` | `archinfo`、`clint`、`crc`、`gpio`、`i2c`、`monotonic-time`、`pwm`、`qspi`、`ram-64k`、`rcu`、`rng`、`rtc`、`timer`、`uart`、`ysyx-2611-test` |
 | `ysyx-c1` | `rv32im` / `ilp32` | `gpio`、`i2c`、`qspi`、`ram-64k`、`timer`、`uart` |
 | `ysyx-c2` | `rv32im` / `ilp32` | `archinfo`、`gpio`、`i2c`、`pwm`、`qspi`、`ram-64k`、`rv32im-exec-sram`、`timer`、`uart`、`uart-1` |
 | `ysyx-l3` | `rv64ifd_zifencei` / `lp64` | `gpio`、`i2c`、`ram-64k`、`uart` |

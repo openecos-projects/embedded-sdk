@@ -686,6 +686,8 @@ def configure_project(
                 else {}
             ),
         )
+    if "monotonic-time" in resolved["requirements"]["requested"]:
+        header_content += "\n#define ECOS_HAS_MONOTONIC_TIME 1\n"
     if resolved["build"]["exclusive_heap_owner"] is not None:
         # Derived policy, not a user-overridable Kconfig switch. Applies to the
         # Target startup and allocator as well as the application.

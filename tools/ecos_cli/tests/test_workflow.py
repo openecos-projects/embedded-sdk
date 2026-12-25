@@ -685,6 +685,34 @@ class ConfigurationWorkflowTest(unittest.TestCase):
             with self.assertRaisesRegex(ComponentResolutionError, "base, console-app"):
                 configuration.configure_project(sdk_context(sdk), project_root=project)
 
+    def test_optional_target_capabilities(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sdk = create_sdk(root / "sdk")
+            target = sdk / "components/soc/ysyx-2512/ecos-soc.yml"
+            original = target.read_text(encoding="utf-8")
+            component = sdk / "components/timing"
+            component.mkdir()
+            path = component / "ecos-component.yml"
+            manifest = "schema: 1\nid: timing\noptional_requires: [monotonic-time]\n"
+            path.write_text(manifest, encoding="utf-8")
+            example = sdk / "examples/hello_world/ecos-example.yml"
+            with example.open("a", encoding="utf-8") as stream:
+                stream.write("\ncomponents: [timing]\n")
+            workspace = root / "workspace"
+            workspace.mkdir()
+            app = create_project(sdk, workspace)
+            for available in (False, True, False):
+                target.write_text(original + ("\ncapabilities: [monotonic-time]\n" if available else ""),
+                                  encoding="utf-8")
+                model = configuration.configure_project(sdk_context(sdk), project_root=app).resolved
+                header = Path(model["configuration"]["generated"]["header"]).read_text(encoding="utf-8")
+                self.assertEqual("monotonic-time" in model["requirements"]["requested"], available)
+                self.assertEqual("#define ECOS_HAS_MONOTONIC_TIME 1" in header, available)
+            path.write_text(manifest + "requires: [monotonic-time]\n", encoding="utf-8")
+            with self.assertRaisesRegex(ManifestValidationError, "required and optional"):
+                configuration.configure_project(sdk_context(sdk), project_root=app)
+
     def test_sdk_core_components_are_implicit_project_roots(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

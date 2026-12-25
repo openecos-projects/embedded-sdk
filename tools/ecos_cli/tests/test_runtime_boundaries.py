@@ -41,6 +41,12 @@ class RuntimeBoundaryTest(unittest.TestCase):
                       "-Icomponents/heap/include", "components/heap/src/heap.c",
                       "components/heap/tests/test_heap.c")
 
+    def test_time(self):
+        for flags in ([], ["-DECOS_HAS_MONOTONIC_TIME=1"]):
+            with self.subTest(flags=flags):
+                self.run_case(*flags, "-Icomponents/core/include", "-Ihal/time/include",
+                              "components/time/src/time.c", "components/core/tests/test_time.c")
+
     def test_runner(self):
         self.run_case("-Werror", "-Icomponents/test/include", "-Icomponents/heap/include",
                       "-Icomponents/core/include", "components/test/tests/test_runner.c",

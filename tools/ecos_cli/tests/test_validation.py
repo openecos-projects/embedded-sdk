@@ -98,10 +98,13 @@ class ValidationTest(CliCase):
                 self.assertNotIn("echo", result)
                 for failure in (None, fault):
                     run_image(app, name, 1, failure)
+                if name == "timer-irq":
+                    run_image(app, name, 1, "timeout")
+                    run_image(app, name, 1, "unstable")
 
 
 def run_image(app, name, idle, fault=None):
-    from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_MODE_RISCV64, UC_HOOK_CODE
+    from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_MODE_RISCV64, UC_HOOK_CODE, UC_HOOK_MEM_READ
     from unicorn.riscv_const import (UC_RISCV_REG_A0 as A0, UC_RISCV_REG_A1 as A1,
                                      UC_RISCV_REG_A2 as A2, UC_RISCV_REG_PC as PC,
                                      UC_RISCV_REG_RA as RA, UC_RISCV_REG_GP, UC_RISCV_REG_SP)
@@ -124,6 +127,27 @@ def run_image(app, name, idle, fault=None):
     cpu.reg_write(UC_RISCV_REG_SP, stop + 65536)
     cpu.reg_write(UC_RISCV_REG_GP, symbols.get("__global_pointer$", 0))
     cpu.reg_write(RA, stop)
+    # Exercise the linked clock backend including its split MMIO read retries.
+    clock_reads = 0
+    target = yaml.safe_load((app / ".ecos/project.yml").read_text(encoding="utf-8"))["target"]
+    assert ("hal_time_read" in symbols) == (target in ("cl1-2512", "cl1-2606", "ysyx-2611"))
+    if "hal_time_read" in symbols:
+        l5 = target == "ysyx-2611"
+        mtime = 0x0201bff8 if l5 else 0x0200bff8
+        cpu.mem_map(mtime & ~4095, 4096)
+        if l5:
+            cpu.mem_map(0x10002000, 4096)
+
+        def sample(cpu, access, address, size, value, user):
+            nonlocal clock_reads
+            clock_reads += 1
+            if fault == "unstable":
+                cpu.mem_write(mtime + 4, clock_reads.to_bytes(4, "little"))
+            elif address == mtime:
+                ticks = clock_reads * (5000000 if fault == "timeout" else 1)
+                cpu.mem_write(mtime, ticks.to_bytes(8, "little"))
+
+        cpu.hook_add(UC_HOOK_MEM_READ, sample, begin=mtime, end=mtime + 7)
     output, echo = bytearray(), bytearray()
     rx = bytearray(b"START deadbeef" + bytes(range(256)) * 16)
     if fault == "corrupt":
@@ -172,7 +196,8 @@ def run_image(app, name, idle, fault=None):
         cpu.emu_start(cpu.reg_read(PC), stop, count=20000)
         if cpu.reg_read(PC) == stop:
             break
-        if active and (name == "timer-irq" or fired < (21 if fault == "extra" else 20)):
+        if (active and fault not in ("timeout", "unstable")
+                and (name == "timer-irq" or fired < (21 if fault == "extra" else 20))):
             state = cpu.context_save()
             cpu.reg_write(RA, stop)
             cpu.reg_write(A0, 0)
@@ -187,10 +212,13 @@ def run_image(app, name, idle, fault=None):
     contract = yaml.safe_load((app / "ecos-example.yml").read_text(encoding="utf-8"))["test"]
     result = protocol.evaluate([case], output.decode(), cpu.reg_read(A0), contract.get("observations"))
     assert result["failed"] == int(bool(fault)), (name, fault, output)
+    assert bool(clock_reads) == (b"wait clock=monotonic+poll" in output)
+    if fault == "unstable":
+        assert clock_reads == 12  # four high/low/high attempts
     if name == "timer-irq":
         assert calls[-1] == "ecos_timer_deinit" and not active
         assert calls.count("ecos_timer_unregister_callback") == (1 if fault else 2)
-        assert fired == (3 if fault else 6)
+        assert fired == (0 if fault in ("timeout", "unstable") else 3 if fault else 6)
     elif name == "gpio-irq":
         assert calls[-2:] == ["ecos_gpio_interrupt_disable", "ecos_gpio_interrupt_handler_remove"]
         assert not active

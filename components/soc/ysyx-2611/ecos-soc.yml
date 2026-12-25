@@ -27,6 +27,9 @@ build:
   include_dirs:
     - include
   capability_sources:
+    monotonic-time:
+      - ../common/hal/time/clint_time.c
+      - hal/clint/clint.c
     clint:
       - hal/clint/clint.c
     archinfo:
@@ -52,6 +55,9 @@ build:
     uart:
       - hal/uart/uart.c
   capability_include_dirs:
+    monotonic-time:
+      - ../../../hal/time/include
+      - ../../../hal/clint/include
     clint:
       - ../../../hal/clint/include
     archinfo:
@@ -87,6 +93,7 @@ build:
 capabilities:
   - ysyx-2611-test
   - clint
+  - monotonic-time
   - ram-64k
   - uart
   - gpio

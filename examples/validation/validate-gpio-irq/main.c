@@ -43,9 +43,11 @@ static void gpio_edges(ecos_test_context_t *ctx)
     ecos_interrupt_global_enable();
     printf("%s ready: 10 pulses\n", ECOS_BOARD_GPIO_DEMO_INPUT_LABEL);
     ECOS_TEST_ASSERT_EQ(ctx, 0u, edges);
-    for (unsigned left = ECOS_VALIDATION_POLLS; left && edges < 20; --left) {
-        /* ISR only increments the counter. */
-    }
+    ecos_validation_wait_t wait;
+    ECOS_TEST_ASSERT_EQ(ctx, ECOS_OK, ecos_validation_wait_start(&wait, 8000u));
+    while (edges < 20)
+        ECOS_TEST_ASSERT_EQ(ctx, ECOS_OK, ecos_validation_wait_poll(&wait));
+    ECOS_TEST_ASSERT_EQ(ctx, ECOS_OK, ecos_validation_wait_finish(&wait));
     /* Observe a bounded quiet interval before closing the capture. */
     for (unsigned i = 0; i < 1000000u && edges == 20; ++i) {
     }
