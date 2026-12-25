@@ -1173,7 +1173,7 @@ def _resolve_example(root: Path, expected_name: str, inputs: _Inputs) -> dict[st
     value = _read_manifest(path, "Example")
     _check_keys(
         value,
-        {"schema", "name", "sources", "include_dirs", "defines", "requires", "components", "unsupported_boards"},
+        {"schema", "name", "sources", "include_dirs", "defines", "requires", "components", "unsupported_boards", "test"},
         kind="Example",
         path=path,
     )
@@ -1200,6 +1200,8 @@ def _resolve_example(root: Path, expected_name: str, inputs: _Inputs) -> dict[st
     unsupported_boards = _string_list(
         value.get("unsupported_boards"), "Example.unsupported_boards", path
     )
+    if "test" in value and "test" not in components:
+        raise ManifestValidationError(f"Example.test requires the test component in {path}")
     for item in [*requires, *components]:
         project.validate_selection("Example dependency", item)
     for item in unsupported_boards:
@@ -1218,6 +1220,7 @@ def _resolve_example(root: Path, expected_name: str, inputs: _Inputs) -> dict[st
         "requires": requires,
         "components": components,
         "unsupported_boards": unsupported_boards,
+        **({"test": value["test"]} if "test" in value else {}),
     }
 
 
@@ -1463,15 +1466,18 @@ def validate_example_source(
     }
 
 
-def list_examples(context: SdkContext) -> dict[str, Any]:
+def list_examples(context: SdkContext, *, tests_only: bool = False) -> dict[str, Any]:
     """Return validated SDK Examples and their compatible Boards."""
 
     examples_root = context.resource("examples").resolve()
     discovered: dict[str, Path] = {}
+    test_names: set[str] = set()
     for _, manifest_path in context.example_manifests():
         value = _read_manifest(manifest_path, "Example")
         name = _string(value.get("name"), "Example.name", manifest_path)
         assert name is not None
+        if "test" in value:
+            test_names.add(name)
         try:
             project.normalize_example_name(name)
         except project.InvalidProjectArgument as exc:
@@ -1549,6 +1555,8 @@ def list_examples(context: SdkContext) -> dict[str, Any]:
     candidates = _component_candidates(context) if discovered else {}
     examples: list[dict[str, Any]] = []
     for name, example_root in sorted(discovered.items()):
+        if tests_only and name not in test_names:
+            continue
         validated = validate_example_source(context, example_root, name, candidates=candidates)
         example = validated["example"]
         effective_requirements = set(example["requires"])
@@ -1593,6 +1601,7 @@ def list_examples(context: SdkContext) -> dict[str, Any]:
                 "components": list(example["components"]),
                 "requires": sorted(effective_requirements),
                 "supported_boards": supported_boards,
+                **(example["test"] if tests_only else {}),
             }
         )
 

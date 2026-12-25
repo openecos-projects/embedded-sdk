@@ -122,6 +122,20 @@ sources:
 | `requires` | 运行所需逻辑资源或 Target 能力，例如 `console`、`display`。 |
 | `components` | 应用需要的构建单元 ID。 |
 | `unsupported_boards` | 显式排除的 Board ID。 |
+| `test` | 可选的自动化测试契约。声明后，`components` 必须包含 `test`。 |
+
+测试套件沿用 Example 名称和现有板级能力筛选。`cases` 为非空且名称唯一的有序列表，名称使用字母、数字、点、下划线或连字符，以字母或数字开头。`backends` 从 `host`、`unicorn`、`serial` 选择至少一项，不能重复。仅声明能满足相应[执行约定](cli.md#71-测试套件)的后端。
+
+```yaml
+schema: 1
+name: test-smoke
+sources: [main.c]
+components: [test]
+requires: [console]
+test:
+  cases: [runtime_errors, overlapping_copy]
+  backends: [host, unicorn, serial]
+```
 
 典型错误：`sources: main.c` 不是列表，校验返回 `ECOS_SCHEMA_INVALID`，
 `field` 为 `/sources`，`actual` 是 `main.c`，`expected` 是 `array`。

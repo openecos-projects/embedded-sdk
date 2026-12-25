@@ -1,4 +1,6 @@
+#ifndef ECOS_TEST_HOST
 #include "ecos/bsp/console.h"
+#endif
 #include "ecos/error.h"
 #include "ecos/test.h"
 #include <stdio.h>
@@ -36,8 +38,10 @@ int main(void)
         .cases = cases, .count = sizeof(cases) / sizeof(cases[0])
     };
     ecos_test_summary_t summary;
+#ifndef ECOS_TEST_HOST
     if (bsp_console_init() != ECOS_OK)
         return 1;
+#endif
     int result = ecos_test_run(&suite, NULL, report, NULL, &summary);
     printf("ECOS_TEST END passed=%u failed=%u skipped=%u result=%d\n",
            (unsigned)summary.passed, (unsigned)summary.failed, (unsigned)summary.skipped, result);

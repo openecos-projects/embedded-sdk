@@ -12,7 +12,7 @@
 | 开发自动化工具 | 第 5～6 章 | 运行协议、执行器、失败路径测试 |
 | 复核他人的结果 | 第 7～8 章、[证据规则](validation.md) | 可复测记录、覆盖边界、恢复与复测结论 |
 
-第 1～3 章使用当前 CLI。第 4 章介绍如何开发新用例，第 5 章区分已提供的 [C 测试组件](../../components/test/README.md) 与后续规划。第 6 章为协议草案。当前没有 `ecos test` 命令或自动控制仪器的功能。
+第 1～3 章使用当前 CLI。第 4 章介绍如何开发新用例，第 5 章区分已提供的 [C 测试组件](../../components/test/README.md) 与后续规划。第 6 章为双向协议草案。现有 [ecos test](../cli.md#71-测试套件) 支持单向串口采集，仪器仍需独立控制。
 
 ## 1. 先确定测什么
 
@@ -184,7 +184,7 @@ requires: [console]
 
 ## 5. 测试框架现状与规划
 
-本章的 C 组件和 [test-smoke 示例](../../examples/validation/test-smoke/README.md) 在手册初版基线之后加入。用 `ecos component describe test` 确认所选 SDK 含此组件。当前可用 `ecos project create test-smoke --board starrysky-t2-pico` 创建工程。下表其余三项仍在规划中。
+本章的 C 组件和 [test-smoke 示例](../../examples/validation/test-smoke/README.md) 在手册初版基线之后加入。用 `ecos component describe test` 确认所选 SDK 含此组件。使用 `ecos test list --board t2-pico` 查询兼容套件，使用 `ecos test run test-smoke --backend host` 执行宿主测试。下表的硬件验证公共组件与 CoreMark 仍在规划中。
 
 | 模块 | 规划职责 | 边界 |
 | --- | --- | --- |
@@ -195,14 +195,14 @@ requires: [console]
 
 第一版用 `ecos-example.yml` 描述可构建的板级测试，用例 ID 与镜像可一对多对应。先复用现有工程模型。待明确测试特有字段后再评估独立清单。通用软件单元测试无需伪造 Board。
 
-建议 CLI 分为 `ecos test list`、`ecos test build`、`ecos test run`。列出计划时同时显示缺失条件，构建不连接设备，执行前核对工位和镜像。默认执行不包含自动烧录、解除保护、介质写入、扫频、全 RAM 覆盖或电源控制。
+`ecos test list` 按[测试声明](../schemas.md#example-v1)筛选。`ecos test build` 创建可复用工程。`ecos test run` 可以执行 Host、Unicorn 或采集串口，校验 CASE 与 END，输出 JSON 和 JUnit XML。工位、镜像身份和授权仍由操作者核对。命令不会自动烧录。
 
 ### 5.1 建议实施顺序和验收条件
 
 | 阶段 | 本轮交付 | 独立验收 |
 | --- | --- | --- |
 | P1-00A | 已提供 C 测试库、宿主自测与裸机示例 | 正常、断言失败、前置失败和清理路径可重复，交叉编译通过，未启用测试的固件摘要不变 |
-| P1-00B | CLI 测试发现、构建、执行和报告 | 正确筛选板卡，缺能力的反例被拒绝。用模拟数据回放成功、超时和协议异常，默认不操作硬件 |
+| P1-00B | 已提供 CLI 测试发现、构建、执行和报告 | 正确筛选板卡，缺能力的反例被拒绝。用模拟数据回放成功、超时和协议异常，默认不操作硬件 |
 | P1-00C | 通用 Timer IRQ、UART 回显、GPIO 功能用例 | 按兼容范围分别构建。用例能在不修改芯片常量的情况下复用，有实物时按板独立签收 |
 | P1 核心模块 | RISC-V 架构、时间、超时、异常及运行时 | 每个新增契约同时提交正反例。时基形成后复测回绕、换频与超时恢复 |
 | 后续专项 | 工位自动化、性能测试和 CoreMark | 固定条件下可从原始记录复算指标，危险测试有独立的授权与恢复验证 |

@@ -187,9 +187,7 @@ python3 tools/install.py --skip-wlink
 
 ### 更新已安装 CLI 的内置清单
 
-全局 `ecos` 使用主机级安装中的 Python 包和工具链清单；修改 SDK checkout 中的 JSON
-不会自动更新该副本。更新到修复 CH32V103 ISA/ABI 声明的代码后，应从此 checkout
-重跑安装器以刷新 CLI（PowerShell 将 `python3` 换为 `python`）：
+全局 `ecos` 使用主机级安装中的 Python 包、Schema 和工具链清单，源码 checkout 的变更不会自动同步到该副本。如果 `python3 tools/ecos.py --sdk . test list` 正常，但全局 `ecos` 无法识别 `test` 命令或 Example 的 `test` 字段，请从当前 checkout 刷新 CLI（PowerShell 将 `python3` 换为 `python`）：
 
 ```bash
 python3 tools/install.py --skip-toolchain --skip-wlink --shell none

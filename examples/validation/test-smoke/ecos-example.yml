@@ -3,3 +3,6 @@ name: test-smoke
 sources: [main.c]
 components: [test]
 requires: [console]
+test:
+  cases: [runtime_errors, overlapping_copy]
+  backends: [host, unicorn, serial]

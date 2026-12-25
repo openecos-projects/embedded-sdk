@@ -18,6 +18,7 @@ ROOT_COMMANDS = (
     "sdk",
     "toolchain",
     "project",
+    "test",
     "board",
     "target",
     "component",
@@ -65,6 +66,16 @@ _ecos_complete() {{
         candidates="{sdks}"
     elif [[ "$cmd" == "project" && $COMP_CWORD -eq 2 ]]; then
         candidates="{projects}"
+    elif [[ "$cmd" == "test" && $COMP_CWORD -eq 2 ]]; then
+        candidates="list build run"
+    elif [[ "$cmd" == "test" && "${{COMP_WORDS[COMP_CWORD-1]}}" == "--backend" ]]; then
+        candidates="host unicorn serial"
+    elif [[ "$cmd" == "test" && "$cur" == -* ]]; then
+        candidates="--board --backend --format --help"
+        case "$sub" in
+            build) candidates+=" --project --path --dry-run" ;;
+            run) candidates+=" --project --port --timeout --junit --dry-run" ;;
+        esac
     elif [[ "$cmd" == "schema" && $COMP_CWORD -eq 2 ]]; then
         candidates="{schemas}"
     elif [[ "$cmd" == "schema" && ( "$sub" == "describe" || "$sub" == "validate" ) && $COMP_CWORD -eq 3 ]]; then
@@ -145,6 +156,16 @@ _ecos() {{
         candidates=({sdks})
     elif [[ "$words[2]" == "project" && $CURRENT -eq 3 ]]; then
         candidates=({projects})
+    elif [[ "$words[2]" == "test" && $CURRENT -eq 3 ]]; then
+        candidates=(list build run)
+    elif [[ "$words[2]" == "test" && "$words[CURRENT-1]" == "--backend" ]]; then
+        candidates=(host unicorn serial)
+    elif [[ "$words[2]" == "test" && "$PREFIX" == -* ]]; then
+        candidates=(--board --backend --format --help)
+        case "$words[3]" in
+            build) candidates+=(--project --path --dry-run) ;;
+            run) candidates+=(--project --port --timeout --junit --dry-run) ;;
+        esac
     elif [[ "$words[2]" == "schema" && $CURRENT -eq 3 ]]; then
         candidates=({schemas})
     elif [[ "$words[2]" == "schema" && ( "$words[3]" == "describe" || "$words[3]" == "validate" ) && $CURRENT -eq 4 ]]; then
@@ -240,6 +261,16 @@ def _fish() -> str:
 {toolchain_lines}
 {sdk_lines}
 {project_lines}
+complete -c ecos -f -n '__fish_seen_subcommand_from test' -a 'list build run'
+complete -c ecos -f -n '__fish_seen_subcommand_from test' -l backend -a 'host unicorn serial' -r
+complete -c ecos -f -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from build run' -l dry-run
+complete -c ecos -f -n '__fish_seen_subcommand_from test' -l board -r
+complete -c ecos -f -n '__fish_seen_subcommand_from test' -l format -a 'text json'
+complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from build' -l path -r
+complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from run' -l project -r
+complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from run' -l junit -r
+complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from run' -l timeout -r
+complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from run' -l port -r
 {resource_lines}
 {schema_lines}
 {completion_lines}
@@ -318,6 +349,15 @@ Register-ArgumentCompleter -Native -CommandName ecos -ScriptBlock {{
         $candidates = @({sdks})
     }} elseif ($command -eq 'project' -and $words.Count -le 3) {{
         $candidates = @({projects})
+    }} elseif ($command -eq 'test' -and $words.Count -le 3) {{
+        $candidates = @('list', 'build', 'run')
+    }} elseif ($command -eq 'test') {{
+        $candidates = @('--board', '--backend', '--format', '--help')
+        if ($subcommand -eq 'build') {{ $candidates += @('--project', '--path', '--dry-run') }}
+        if ($subcommand -eq 'run') {{ $candidates += @('--project', '--port', '--timeout', '--junit', '--dry-run') }}
+        if ($words[-2] -eq '--backend' -or $words[-1] -eq '--backend') {{
+            $candidates = @('host', 'unicorn', 'serial')
+        }}
     }} elseif ($command -eq 'schema' -and $words.Count -le 3) {{
         $candidates = @({schemas})
     }} elseif ($command -eq 'schema' -and $subcommand -in @('describe', 'validate') -and $words.Count -le 4) {{

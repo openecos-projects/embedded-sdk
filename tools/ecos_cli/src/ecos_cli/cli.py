@@ -34,6 +34,7 @@ CONTRACT_VERSION = __schema_version__
 
 class ExitCode(IntEnum):
     OK = 0
+    TEST_FAILURE = 1
     USAGE = 2
     CONFIG = 3
     UNSUPPORTED = 4
@@ -1645,6 +1646,69 @@ def run_project(argv: Sequence[str], sdk_context: SdkContext) -> int:
         return _project_error(command, args.output_format, exc)
 
 
+def run_test(argv: Sequence[str], sdk_context: SdkContext) -> int:
+    from .testing import protocol, runner
+
+    parser = EcosArgumentParser(prog="ecos test", description="Discover, build or run opt-in test suites.")
+    runner.options(parser)
+    command = f"test.{argv[0]}" if argv else "test"
+    try:
+        args = parser.parse_args(list(argv))
+        runner.check_options(args)
+    except (UsageError, runner.OptionsError) as exc:
+        return emit_error(command, _requested_output_format(argv), "ECOS_USAGE_INVALID_ARGUMENTS",
+                          str(exc), ExitCode.USAGE)
+
+    data = {"suite": getattr(args, "suite", None) or "project", "backend": args.backend,
+            "sdk": {"id": sdk_context.sdk_id, "version": sdk_context.version}}
+    diagnostics = []
+    code = ExitCode.OK
+    try:
+        if args.action == "list":
+            data = runner.discover(sdk_context, args)
+        else:
+            runner.execute(sdk_context, args, data)
+            if data.get("result"):
+                code = ExitCode.TEST_FAILURE
+                diagnostics.append(diagnostic("ECOS_TEST_FAILED", "error",
+                                              "test cases failed or all cases were skipped"))
+    except runner.CONFIG_ERRORS as exc:
+        code = ExitCode.CONFIG
+        data["error"] = str(exc)
+    except runner.TOOL_ERRORS as exc:
+        code = ExitCode.EXTERNAL_TOOL
+        data["error"] = str(exc)
+    if "error" in data:
+        diagnostics.append(diagnostic("ECOS_TEST_INVALID" if code == ExitCode.CONFIG else "ECOS_TEST_EXECUTION_FAILED",
+                                      "error", data["error"]))
+    if args.action == "run" and args.junit and not args.dry_run:
+        try:
+            protocol.write_junit(args.junit, data)
+            data["junit"] = str(args.junit)
+        except OSError as exc:
+            code = ExitCode.EXTERNAL_TOOL
+            diagnostics.append(diagnostic("ECOS_TEST_REPORT_FAILED", "error", str(exc)))
+    if args.format == "json":
+        emit_json(envelope(command, "error" if code else "ok", data, diagnostics))
+    else:
+        if args.action == "list" and not code:
+            for suite in data["suites"]:
+                print(f"{suite['name']}  backends={','.join(suite['backends'])}  "
+                      f"cases={','.join(suite['cases'])}  boards={','.join(suite['supported_boards'])}")
+            if not data["suites"]:
+                print("No compatible test suites")
+        elif data.get("dry_run") and not code:
+            print(f"Plan: {args.action} {data['suite']} ({data['backend']}) "
+                  f"cases={','.join(data['expected'])} board={data.get('board') or '-'}")
+        elif args.action == "build" and not code:
+            print(f"Built {data['suite']}: {data['path']}")
+        elif data.get("output"):
+            print(data["output"].rstrip())
+        for item in diagnostics:
+            ConsoleProgress().error(f"[{item['code']}] {item['message']}")
+    return int(code)
+
+
 def print_help() -> None:
     print("ECOS Embedded SDK Command-Line Tool")
     print()
@@ -1665,6 +1729,7 @@ def print_help() -> None:
     print("  driver list|describe             Inspect public Driver dependencies")
     print("  device list|describe             Inspect Device Driver bus dependencies")
     print("  schema list|describe|validate    Inspect and check manifest schemas")
+    print("  test list|build|run               Discover, build and execute test suites")
     print("  project list                     List SDK examples and compatible Boards")
     print("  project create EXAMPLE           Create a project from an SDK example")
     print("  project info                     Inspect the selected project state")
@@ -1765,20 +1830,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 suggestion="Run 'ecos sdk current' to inspect SDK selection.",
             )
         return run_toolchain(command_args, context)
-    if command == "project":
+    if command in {"project", "test"}:
         try:
             context = SdkResolver(
                 checkout_hint=Path(__file__).resolve().parents[4]
             ).resolve(explicit=sdk_selector, project=_project_hint(command_args))
         except SdkResolutionError as exc:
             return emit_error(
-                "project",
+                command,
                 _requested_output_format(command_args),
                 "ECOS_SDK_RESOLUTION_FAILED",
                 str(exc),
                 ExitCode.CONFIG,
                 suggestion="Run 'ecos sdk current' to inspect SDK selection.",
             )
+        if command == "test":
+            return run_test(command_args, context)
         return run_project(command_args, context)
     if command in {"board", "target", "component", "driver", "device"}:
         try:

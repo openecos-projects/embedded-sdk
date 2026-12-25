@@ -21,6 +21,7 @@
 
 | 任务 | 入口 |
 | --- | --- |
+| 自动执行测试 | [ecos test 命令](cli.md#71-测试套件) · [test-smoke 示例](../examples/validation/test-smoke/README.md) |
 | 编写跨板测试 | [测试与实板验证开发手册](hardware/development-guide-v4.md) · [十二类测试规程](hardware/test-cases-v4.md) |
 | 准备设备和记录结果 | [硬件验收索引](hardware/README.md) · [实机清单](hardware/board-checklist.md) · [可选 RTL 验证](hardware/rtl-checklist.md) · [证据等级](hardware/validation.md) |
 | 复现固件和准备发布 | [可重复构建](reproducible-builds.md) · [版本与发布流程](versioning.md) · [旧版本资料](versioning.md#历史资料) |
