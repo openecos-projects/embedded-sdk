@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from .. import artifacts, build, configuration, monitoring, project, project_model
-from . import backends, protocol
+from . import backends, protocol, uart_echo
 
 
 class OptionsError(ValueError):
@@ -22,7 +22,7 @@ def options(parser):
         cmd = actions.add_parser(name, help=help_text, description=help_text)
         cmd.add_argument("--format", choices=("text", "json"), default="text")
         cmd.add_argument("--board", help="Board ID or alias")
-        cmd.add_argument("--backend", choices=("host", "unicorn", "serial"))
+        cmd.add_argument("--backend", choices=("host", "unicorn", "serial", "uart-echo"))
         if name == "list":
             continue
         cmd.add_argument("--dry-run", action="store_true", help="validate the plan without writing or executing")
@@ -32,7 +32,7 @@ def options(parser):
             cmd.add_argument("--path", type=Path, help="parent of a new suite directory (default: cwd)")
         else:
             cmd.add_argument("--timeout", type=float, default=10, help="execution or capture seconds")
-            cmd.add_argument("--port", help="explicit serial device for passive capture")
+            cmd.add_argument("--port", help="explicit port (serial reads only, uart-echo sends a test pattern)")
             cmd.add_argument("--junit", type=Path, help="write a new JUnit XML file")
 
 
@@ -50,11 +50,11 @@ def check_options(args):
     if args.action == "run":
         if not math.isfinite(args.timeout) or not 0 < args.timeout <= 86400:
             raise OptionsError("--timeout must be positive and at most 86400 seconds")
-        if args.backend == "serial":
+        if args.backend in ("serial", "uart-echo"):
             if not args.project or not args.port or not args.port.strip():
-                raise OptionsError("serial capture requires --project and --port")
+                raise OptionsError(f"{args.backend} requires --project and --port")
         elif args.port is not None:
-            raise OptionsError("--port requires --backend serial")
+            raise OptionsError("--port requires --backend serial or uart-echo")
         if args.junit and (args.junit.exists() or not args.junit.parent.is_dir()):
             raise OptionsError("--junit requires a new file in an existing directory")
     if args.backend != "host" and not (args.project or args.board):
@@ -114,6 +114,8 @@ def _prepare(context, args, parent, data):
             f"{example['name']} does not declare a {args.backend} test suite"
         )
     data["expected"] = contract["cases"]
+    if "observations" in contract:
+        data["expected_observations"] = contract["observations"]
     if args.dry_run:
         if args.action == "build" or args.project:
             data["path"] = str(root)
@@ -157,7 +159,7 @@ def _prepare(context, args, parent, data):
         data["path"] = str(root)
     data["images"] = {key: manifest["files"][key]["sha256"] for key in ("elf", "bin", "hex")
                       if key in manifest["files"]}
-    if args.backend == "serial":
+    if args.backend in ("serial", "uart-echo"):
         return root
     return root / manifest["files"]["elf"]["path"]
 
@@ -173,6 +175,8 @@ def execute(context, args, data):
         code = None
         if args.backend == "serial":
             _capture(context, path, args, data)
+        elif args.backend == "uart-echo":
+            uart_echo.capture(context, path, args, data)
         else:
             run = backends.run_host if args.backend == "host" else backends.run_unicorn
             code, raw = run(path, args.timeout)
@@ -180,7 +184,7 @@ def execute(context, args, data):
             if len(raw) > protocol.MAX_OUTPUT:
                 raise ValueError("test output exceeds 64 KiB")
             data["output"] = raw.decode("utf-8")
-    data.update(protocol.evaluate(data["expected"], data["output"], code))
+    data.update(protocol.evaluate(data["expected"], data["output"], code, data.get("expected_observations")))
 
 
 CONFIG_ERRORS = (project.ProjectError, project_model.ProjectModelError, configuration.ConfigurationError,

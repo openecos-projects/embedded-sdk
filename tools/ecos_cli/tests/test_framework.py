@@ -71,7 +71,7 @@ class ProtocolTest(unittest.TestCase):
                 schema_contract.validate_manifest("example", manifest, Path("ecos-example.yml"))
         for shell in completion.SUPPORTED_SHELLS:
             text = completion.generate(shell)
-            for option in ("test", "backend", "unicorn", "junit"):
+            for option in ("test", "backend", "unicorn", "uart-echo", "junit"):
                 self.assertIn(option, text)
 
     def test_host_timeout(self):
@@ -81,7 +81,7 @@ class ProtocolTest(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["timeout"], 1)
 
 
-class TestFrameworkTest(unittest.TestCase):
+class CliCase(unittest.TestCase):
     def setUp(self):
         workspace = SDK / "testdir"
         workspace.mkdir(exist_ok=True)
@@ -100,6 +100,8 @@ class TestFrameworkTest(unittest.TestCase):
         self.assertEqual(response["status"], "error" if code else "ok")
         return response["data"]
 
+
+class TestFrameworkTest(CliCase):
     def test_dry_run_leaves_no_outputs(self):
         plan = self.cli("test", "build", "test-smoke", "--board", "t2-pico", "--dry-run")
         self.assertTrue(plan["dry_run"])

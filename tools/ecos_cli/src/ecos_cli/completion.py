@@ -69,7 +69,7 @@ _ecos_complete() {{
     elif [[ "$cmd" == "test" && $COMP_CWORD -eq 2 ]]; then
         candidates="list build run"
     elif [[ "$cmd" == "test" && "${{COMP_WORDS[COMP_CWORD-1]}}" == "--backend" ]]; then
-        candidates="host unicorn serial"
+        candidates="host unicorn serial uart-echo"
     elif [[ "$cmd" == "test" && "$cur" == -* ]]; then
         candidates="--board --backend --format --help"
         case "$sub" in
@@ -159,7 +159,7 @@ _ecos() {{
     elif [[ "$words[2]" == "test" && $CURRENT -eq 3 ]]; then
         candidates=(list build run)
     elif [[ "$words[2]" == "test" && "$words[CURRENT-1]" == "--backend" ]]; then
-        candidates=(host unicorn serial)
+        candidates=(host unicorn serial uart-echo)
     elif [[ "$words[2]" == "test" && "$PREFIX" == -* ]]; then
         candidates=(--board --backend --format --help)
         case "$words[3]" in
@@ -262,7 +262,7 @@ def _fish() -> str:
 {sdk_lines}
 {project_lines}
 complete -c ecos -f -n '__fish_seen_subcommand_from test' -a 'list build run'
-complete -c ecos -f -n '__fish_seen_subcommand_from test' -l backend -a 'host unicorn serial' -r
+complete -c ecos -f -n '__fish_seen_subcommand_from test' -l backend -a 'host unicorn serial uart-echo' -r
 complete -c ecos -f -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from build run' -l dry-run
 complete -c ecos -f -n '__fish_seen_subcommand_from test' -l board -r
 complete -c ecos -f -n '__fish_seen_subcommand_from test' -l format -a 'text json'
@@ -356,7 +356,7 @@ Register-ArgumentCompleter -Native -CommandName ecos -ScriptBlock {{
         if ($subcommand -eq 'build') {{ $candidates += @('--project', '--path', '--dry-run') }}
         if ($subcommand -eq 'run') {{ $candidates += @('--project', '--port', '--timeout', '--junit', '--dry-run') }}
         if ($words[-2] -eq '--backend' -or $words[-1] -eq '--backend') {{
-            $candidates = @('host', 'unicorn', 'serial')
+            $candidates = @('host', 'unicorn', 'serial', 'uart-echo')
         }}
     }} elseif ($command -eq 'schema' -and $words.Count -le 3) {{
         $candidates = @({schemas})

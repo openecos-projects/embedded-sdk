@@ -399,11 +399,11 @@ Windows 默认受管 wlink 使用 x86 构建，兼容常见的 WCH WDM 驱动；
 ### 7.1 测试套件
 
 ```text
-ecos test list [--board ID] [--backend host|unicorn|serial] [--format text|json]
-ecos test build NAME [--board ID] [--backend host|unicorn|serial] [--path PARENT]
-ecos test build --project DIR [--backend unicorn|serial]
+ecos test list [--board ID] [--backend host|unicorn|serial|uart-echo] [--format text|json]
+ecos test build NAME [--board ID] [--backend host|unicorn|serial|uart-echo] [--path PARENT]
+ecos test build --project DIR [--backend unicorn|serial|uart-echo]
 ecos test run NAME [--board ID] [--backend host|unicorn] [--timeout SECONDS] [--junit FILE]
-ecos test run --project DIR [--backend host|unicorn|serial] [--port PORT] [--timeout SECONDS] [--junit FILE]
+ecos test run --project DIR [--backend host|unicorn|serial|uart-echo] [--port PORT] [--timeout SECONDS] [--junit FILE]
 ```
 
 所有子命令都支持 `--format json`。`build` 与 `run` 可加 `--dry-run` 预览，校验选择及现有运行镜像，不创建目录、编译、执行、打开串口或写报告。预演不能确认实际端口或环境依赖是否可用。`NAME` 是在 [Example 清单](schemas.md#example-v1)声明了 `test` 的套件名。`list` 校验清单和能力，支持板卡别名，不检查工位和工具安装状态。`--board` 筛选兼容套件，`supported_boards` 仍列出该套件支持的全部板卡。普通示例不会自动执行。
@@ -421,6 +421,9 @@ ecos test run test-smoke --board t2-pico --backend unicorn
 | `host` | 编译应用 C 源码、`components/test/src/test.c`、`components/core/src/error.c`，使用宿主 libc，定义 `ECOS_TEST_HOST=1` | 需要 C11 编译器，`CC` 指定单个可执行文件，否则查找 cc、gcc、clang。读取应用 `include_dirs` 与 `defines`，不自动链接其他 SDK 组件。`run` 即使指定工程也会重新编译。仅执行可信源码 |
 | `unicorn` | 将验证过的 RISC-V ELF 装入运行地址，从 `main` 执行，替代 `bsp_console_init` 与 `ecos_stdio_write` | 需要 CLI 所用 Python 可导入 `unicorn`，已验证 2.1.4。最多 1000 万条指令、64 MiB 映射页和位于 `0x50000000` 的独立 64 KiB 栈。应用必须返回并提供相关符号。无复位流程、MMIO 或真实 UART 验证 |
 | `serial` | `build` 仅构建固件。`run` 使用 Board 的监视器配置，在整个窗口内只读采集 | `run` 必须显式指定 `--project DIR --backend serial --port PORT`。需自行确认已加载的镜像、端口、复位和接线。无自动烧录、复位命令或身份握手，`device_identity_verified` 为 `false` |
+| `uart-echo` | `build` 仅构建。`run` 在专用串口等待 READY，主动发送 START 和 4096 字节图案 | 必须显式指定 `--project DIR --backend uart-echo --port PORT`，先核实镜像、接线及独占端口。详见 [UART 回显规程](../examples/validation/validate-uart-echo/README.md) |
+
+[硬件验证用例](../components/validation/README.md)在构建和执行时都需明确选择声明的后端，例如 `ecos test build validate-timer-irq --board t2-pico --backend serial`。声明了 `observations` 的套件成功时还要逐项匹配首条 CASE 前的 `ECOS_OBS`。UART 二进制载荷单独比较，原始字节以十六进制保存在 JSON 的 `data.echo.capture_hex`。
 
 **结果**。`--timeout` 对执行或串口采集生效，默认 10 秒，范围 `(0, 86400]`，不计固件构建。输出最多 64 KiB，按 UTF-8 和完整行解析。每个 `ECOS_TEST CASE` 必须按声明顺序出现一次，唯一的 `ECOS_TEST END` 须与通过、失败、跳过的数量一致。宿主进程或模拟 `main` 的返回值还须与结束行匹配。重复、乱序、超时、截断、错误摘要和过期工程均不会通过。
 

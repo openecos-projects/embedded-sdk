@@ -1,0 +1,17 @@
+schema: 1
+name: validate-gpio
+sources:
+  - main.c
+components:
+  - test
+  - validation
+  - driver-gpio
+requires:
+  - console
+  - gpio-demo
+test:
+  cases:
+    - gpio_cycle
+  observations: [idle, active, restored]
+  backends:
+    - serial

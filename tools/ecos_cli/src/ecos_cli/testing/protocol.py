@@ -11,14 +11,21 @@ END = re.compile(r"ECOS_TEST END passed=([0-9]+) failed=([0-9]+) skipped=([0-9]+
 MAX_OUTPUT = 65536
 
 
-def evaluate(expected: list[str], output: str, returncode: int | None) -> dict:
+def evaluate(expected: list[str], output: str, returncode: int | None,
+             observations: list[str] | None = None) -> dict:
     """Serial has no process return code. Never accept a matching substring alone."""
     if not output.endswith("\n"):
         raise ValueError("incomplete final test line")
     cases = []
     end = None
+    observed = []
     for line in output.split("\n"):
         line = line.rstrip("\r")
+        if observations is not None and "ECOS_OBS" in line:
+            if cases or not line.startswith("ECOS_OBS "):
+                raise ValueError("misplaced observation record")
+            observed.append(line[len("ECOS_OBS "):])
+            continue
         if "ECOS_TEST " in line and not line.startswith("ECOS_TEST "):
             raise ValueError("unexpected prefix before test record")
         if not line.startswith("ECOS_TEST"):
@@ -44,7 +51,10 @@ def evaluate(expected: list[str], output: str, returncode: int | None) -> dict:
         raise ValueError("END disagrees with observed cases")
     if returncode is not None and returncode != result:
         raise ValueError(f"process returned {returncode}, expected {result}")
-    return {"cases": cases, "passed": counts["PASS"], "failed": counts["FAIL"],
+    if observations is not None and not counts["FAIL"] and counts["PASS"] and observed != observations:
+        raise ValueError("observations do not match the declared sequence")
+    return {**({"observations": observed} if observations is not None else {}),
+            "cases": cases, "passed": counts["PASS"], "failed": counts["FAIL"],
             "skipped": counts["SKIP"], "result": result if counts["PASS"] else 1}
 
 

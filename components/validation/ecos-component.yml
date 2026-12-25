@@ -1,0 +1,10 @@
+schema: 1
+id: validation
+name: ECOS Hardware Validation
+cmake_target: ecos::validation::runner
+sources:
+  - src/validation.c
+include_dirs:
+  - include
+dependencies:
+  - test

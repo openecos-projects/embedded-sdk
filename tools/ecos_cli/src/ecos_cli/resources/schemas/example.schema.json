@@ -19,7 +19,8 @@
       "required": ["cases", "backends"],
       "properties": {
         "cases": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/selection"}},
-        "backends": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["host", "unicorn", "serial"]}}
+        "observations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/selection"}},
+        "backends": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["host", "unicorn", "serial", "uart-echo"]}}
       }
     },
     "unsupported_boards": {"$ref": "#/$defs/selections"}

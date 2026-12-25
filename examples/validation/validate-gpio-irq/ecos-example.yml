@@ -1,0 +1,22 @@
+schema: 1
+name: validate-gpio-irq
+sources:
+  - main.c
+components:
+  - test
+  - validation
+  - driver-gpio
+  - driver-gpio-interrupt
+  - driver-interrupt
+requires:
+  - console
+  - gpio-demo
+# USER on GPIOB6 supports polling only.
+unsupported_boards:
+  - starrysky-t2-pico
+test:
+  cases:
+    - gpio_edges
+  observations: [edges-20]
+  backends:
+    - serial

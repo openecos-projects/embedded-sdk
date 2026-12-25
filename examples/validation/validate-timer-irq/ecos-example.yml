@@ -1,0 +1,18 @@
+schema: 1
+name: validate-timer-irq
+sources:
+  - main.c
+components:
+  - test
+  - validation
+  - driver-timer
+  - driver-timer-interrupt
+  - driver-interrupt
+requires:
+  - console
+test:
+  cases:
+    - timer_irq
+  observations: [round-1.tick-1, round-1.tick-2, round-1.tick-3, round-2.tick-1, round-2.tick-2, round-2.tick-3]
+  backends:
+    - serial

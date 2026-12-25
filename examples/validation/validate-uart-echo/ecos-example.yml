@@ -1,0 +1,15 @@
+schema: 1
+name: validate-uart-echo
+sources:
+  - main.c
+components:
+  - test
+  - validation
+  - driver-uart
+requires:
+  - console
+test:
+  cases:
+    - uart_echo
+  backends:
+    - uart-echo

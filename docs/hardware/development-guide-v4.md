@@ -155,14 +155,17 @@ printf '采集目录 %s，退出码 %s\n' "$sample" "$rc"
 
 先写用例卡，再写固件。每张卡包含 ID、要证明的行为、前置资源、输入及次数、起止事件、观测点、阈值、停止条件、恢复动作、证据文件。原样示例用于演示，有限次数和自动化版本使用独立名称，避免改变现有用户示例。
 
-例如拟新增 `examples/validation/timer/irq/`，目录包含 `CMakeLists.txt`、`main.c`、`ecos-example.yml`、`README.md`。沿用[现有工程入口](../../examples/peripherals/timer/interrupt/CMakeLists.txt)，避免 Windows 中文路径中的目标文件名问题。以下为拟议清单，尚未注册。
+以 [validate-timer-irq](../../examples/validation/validate-timer-irq/README.md) 为例，保留应用根目录的 `CMakeLists.txt`，避免 Windows 中文路径中的目标文件名问题。可直接使用 `ecos test build validate-timer-irq --board t2-pico --backend serial`。以下摘录省略了[完整清单](../../examples/validation/validate-timer-irq/ecos-example.yml)中的六条 `observations`。
 
 ```yaml
 schema: 1
-name: validation-timer-irq
+name: validate-timer-irq
 sources: [main.c]
-components: [driver-timer, driver-timer-interrupt, driver-interrupt]
+components: [test, validation, driver-timer, driver-timer-interrupt, driver-interrupt]
 requires: [console]
+test:
+  cases: [timer_irq]
+  backends: [serial]
 ```
 
 组件已引入 `timer`、`timer-interrupt` 和 `interrupt`。通用用例不要求 `plic`。专门验证 PLIC 优先级、阈值和仲裁时另建子项，确认 PFIC 板被正确排除。需要 GPIO 打点时单独声明 GPIO 驱动、可测引脚和接线，保留基础用例。
@@ -184,12 +187,12 @@ requires: [console]
 
 ## 5. 测试框架现状与规划
 
-本章的 C 组件和 [test-smoke 示例](../../examples/validation/test-smoke/README.md) 在手册初版基线之后加入。用 `ecos component describe test` 确认所选 SDK 含此组件。使用 `ecos test list --board t2-pico` 查询兼容套件，使用 `ecos test run test-smoke --backend host` 执行宿主测试。下表的硬件验证公共组件与 CoreMark 仍在规划中。
+本章的 C 组件和 [test-smoke 示例](../../examples/validation/test-smoke/README.md) 在手册初版基线之后加入。用 `ecos component describe test` 确认所选 SDK 含此组件。使用 `ecos test list --board t2-pico` 查询兼容套件，使用 `ecos test run test-smoke --backend host` 执行宿主测试。[硬件验证组件与工位操作](../../components/validation/README.md)列出四个有限轮次工程。CoreMark 仍在规划中。
 
 | 模块 | 规划职责 | 边界 |
 | --- | --- | --- |
 | `components/test/` | C 用例注册、断言、前后置动作、结果回调 | 允许裸机静态分配，不强制 UART、堆、Shell 或 RTOS |
-| `components/validation/` | 数据图案、序号、校验、计数、硬件测试协议 | 复用 SDK 时间服务和驱动，避免复制时钟与引脚配置 |
+| `components/validation/` | 单用例执行、清理、结果输出与轮询上限 | 应用通过公开驱动施加或读取激励，主机独立限时 |
 | `components/coremark/` | 基准程序和移植层 | 单独按上游版本、许可及有效性规则管理 |
 | `tools/ecos_cli/src/ecos_cli/testing/` | 发现、计划、执行、超时、证据及报告 | 复用项目解析和制品校验。Host、模拟器、串口分别实现 |
 
@@ -203,13 +206,15 @@ requires: [console]
 | --- | --- | --- |
 | P1-00A | 已提供 C 测试库、宿主自测与裸机示例 | 正常、断言失败、前置失败和清理路径可重复，交叉编译通过，未启用测试的固件摘要不变 |
 | P1-00B | 已提供 CLI 测试发现、构建、执行和报告 | 正确筛选板卡，缺能力的反例被拒绝。用模拟数据回放成功、超时和协议异常，默认不操作硬件 |
-| P1-00C | 通用 Timer IRQ、UART 回显、GPIO 功能用例 | 按兼容范围分别构建。用例能在不修改芯片常量的情况下复用，有实物时按板独立签收 |
+| P1-00C | 已提供 Timer IRQ、UART 二进制回显、GPIO 轮询与双边沿 IRQ | 按兼容范围分别构建。用例能在不修改芯片常量的情况下复用，有实物时按板独立签收 |
 | P1 核心模块 | RISC-V 架构、时间、超时、异常及运行时 | 每个新增契约同时提交正反例。时基形成后复测回绕、换频与超时恢复 |
 | 后续专项 | 工位自动化、性能测试和 CoreMark | 固定条件下可从原始记录复算指标，危险测试有独立的授权与恢复验证 |
 
 这张表供开发排期使用。已有 `project`、`build`、`monitor` 流程可先用于板卡验证，无需等候新框架。
 
-## 6. 主机与板端协议设计建议（未实现）
+## 6. 通用双向工位协议设计建议
+
+现有 `serial` 只采集文本。`uart-echo` 独立实现[定长回显握手](../../examples/validation/validate-uart-echo/README.md)，只有该后端向串口写入。以下通用工位协议、设备身份与构建标识校验仍待实现。
 
 面向可双向通信的工位，先定义最小会话。下表是消息语义草案，不是现有固件输出。若使用 ASCII 行传输，协议行使用专属前缀和换行边界，普通日志不得触发状态迁移。
 
