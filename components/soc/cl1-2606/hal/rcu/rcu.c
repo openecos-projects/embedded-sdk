@@ -1,4 +1,5 @@
 #include <stddef.h>
+#include "ecos/arch/riscv.h"
 #include "ecos/hal/rcu.h"
 #include "cl1_2606_transfer.h"
 #include "include/ecos/cl1_2606/clock.h"
@@ -60,15 +61,14 @@ static uint32_t owners;
 
 static inline __attribute__((always_inline)) uint32_t irq_save(void)
 {
-    uint32_t status;
-    __asm__ volatile("csrrci %0, mstatus, 8" : "=r"(status) :: "memory");
-    return status;
+    return ecos_riscv_irq_save();
 }
 
 static inline __attribute__((always_inline)) void irq_restore(uint32_t status)
 {
-    __asm__ volatile("fence iorw, iorw\n\tfence.i" ::: "memory");
-    if (status & 8u) __asm__ volatile("csrsi mstatus, 8" ::: "memory");
+    ecos_riscv_io_fence();
+    ecos_riscv_fence_i();
+    ecos_riscv_irq_restore(status);
 }
 
 static RAM void delay(uint32_t ticks)
@@ -80,7 +80,7 @@ static RAM void delay(uint32_t ticks)
 static RAM bool write_checked(volatile uint32_t *reg, uint32_t value)
 {
     *reg = value;
-    __asm__ volatile("fence iorw, iorw" ::: "memory");
+    ecos_riscv_io_fence();
     delay(GUARD_TICKS);
     return *reg == value;
 }

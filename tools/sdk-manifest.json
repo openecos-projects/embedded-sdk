@@ -8,6 +8,7 @@
     "schema_version": "1.0"
   },
   "layout": {
+    "arch": "arch",
     "boards": "boards",
     "components": "components",
     "drivers": "drivers",
@@ -36,6 +37,7 @@
       "README_EN.md",
       "CODE_OF_CONDUCT.md",
       ".agents/skills/ecos-sdk",
+      "arch",
       "components",
       "drivers",
       "hal",
@@ -56,6 +58,7 @@
       "environments/abstract-machine",
       "boards/UserBSP",
       "boards/tests",
+      "arch/riscv/tests",
       "components/LightCoroutine/tests",
       "components/core/tests",
       "components/fcc/tests",

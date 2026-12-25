@@ -13,7 +13,7 @@ sys.path.insert(0, str(SOURCE_ROOT))
 
 from ecos_cli import schema_contract  # noqa: E402
 from ecos_cli.cli import ExitCode, main  # noqa: E402
-from ecos_cli.project_model import ManifestValidationError, _read_manifest  # noqa: E402
+from ecos_cli.project_model import COMPONENT_RESOURCE_NAMES, ManifestValidationError, _read_manifest  # noqa: E402
 from ecos_cli.sdk_manifest import load_manifest, release_paths  # noqa: E402
 
 
@@ -25,15 +25,19 @@ class SchemaContractTest(unittest.TestCase):
         return result, json.loads(output.getvalue())
 
     def test_packaged_contracts_validate_all_current_manifests(self):
+        # Follow CLI component roots, excluding temporary SDKs under testdir/.
+        layout = load_manifest(SDK_ROOT)["layout"]
         roots = (
             ("board", SDK_ROOT / "boards", "ecos-board.yml"),
             ("target", SDK_ROOT / "components/soc", "ecos-soc.yml"),
-            ("component", SDK_ROOT, "ecos-component.yml"),
+            *(("component", SDK_ROOT / layout[name], "ecos-component.yml")
+              for name in COMPONENT_RESOURCE_NAMES if name in layout),
             ("example", SDK_ROOT / "examples", "ecos-example.yml"),
         )
         for kind, root, filename in roots:
             paths = list(root.rglob(filename))
-            self.assertTrue(paths, kind)
+            if "environments" not in layout or root != SDK_ROOT / layout["environments"]:
+                self.assertTrue(paths, root)
             for path in paths:
                 with self.subTest(kind=kind, path=path):
                     self.assertTrue(schema_contract.validate_file(kind, path)["valid"])

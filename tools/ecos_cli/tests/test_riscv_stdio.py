@@ -14,13 +14,34 @@ from ecos_cli import toolchain
 @unittest.skipUnless(importlib.util.find_spec("unicorn") and importlib.util.find_spec("elftools"),
                      "requires Unicorn and pyelftools")
 class RiscVStdioTest(unittest.TestCase):
-    def test_runtime_abis(self):
+    def compiler(self):
         status = toolchain.compatible_installation_status(
             toolchain.load_manifest(), toolchain.default_prefix(), toolchain.detect_host(),
             legacy_roots=(toolchain.legacy_prefix(),),
         )
         if status["state"] != "installed":
             self.skipTest("requires managed RISC-V GCC")
+        return status["compiler"]["path"]
+
+    def test_irq_state(self):
+        compiler = self.compiler()
+        workspace = SDK / "testdir"
+        workspace.mkdir(exist_ok=True)
+        for arch, abi in (("rv32e_zicsr", "ilp32e"), ("rv32imc_zicsr_zifencei", "ilp32"),
+                          ("rv32imac_zicsr_zifencei", "ilp32"), ("rv64i_zicsr", "lp64")):
+            with self.subTest(arch=arch), tempfile.TemporaryDirectory(dir=workspace) as tmp:
+                elf = Path(tmp) / "irq.elf"
+                flags = ["-DTEST_PFIC"] if arch.startswith("rv32imac") else []
+                subprocess.run([
+                    compiler, f"-march={arch}", f"-mabi={abi}", "-Os", "-Wall", "-Wextra", "-Werror",
+                    "-ffreestanding", "-nostdlib", "-Wl,--no-relax,-e,main,-Ttext=0x10000,-z,separate-code",
+                    "-Iarch/riscv/include", "-Icomponents/soc/ch32v103/include", *flags,
+                    "arch/riscv/tests/test_irq.c", "-o", str(elf),
+                ], cwd=SDK, check=True)
+                self.run_elf(elf)
+
+    def test_runtime_abis(self):
+        compiler = self.compiler()
         workspace = SDK / "testdir"
         workspace.mkdir(exist_ok=True)
         tests = {
@@ -41,7 +62,7 @@ class RiscVStdioTest(unittest.TestCase):
                 with self.subTest(arch=arch, test=name), tempfile.TemporaryDirectory(dir=workspace) as tmp:
                     elf = Path(tmp) / f"{name}.elf"
                     subprocess.run([
-                        status["compiler"]["path"], f"-march={arch}", f"-mabi={abi}", "-Os",
+                        compiler, f"-march={arch}", f"-mabi={abi}", "-Os",
                         "-Wall", "-Wextra", "-Werror", "-ffreestanding", "-nostdlib",
                         "-Wl,--no-relax,-e,main,-Ttext=0x10000,-Tdata=0x30000,-z,separate-code",
                         "-Icomponents/libc/include", "-Icomponents/core/include", "-Iboards/include",

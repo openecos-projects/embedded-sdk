@@ -33,6 +33,7 @@ build:
     - startup/early_init.c
   include_dirs:
     - include
+    - ../../../arch/riscv/include
   capability_sources:
     clint:
       - ../cl1-common/hal/clint/clint.c

@@ -154,7 +154,7 @@ test:
   "layout": {
     "boards": "boards", "components": "components", "drivers": "drivers",
     "devices": "devices", "docs": "docs", "examples": "examples",
-    "hal": "hal", "cli": "tools/ecos_cli/src"
+    "arch": "arch", "hal": "hal", "cli": "tools/ecos_cli/src"
   },
   "toolchain": {"id": "xpack-riscv-none-elf-gcc", "release": "15.2.0-1"}
 }
@@ -165,6 +165,7 @@ test:
 | `schema_version`, `sdk_id`, `sdk_version`, `channel` | 必填；清单格式、SDK 身份、版本和开发/发布通道。 |
 | `cli_compatibility` | 必填；可使用的 CLI 主版本和机器接口 schema 版本。 |
 | `layout` | 八类必填资源根路径，允许声明其他资源目录。 |
+| `layout.arch` | 可选。架构组件根目录，当前提供 [arch-riscv](../arch/riscv/README.md)。新增此项的 SDK 需将对应目录纳入发布包。 |
 | `layout.environments` | 可选。声明后该目录必须存在。各子目录可提供 Component 清单和 `examples/` 示例，名称在 SDK 内全局解析。 |
 | `toolchain` | 必填；默认锁定的工具链 ID 和 Release。 |
 | `build.core_components` | 可选；每个工程默认加入的构建单元 ID。 |

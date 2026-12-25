@@ -1,3 +1,4 @@
+#include "ecos/arch/riscv.h"
 #include "ecos/hal/dma.h"
 #include "ecos/hal/interrupt.h"
 #include "cl1_2606_transfer.h"
@@ -133,8 +134,7 @@ ecos_err_t hal_dma_clear_flags(hal_dma_channel_t n, uint32_t flags)
 {
     ECOS_RETURN_ON_ERROR(check(n));
     if (!flags || (flags & ~ALL_FLAGS)) return ECOS_ERR_INVALID_ARGUMENT;
-    uint32_t status;
-    __asm__ volatile("csrrci %0, mstatus, 8" : "=r"(status) :: "memory");
+    ecos_riscv_irq_state_t status = ecos_riscv_irq_save();
     /* A polling client may acknowledge completion without reading count. */
     if (channels[n].progress == DMA_RUNNING) {
         uint32_t bit = 1u << n;
@@ -143,7 +143,7 @@ ecos_err_t hal_dma_clear_flags(hal_dma_channel_t n, uint32_t flags)
     }
     clear(n, flags);
     channels[n].events &= ~(flags & HAL_DMA_FLAG_GLOBAL ? ALL_FLAGS : flags);
-    if (status & 8u) __asm__ volatile("csrsi mstatus, 8" ::: "memory");
+    ecos_riscv_irq_restore(status);
     return ECOS_OK;
 }
 

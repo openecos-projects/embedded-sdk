@@ -26,6 +26,7 @@ build:
     - startup/start.S
   include_dirs:
     - include
+    - ../../../arch/riscv/include
   capability_sources:
     adc:
       - hal/adc/adc.c

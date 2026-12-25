@@ -1,11 +1,10 @@
+#include "ecos/arch/riscv.h"
 #include "ecos/hal/interrupt.h"
 #include "cl1_2512_soc.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
-#define MACHINE_STATUS_MIE             (1u << 3)
-#define MACHINE_IE_MEIE                (1u << 11)
 #define MACHINE_CAUSE_EXTERNAL         0x8000000Bu
 
 typedef struct {
@@ -20,19 +19,12 @@ static uint8_t interrupt_initialized;
 
 static uint32_t interrupt_lock(void)
 {
-    uint32_t previous;
-    __asm__ volatile("csrrc %0, mstatus, %1"
-                     : "=r"(previous)
-                     : "r"(MACHINE_STATUS_MIE)
-                     : "memory");
-    return previous;
+    return ecos_riscv_irq_save();
 }
 
 static void interrupt_unlock(uint32_t previous)
 {
-    if ((previous & MACHINE_STATUS_MIE) != 0u)
-        __asm__ volatile("csrs mstatus, %0" : : "r"(MACHINE_STATUS_MIE)
-                         : "memory");
+    ecos_riscv_irq_restore(previous);
 }
 
 static int interrupt_source_is_valid(uint32_t source)
@@ -65,9 +57,8 @@ ecos_err_t hal_interrupt_init(void)
         interrupt_entries[source].arg = NULL;
     }
     entry = (uintptr_t)ecos_cl1_2512_machine_trap_entry;
-    __asm__ volatile("csrw mtvec, %0" : : "r"(entry & ~(uintptr_t)0x3u)
-                     : "memory");
-    __asm__ volatile("fence iorw, iorw" : : : "memory");
+    ecos_riscv_mtvec_write(entry & ~(uintptr_t)0x3u);
+    ecos_riscv_io_fence();
     interrupt_initialized = 1u;
     interrupt_unlock(previous);
     return ECOS_OK;
@@ -92,7 +83,7 @@ ecos_err_t hal_interrupt_alloc(uint32_t source,
     interrupt_entries[source].arg = arg;
     interrupt_entries[source].handler = handler;
     REG_PLIC_PRIORITY(source) = priority;
-    __asm__ volatile("fence iorw, iorw" : : : "memory");
+    ecos_riscv_io_fence();
     interrupt_unlock(previous);
     return ECOS_OK;
 }
@@ -108,7 +99,7 @@ ecos_err_t hal_interrupt_free(uint32_t source)
     REG_PLIC_PRIORITY(source) = 0u;
     interrupt_entries[source].handler = NULL;
     interrupt_entries[source].arg = NULL;
-    __asm__ volatile("fence iorw, iorw" : : : "memory");
+    ecos_riscv_io_fence();
     interrupt_unlock(previous);
     return ECOS_OK;
 }
@@ -123,7 +114,7 @@ ecos_err_t hal_interrupt_enable(uint32_t source)
         return ECOS_ERR_NOT_INITIALIZED;
     previous = interrupt_lock();
     REG_PLIC_ENABLE |= 1u << source;
-    __asm__ volatile("fence iorw, iorw" : : : "memory");
+    ecos_riscv_io_fence();
     interrupt_unlock(previous);
     return ECOS_OK;
 }
@@ -136,7 +127,7 @@ ecos_err_t hal_interrupt_disable(uint32_t source)
         return ECOS_ERR_INVALID_ARGUMENT;
     previous = interrupt_lock();
     REG_PLIC_ENABLE &= ~(1u << source);
-    __asm__ volatile("fence iorw, iorw" : : : "memory");
+    ecos_riscv_io_fence();
     interrupt_unlock(previous);
     return ECOS_OK;
 }
@@ -144,21 +135,19 @@ ecos_err_t hal_interrupt_disable(uint32_t source)
 void hal_interrupt_set_threshold(uint32_t threshold)
 {
     REG_PLIC_THRESHOLD = threshold;
-    __asm__ volatile("fence iorw, iorw" : : : "memory");
+    ecos_riscv_io_fence();
 }
 
 void hal_interrupt_global_enable(void)
 {
-    __asm__ volatile("csrs mie, %0" : : "r"(MACHINE_IE_MEIE) : "memory");
-    __asm__ volatile("csrs mstatus, %0" : : "r"(MACHINE_STATUS_MIE)
-                     : "memory");
+    ecos_riscv_mie_set(ECOS_RISCV_MIE_MEIE);
+    ecos_riscv_mstatus_set(ECOS_RISCV_MSTATUS_MIE);
 }
 
 void hal_interrupt_global_disable(void)
 {
-    __asm__ volatile("csrc mstatus, %0" : : "r"(MACHINE_STATUS_MIE)
-                     : "memory");
-    __asm__ volatile("csrc mie, %0" : : "r"(MACHINE_IE_MEIE) : "memory");
+    ecos_riscv_mstatus_clear(ECOS_RISCV_MSTATUS_MIE);
+    ecos_riscv_mie_clear(ECOS_RISCV_MIE_MEIE);
 }
 
 void ecos_cl1_2512_machine_trap_handler(uint32_t mcause, uint32_t mepc)
@@ -179,5 +168,5 @@ void ecos_cl1_2512_machine_trap_handler(uint32_t mcause, uint32_t mepc)
     else
         handler(arg);
     REG_PLIC_COMPLETE = source;
-    __asm__ volatile("fence iorw, iorw" : : : "memory");
+    ecos_riscv_io_fence();
 }

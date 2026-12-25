@@ -41,6 +41,8 @@ docs/sdk-3.0-development-boundary.md
 !boards/
 !boards/**
 
+!arch
+!arch/**
 !hal
 !hal/**
 

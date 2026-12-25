@@ -35,6 +35,7 @@ class ReleaseManifestTest(unittest.TestCase):
         paths = sdk_manifest.release_paths(manifest)
         excludes = sdk_manifest.release_excludes(manifest)
         for relative in (
+            "arch/riscv/include/ecos/arch/riscv.h",
             "components/soc/ch32v103/ecos-soc.yml",
             "components/soc/ysyx-2512-common/include/ysyx_2512_soc.h",
             "components/soc/ysyx-2512-common/hal/qspi/qspi.c",
@@ -59,7 +60,7 @@ class ReleaseManifestTest(unittest.TestCase):
     def test_internal_test_directories_are_excluded(self):
         manifest = sdk_manifest.load_manifest(SDK_ROOT)
         excludes = sdk_manifest.release_excludes(manifest)
-        for name in ("components", "drivers", "devices", "hal", "boards"):
+        for name in ("arch", "components", "drivers", "devices", "hal", "boards"):
             for path in (SDK_ROOT / name).rglob("tests"):
                 if path.is_dir():
                     relative = path.relative_to(SDK_ROOT).as_posix()
@@ -71,6 +72,7 @@ class ReleaseManifestTest(unittest.TestCase):
         excludes = sdk_manifest.release_excludes(manifest)
 
         manifests = [
+            *sorted((SDK_ROOT / "arch").rglob("ecos-component.yml")),
             *sorted((SDK_ROOT / "components").rglob("ecos-component.yml")),
             *sorted((SDK_ROOT / "examples").rglob("ecos-example.yml")),
         ]

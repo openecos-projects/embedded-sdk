@@ -27,7 +27,7 @@ SUPPORTED_BUILD_OUTPUTS = {
     "compile_commands",
 }
 REQUIRED_BUILD_OUTPUTS = {"elf", "bin", "hex", "map", "size", "compile_commands"}
-COMPONENT_RESOURCE_NAMES = ("components", "hal", "drivers", "devices", "boards", "environments")
+COMPONENT_RESOURCE_NAMES = ("arch", "components", "hal", "drivers", "devices", "boards", "environments")
 CMAKE_TARGET_PATTERN = re.compile(r"^ecos(?:::[a-z][a-z0-9_]*){2,}$")
 GPIO_CONTROLLER_MAX = 3
 GPIO_PIN_MAX = 255

@@ -7,6 +7,7 @@ ECOS SDK 面向 ECOS 硬件生态，主要支持 RISC-V。应用通过公共 Dri
 | 判断功能应放在哪一层 | [软件分层](layers.md) |
 | 为已有芯片增加板卡或检查板级资源 | [Board 与 Target](board-target.md) |
 | 查外设、profile 和验证证据 | [硬件支持与验收](../hardware/README.md) |
+| 使用 RISC-V CSR、中断临界区与屏障 | [RISC-V 架构接口](../../arch/riscv/README.md) |
 | 为芯片接入外设 | [Driver 与 HAL](hal-driver.md) |
 | 复用同系列芯片的实现 | [SoC Family](soc-family.md) |
 | 运行 AM 程序或排查入口冲突 | [可选运行环境](environment.md) |
@@ -34,4 +35,4 @@ flowchart TD
 
 ## 当前边界
 
-CPU 指令集和 ABI 由各 Target 指定。Trap 入口、上下文保存与中断控制器仍由支持它们的 Target 实现。独立的 `arch/riscv/`、统一单调时间服务和通用运行环境入口尚未提供。使用现有 [公共接口](../api/README.md) 时应检查具体 Target 的返回值与限制。
+CPU 指令集和 ABI 由各 Target 指定。Trap 入口、上下文保存与中断控制器仍由支持它们的 Target 实现。`arch/riscv/` 提供按编译器 ISA 特性裁剪的内联操作。统一单调时间服务和通用运行环境入口仍待实现。使用现有 [公共接口](../api/README.md) 时应检查具体 Target 的返回值与限制。

@@ -1,0 +1,6 @@
+schema: 1
+id: arch-riscv
+name: RISC-V Architecture Primitives
+cmake_target: ecos::arch::riscv
+include_dirs:
+  - include

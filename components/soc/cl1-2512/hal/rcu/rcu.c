@@ -1,3 +1,4 @@
+#include "ecos/arch/riscv.h"
 #include "ecos/hal/rcu.h"
 #include "cl1_2512_soc.h"
 
@@ -120,7 +121,8 @@ ecos_err_t hal_rcu_pll_apply(hal_rcu_id_t id, const hal_rcu_pll_config_t *config
                                         : CL1_2512_CRU_CLK_CTRL_SWITCH_ALL;
 
     /* 等待时钟寄存器写入及后续取指操作全部生效。 */
-    __asm__ volatile("fence rw, rw\n\tfence.i" ::: "memory");
+    ecos_riscv_memory_fence();
+    ecos_riscv_fence_i();
     return ECOS_OK;
 }
 

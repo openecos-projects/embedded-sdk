@@ -1,3 +1,4 @@
+#include "ecos/arch/riscv.h"
 #include "ecos/hal/i2c.h"
 #include "cl1_2606_soc.h"
 
@@ -67,12 +68,10 @@ ecos_err_t hal_i2c_deinit(hal_i2c_id_t i2c)
 __attribute__((section(".isram.text"), noinline))
 static void queue_commands(const uint16_t *commands, size_t count)
 {
-    uint32_t status;
-    __asm__ volatile("csrrci %0, mstatus, 8" : "=r"(status) :: "memory");
+    ecos_riscv_irq_state_t status = ecos_riscv_irq_save();
     for (size_t index = 0; index < count; ++index)
         IC_DATA_CMD = commands[index];
-    if (status & 8u)
-        __asm__ volatile("csrsi mstatus, 8" ::: "memory");
+    ecos_riscv_irq_restore(status);
 }
 
 static ecos_err_t transfer(hal_i2c_id_t i2c, uint8_t address,

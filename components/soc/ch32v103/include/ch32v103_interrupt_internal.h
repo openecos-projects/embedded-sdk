@@ -37,6 +37,8 @@ void ch32v103_cpu_irq_disable(void);
 void ch32v103_install_mtvec(uintptr_t entry);
 void ch32v103_io_fence(void);
 #else
+#include "ecos/arch/riscv.h"
+
 static inline uint8_t ch32v103_read8(uintptr_t address)
 {
     return *(volatile uint8_t *)address;
@@ -63,33 +65,29 @@ static inline void ch32v103_write32(uintptr_t address, uint32_t value)
 }
 static inline uint32_t ch32v103_irq_lock(void)
 {
-    uint32_t state;
-    __asm__ volatile("csrrc %0, mstatus, %1"
-                     : "=r"(state)
-                     : "r"(CH32V103_MSTATUS_IRQ_ENABLE) : "memory");
-    return state;
+    /* WCH uses both MIE and MPIE. Keep this policy local to the PFIC. */
+    return ecos_riscv_mstatus_read_clear(CH32V103_MSTATUS_IRQ_ENABLE);
 }
 static inline void ch32v103_irq_restore(uint32_t state)
 {
-    __asm__ volatile("csrw mstatus, %0" : : "r"(state) : "memory");
+    ecos_riscv_mstatus_clear(~state & CH32V103_MSTATUS_IRQ_ENABLE);
+    ecos_riscv_mstatus_set(state & CH32V103_MSTATUS_IRQ_ENABLE);
 }
 static inline void ch32v103_cpu_irq_enable(void)
 {
-    __asm__ volatile("csrs mstatus, %0"
-                     : : "r"(CH32V103_MSTATUS_IRQ_ENABLE) : "memory");
+    ecos_riscv_mstatus_set(CH32V103_MSTATUS_IRQ_ENABLE);
 }
 static inline void ch32v103_cpu_irq_disable(void)
 {
-    __asm__ volatile("csrc mstatus, %0"
-                     : : "r"(CH32V103_MSTATUS_IRQ_ENABLE) : "memory");
+    ecos_riscv_mstatus_clear(CH32V103_MSTATUS_IRQ_ENABLE);
 }
 static inline void ch32v103_install_mtvec(uintptr_t entry)
 {
-    __asm__ volatile("csrw mtvec, %0" : : "r"(entry) : "memory");
+    ecos_riscv_mtvec_write(entry);
 }
 static inline void ch32v103_io_fence(void)
 {
-    __asm__ volatile("fence iorw, iorw" : : : "memory");
+    ecos_riscv_io_fence();
 }
 #endif
 

@@ -1,3 +1,4 @@
+#include "ecos/arch/riscv.h"
 #include "ecos/hal/clint.h"
 #include "cl1_hal_config.h"
 
@@ -29,7 +30,7 @@ ecos_err_t hal_clint_set_mtime(const hal_clint_value_t *value)
     REG_CLINT_MTIME_LOW = 0u;
     REG_CLINT_MTIME_HIGH = value->high;
     REG_CLINT_MTIME_LOW = value->low;
-    __asm__ volatile("fence iorw, iorw" : : : "memory");
+    ecos_riscv_io_fence();
     return ECOS_OK;
 }
 
@@ -49,7 +50,7 @@ ecos_err_t hal_clint_set_mtimecmp(const hal_clint_value_t *value)
     REG_CLINT_MTIMECMP_HIGH = UINT32_MAX;
     REG_CLINT_MTIMECMP_LOW = value->low;
     REG_CLINT_MTIMECMP_HIGH = value->high;
-    __asm__ volatile("fence iorw, iorw" : : : "memory");
+    ecos_riscv_io_fence();
     return ECOS_OK;
 }
 
