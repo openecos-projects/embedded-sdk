@@ -6,6 +6,14 @@ import shutil
 import subprocess
 
 
+def verify_result(output, core, pll):
+    expected = f"[TB][SDK2609] PASS core={core} pll={int(pll)}"
+    verdicts = [line.strip() for line in output.splitlines()
+                if line.strip().startswith(("[TB][SDK2609] PASS", "[TB][SDK2609] FAIL"))]
+    if verdicts != [expected]:
+        raise SystemExit(f"Expected exactly one matching simulation verdict: {expected}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--soc-root", type=Path, required=True)
@@ -63,8 +71,7 @@ def main():
     output = log_path.read_text()
     print(output, end="")
     result.check_returncode()
-    if "[TB][SDK2609] PASS" not in output:
-        raise SystemExit("Simulation ended without PASS")
+    verify_result(output, args.core, args.pll)
 
 
 if __name__ == "__main__":

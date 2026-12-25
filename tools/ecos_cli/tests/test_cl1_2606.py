@@ -1,4 +1,5 @@
 """CL1-2606 project contracts. Never execute the generated images."""
+import hashlib
 import json
 import shutil
 import sys
@@ -13,6 +14,7 @@ SOC = ROOT / "components/soc/cl1-2606"
 sys.path.insert(0, str(ROOT / "tools/ecos_cli/src"))
 from ecos_cli.artifacts import inspect_elf  # noqa: E402
 from ecos_cli.cli import main  # noqa: E402
+from tools import hardware_record  # noqa: E402
 from test_ch32v103_build import build_dependencies_ready  # noqa: E402
 
 
@@ -54,7 +56,24 @@ class Cl12606Test(unittest.TestCase):
                 self.assertGreaterEqual(symbols["_stack_top"] - symbols["_stack_bottom"], 4096)
                 self.assertLessEqual(symbols["_bss_end"], symbols["_heap_start"])
                 self.assertEqual(symbols["_heap_end"], 0x01803fe0 if name == "rtl_smoke" else 0x01810000)
+                if name == "rtl_smoke":
+                    draft = hardware_record.draft(app, "CL1-RTL", "bin")
+                    path = Path(temp) / "app.mem"
+                    info = hardware_record.cl1_preload(app, draft, path)
+                    raw = (app / draft["image"]["path"]).read_bytes()
+                    self.assertEqual(draft["status"], "BLOCKED")
+                    self.assertEqual(info["words"] * 4, len(raw))
+                    self.assertEqual(info["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+                    self.assertEqual(b"".join(int(line, 16).to_bytes(4, "little")
+                                              for line in path.read_bytes().splitlines()), raw)
+                    with self.assertRaises(FileExistsError):
+                        hardware_record.cl1_preload(app, draft, path)
+                    with self.assertRaisesRegex(ValueError, "matching rtl_smoke"):
+                        hardware_record.cl1_preload(app, dict(draft, configuration_fingerprint="stale"), path)
                 if name == "driver_smoke":
+                    with self.assertRaisesRegex(ValueError, "boardless CL1"):
+                        hardware_record.cl1_preload(app, hardware_record.draft(app, "CL1-RTL", "bin"),
+                                                    Path(temp) / "invalid.mem")
                     address = image["symbols"]["read_cookie"]
                     self.assertTrue(0x01000000 <= address < 0x01010000)
 

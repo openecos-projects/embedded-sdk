@@ -1,5 +1,6 @@
 """Keep the hardware reference in sync without requiring any attached devices."""
 import re
+import runpy
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,17 @@ DOCS = ROOT / "docs/hardware"
 
 
 class HardwareDocsTest(unittest.TestCase):
+    def test_l5_verdict_matches_requested_run(self):
+        runner = ROOT / "components/soc/ysyx-2611/tests/run_verilator.py"
+        verify = runpy.run_path(str(runner))["verify_result"]
+        line = "[TB][SDK2609] PASS core=0 pll=0"
+        verify("boot\n" + line + "\n- Verilog $finish", 0, False)
+        verify("[TB][SDK2609] PASS core=9 pll=1", 9, True)
+        for output in ("", line.replace("core=0", "core=1"), line.replace("pll=0", "pll=1"),
+                       line + "0", line + "\n" + line, "[TB][SDK2609] FAIL\n" + line):
+            with self.subTest(output=output), self.assertRaises(SystemExit):
+                verify(output, 0, False)
+
     def test_matrix_is_current_and_native_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             bsp = Path(tmp) / "user-bsp"

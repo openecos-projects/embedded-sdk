@@ -1,6 +1,6 @@
 # 实机验收清单
 
-每一行是待执行用例，不是通过记录。先按[清单矩阵](matrix.md)选板卡、工程及 profile，按[记录模板](validation.md)留存结果。建议以 L4C1、L4C2、L4C3 和 T1 Pico 为第一批，三块 L4 分别签收，不能用共享 HAL 替代板级复测。
+每一行是待执行用例，不是通过记录。先按[清单矩阵](matrix.md)选板卡、工程及 profile，按[记录模板](validation.md)留存结果。建议先分别签收 T2 Pico、T1 Pico 和 L4C1、L4C2、L4C3，再按下表覆盖其余板卡。共享 HAL 不能替代板级复测。
 
 ## 1. 先准备，不自动烧录
 
@@ -51,11 +51,13 @@ python3 tools/ecos.py --sdk . monitor --project "$app" --port "${PORT:?set PORT}
 | BOOT-TX / `hello` | 核实控制台 115200、8N1；3 次断电冷启、3 次复位，各 10 秒。 | 每次均收到 `Hello, World!`，无乱码、反复启动或异常。另查启动介质，排除调试器代为初始化。 |
 | RX-CMD / `mini-os` | 在支持的板上用串口终端输入 `ps`、`uptime`，每条等 5 秒，重复 3 次。 | 每次均返回对应任务或运行时间，心跳继续。`letter-shell-smoke` 只在内部运行 `help`，不测 RX。 |
 | GPIO / `gpio-basic` | 30 秒内改变输入 10 次，比较输入、日志和输出实际电平。 | 输出镜像输入，按有效电平解释 LED；日志正确但电平异常仍失败。 |
+| BUTTON / `button-state` | 各按键分别按下、释放 10 次，限时 30 秒。 | `button N: pressed` 和 `released` 与相应按键一致，不用机械触点的瞬时跳变次数判定中断丢失。 |
 | DELAY / `blink` | 捕获 10 个完整周期，限时 15 秒。 | 高低阶段目标各 500 ms；记录平均值与最大偏差。L4、L5 的 `get_count` 不支持，延时成功不证明可读计数。 |
 | PWM / `pwm-basic` | 逻辑分析仪采集至少 2 轮，限时 15 秒。 | 1000 tick 周期，25% → 75% → 停止，每阶段约 2 秒；频率按实际外设输入时钟及分频核算，不能假设全板通用。 |
-| IRQ / `timer-interrupt`、`gpio-interrupt` | 分别运行；15 秒采集约 1 秒周期的 `ticks`，再于 30 秒内施加 10 个干净双边沿脉冲。 | 比较实际间隔与计数增量；10 对干净边沿应增加 20。不能用机械抖动推断丢中断。ISR 只计数，主循环持续运行。 |
+| IRQ-TIMER / `timer-interrupt`、IRQ-GPIO / `gpio-interrupt` | 分别运行；15 秒采集约 1 秒周期的 `ticks`，再于 30 秒内施加 10 个干净双边沿脉冲。 | 比较实际间隔与计数增量；10 对干净边沿应增加 20。不能用机械抖动推断丢中断。ISR 只计数，主循环持续运行。 |
 | I2C / `i2c-scan` | 核实 SCL/SDA、电平、上拉和从机地址，断电接入已知模块，限时 30 秒。 | 在 `0x08..0x77` 中正确识别 ACK 与空地址 NACK；用总线波形核查 STOP。扫描不覆盖数据读写，另测 `i2c-aht20` 等。 |
-| SDRAM / `sdram-init` | T1 Pico 确认外存空闲、允许覆盖测试区后运行，限时 30 秒。 | `SDRAM 4 KiB read/write check passed`，只代表 1024 个字的单一图样，不代表容量、刷新裕量或长稳。 |
+| SDRAM / `sdram-init` | T1 Pico 和 T2 Pico 分别确认外存空闲、允许覆盖测试区后运行，限时 30 秒。 | `SDRAM 4 KiB read/write check passed`，只代表 1024 个字的单一图样，不代表容量、刷新裕量或长稳。 |
+| DISPLAY / `spi-master-st7735` | 按对应 Board 的 SPI 和面板接线，在复位后 30 秒内观察并拍照。 | 与本版示例的图案、颜色和方向相符，无明显错位或截断。 |
 | AM-TX / `am-hello` | 使用已初始化的 AM 源码构建；复位后采集 10 秒。 | 出现 `Hello from ECOS AM`。单独记录退出行为，不据此认定 RX 或 Timer 可用。 |
 
 ## 4. 扩展和恢复

@@ -17,18 +17,11 @@ app="$work/rtl"
 cp -R components/soc/cl1-2606/tests/rtl_smoke "$app"
 python3 tools/ecos.py --sdk . validate --project "$app"
 python3 tools/ecos.py --sdk . build --project "$app"
-python3 tools/hardware_record.py --project "$app" --case CL1-RTL --image bin > "$work/rtl.json"
-python3 - "$app/build/retrosoc_fw.bin" "$work/app.mem" <<'PY'
-import hashlib, struct, sys
-from pathlib import Path
-src, dst = map(Path, sys.argv[1:])
-raw = src.read_bytes()
-if not raw or len(raw) % 4 or len(raw) > 65536 - 4096:
-    raise SystemExit('expected a word-aligned ISRAM image with at least 4 KiB left for stack')
-dst.write_bytes(''.join(f'{w:08x}\n' for w, in struct.iter_unpack('<I', raw)).encode('ascii'))
-print(len(raw) // 4, 'words; mem SHA-256:', hashlib.sha256(dst.read_bytes()).hexdigest())
-PY
+python3 tools/hardware_record.py --project "$app" --case CL1-RTL --image bin \
+  --cl1-preload "$work/app.mem" > "$work/rtl.json"
 ```
+
+`--cl1-preload` 校验构建记录、配置指纹、ISRAM 和邮箱边界，再按小端序将 BIN 转为逐行的 32 位字。输出文件必须尚不存在。`rtl.json` 的 `preload` 包含字数和 SHA-256。记录状态保持 `BLOCKED`，生成预载文件不会启动仿真。
 
 - [ ] 在 `build/artifacts.json`、ELF 和 MAP 核对 `_start = 0x01000000`，`_stack_top = 0x01010000`、至少 4 KiB 栈空间，数据在 `0x01800000` 起的 DSRAM，`_heap_end = 0x01803fe0`。该上界仅用于 `rtl_smoke`，不能让堆覆盖邮箱。确认 `.ecos/generated/sdkconfig.h` 为 ISRAM、24 MHz。
 - [ ] 对照 [CL1 Target 的 RTL 条件](../../components/soc/cl1-2606/README.md#rtl-测试条件)，使用外部 `run/verilator_cl1_soc_tb_isram.sh` 的 FULL 配置。设置 `CL1_I2C_EEPROM_MODEL_ON_LITE`、`CL1_NO_FLASH_PAD_MODEL`；编译列表以 `run/i2c_eeprom_model/eeprom/at24c64_verilator_model.sv` **替换** `run/at24c64_stub.sv`，不能共存。`MEM_FILE` 使用 `app.mem` 的绝对路径，确认每行对应从 ISRAM 基址开始的一个小端 32 位字。

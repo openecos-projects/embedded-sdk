@@ -20,7 +20,7 @@
 
 ## 一项一份记录
 
-在源码工作区构建后，可运行下列只读助手。`--image` 必须与实际加载的 BIN 或 HEX 一致；CL1 的 `.mem` 还应单独保存摘要。助手调用 SDK 的产物校验逻辑检查文件大小和摘要，只输出 `BLOCKED` 初稿，不连接设备、不推断 Git 提交、配置新鲜度或硬件结果。命令失败时不要使用重定向产生的空文件。
+在源码工作区构建后，可运行下列只读助手。`--image` 必须与实际加载的 BIN 或 HEX 一致；CL1 的 `.mem` 还应单独保存摘要。助手调用 SDK 的产物校验逻辑检查文件大小和摘要，默认只输出 `BLOCKED` 初稿，不连接设备、不推断 Git 提交、配置新鲜度或硬件结果。[CL1 预载选项](rtl-checklist.md)还可以创建一个新的仿真输入文件。命令失败时不要使用重定向产生的空文件。
 
 ```sh
 python3 tools/hardware_record.py --project "$app" --case BOOT-TX --image bin > "$work/boot-tx.json"
