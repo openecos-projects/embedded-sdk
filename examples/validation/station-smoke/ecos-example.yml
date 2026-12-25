@@ -1,7 +1,7 @@
 schema: 1
 name: station-smoke
 sources: [main.c]
-components: [test, validation, driver-uart]
+components: [test, station]
 requires: [console]
 test:
   cases: [runtime_state, error_names, overlap_copy]

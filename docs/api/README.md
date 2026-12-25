@@ -3,6 +3,8 @@
 本文是 SDK 4.x 应用层公共 API 的总入口，说明分层架构、统一的错误模型、配置与
 命名惯例，并给出标准应用骨架。各模块的详细参考见子页面：
 
+- [工位协议](../../components/station/README.md) — 串口会话、逐例报告和退出状态
+- [CoreMark 基准](../../components/coremark/README.md) — 双轮算法校验、计时与结果复算
 - [时间与超时](time.md) — 单调时钟采样、跨回绕计时和有限等待
 - [RISC-V 架构接口](../../arch/riscv/README.md) — ISA 特性、机器态 CSR、临界区和屏障
 - [硬件验证组件](../../components/validation/README.md) — 有限轮次执行、清理、观测与串口验收

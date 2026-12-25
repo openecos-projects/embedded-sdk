@@ -187,7 +187,7 @@ test:
 
 ## 5. 测试框架现状与规划
 
-本章的 C 组件和 [test-smoke 示例](../../examples/validation/test-smoke/README.md) 在手册初版基线之后加入。用 `ecos component describe test` 确认所选 SDK 含此组件。使用 `ecos test list --board t2-pico` 查询兼容套件，使用 `ecos test run test-smoke --backend host` 执行宿主测试。[硬件验证组件与工位操作](../../components/validation/README.md)列出四个有限轮次工程。CoreMark 仍在规划中。
+本章的 C 组件和 [test-smoke 示例](../../examples/validation/test-smoke/README.md) 在手册初版基线之后加入。用 `ecos component describe test` 确认所选 SDK 含此组件。使用 `ecos test list --board t2-pico` 查询兼容套件，使用 `ecos test run test-smoke --backend host` 执行宿主测试。[硬件验证组件与工位操作](../../components/validation/README.md)列出四个有限轮次工程。[CoreMark 双轮基准](../../examples/benchmark/coremark/README.md)使用同一测试框架和工位会话。
 
 | 模块 | 规划职责 | 边界 |
 | --- | --- | --- |
@@ -213,20 +213,21 @@ test:
 | 后续核心模块 | 运行时入口 | 每个新增契约同时提交正反例，并按实物确认恢复行为 |
 | P1-05 | 已提供[应用入口与退出](../api/core.md) | 从复位验证初始化、应用返回和退出状态 |
 | P1-06 | 已提供[工位自检](../../examples/validation/station-smoke/README.md)、串口会话及复测关联 | 核对本地制品和 READY，拒绝错误会话与乱序结果。板卡身份及授权单独核实 |
-| 后续专项 | 仪器联动、性能测试和 CoreMark | 固定条件下可从原始记录复算指标，危险测试有独立的授权与恢复验证 |
+| P1-07 | 已提供[基准计时与校验](test-cases-v4.md#a12-coremark) | 复核两组种子及 CRC、计时换算、最短时长与构建输入。实际成绩须另核硬件条件 |
+| 后续专项 | 仪器联动、压力测试与性能对比 | 固定条件下可从原始记录复算指标，危险测试有独立的授权与恢复验证 |
 
 这张表供开发排期使用。已有 `project`、`build`、`monitor` 流程可先用于板卡验证，无需等候新框架。
 
 ## 6. 双向工位协议 v1
 
-`serial` 保持只读。`uart-echo` 独立实现[定长回显握手](../../examples/validation/validate-uart-echo/README.md)。`station` 需要专用固件，当前提供 `station-smoke`，不向已有四类验证工程注入控制命令。参见[工位配置、启动顺序与复测](../../examples/validation/station-smoke/README.md)。
+`serial` 保持只读。`uart-echo` 独立实现[定长回显握手](../../examples/validation/validate-uart-echo/README.md)。`station` 需要专用固件，`station-smoke` 和 `coremark` 共用[工位组件](../../components/station/README.md)，不向已有四类验证工程注入控制命令。参见[工位配置、启动顺序与复测](../../examples/validation/station-smoke/README.md)。
 
 每行使用 ASCII、单个空格分隔。主机发送 LF，接收 LF 或 CRLF。下表用 `build` 表示工程配置指纹、`id` 表示本轮 16 位小写十六进制随机数、`suite` 表示示例名、`n` 表示清单用例数。协议前缀保留给控制行，普通日志不能触发状态迁移。
 
 | 方向 | 线上的字段顺序 | 校验 |
 | --- | --- | --- |
 | 板 → 主机 | `ECOS_STATION READY 1 build suite n` | 本地制品通过摘要和新鲜度检查后，逐字段核对。标识不符禁止发送 START |
-| 主机 → 板 | `ECOS_STATION START id suite n` | `station-smoke` 只接受固定套件和三项用例，无任意命令或参数执行 |
+| 主机 → 板 | `ECOS_STATION START id suite n` | `station-smoke` 固定三项用例，`coremark` 固定两轮。无任意命令或参数执行 |
 | 板 → 主机 | `ECOS_STATION ACK id suite n` | 必须回传本次会话及相同参数 |
 | 板 → 主机 | `ECOS_STATION DATA id seq case status` | 序号从 1 连续递增，名称与清单同序，状态为 PASS、FAIL 或 SKIP |
 | 板 → 主机 | `ECOS_STATION END id passed=P failed=F skipped=S result=R` | 终态唯一，按 DATA 复算数量和结果。断言失败时 R 为 1，全部跳过由主机另判失败 |

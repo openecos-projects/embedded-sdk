@@ -147,9 +147,25 @@ def run_image(app, name, idle, fault=None):
                 ticks = clock_reads * (5000000 if fault == "timeout" else 1)
                 cpu.mem_write(mtime, ticks.to_bytes(8, "little"))
 
-        cpu.hook_add(UC_HOOK_MEM_READ, sample, begin=mtime, end=mtime + 7)
+        if name == 'coremark':
+            # Simulated elapsed time only. Execute all benchmark instructions,
+            # advancing the MMIO clock just before the real stop_time sample.
+            def advance(cpu, address, size, user):
+                hz = 25000000 if l5 else 5000000
+                duration = 0 if fault == 'stalled' else (hz * 10 - 1 if fault == 'short' else hz * 12 + hz // 2)
+                now = int.from_bytes(cpu.mem_read(mtime, 8), 'little')
+                cpu.mem_write(mtime, (now + duration).to_bytes(8, 'little'))
+
+            if fault == 'crc':
+                # Corrupt only the emulator's 2K performance reference entry.
+                cpu.mem_write(symbols['list_known_crc'] + 3 * 2, b'\x00\x00')
+            cpu.hook_add(UC_HOOK_CODE, advance, begin=symbols['stop_time'], end=symbols['stop_time'])
+        else:
+            cpu.hook_add(UC_HOOK_MEM_READ, sample, begin=mtime, end=mtime + 7)
     output, echo = bytearray(), bytearray()
     rx = bytearray(b"START deadbeef" + bytes(range(256)) * 16)
+    if name == 'coremark':
+        rx = bytearray(b'ECOS_STATION START 0123456789abcdef coremark 2\n')
     if name == "station":
         rx = bytearray(b"ECOS_STATION START 0123456789abcdef station-smoke 3\n")
         if fault == "id":
@@ -211,9 +227,12 @@ def run_image(app, name, idle, fault=None):
             fired += 1
     else:
         raise AssertionError((name, fault, output, calls))
-    if name == "station":
-        assert not rx
-        assert bool(cpu.reg_read(A0)) == bool(fault)
+    if name in ('station', 'coremark'):
+        if fault == 'id':
+            assert rx == b'123456789abcdef station-smoke 3\n'
+        else:
+            assert not rx
+        assert bool(cpu.reg_read(A0)) == bool(fault), output
         return bytes(output)
     case = {"gpio": "gpio_cycle", "gpio-irq": "gpio_edges", "uart-echo": "uart_echo",
             "timer-irq": "timer_irq"}[name]

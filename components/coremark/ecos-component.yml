@@ -1,0 +1,14 @@
+schema: 1
+id: coremark
+name: CoreMark single-context port
+cmake_target: ecos::benchmark::coremark
+sources:
+  - upstream/core_main.c
+  - upstream/core_list_join.c
+  - upstream/core_matrix.c
+  - upstream/core_state.c
+  - upstream/core_util.c
+  - src/core_portme.c
+include_dirs: [include, upstream]
+dependencies: [time]
+requires: [monotonic-time]

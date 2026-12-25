@@ -1,0 +1,10 @@
+schema: 1
+name: coremark
+sources: [main.c]
+components: [test, station, coremark]
+requires: [console, monotonic-time]
+defines: [ECOS_COREMARK_ITERATIONS=2000]
+test:
+  cases: [performance, validation]
+  backends: [station]
+  benchmark: coremark

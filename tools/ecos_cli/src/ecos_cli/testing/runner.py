@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from .. import artifacts, build, configuration, monitoring, project, project_model
-from . import backends, protocol, station, uart_echo
+from . import backends, coremark, protocol, station, uart_echo
 
 
 class OptionsError(ValueError):
@@ -31,7 +31,7 @@ def options(parser):
         if name == "build":
             cmd.add_argument("--path", type=Path, help="parent of a new suite directory (default: cwd)")
         else:
-            cmd.add_argument("--timeout", type=float, default=10, help="execution or capture seconds")
+            cmd.add_argument("--timeout", type=float, help="execution or capture seconds (10, CoreMark 120)")
             cmd.add_argument("--port", help="explicit port (serial reads only, station and uart-echo transmit)")
             cmd.add_argument("--station", type=Path, help="station JSON with board, asset, port and optional adapter_serial")
             cmd.add_argument("--evidence", type=Path, help="new station session JSON, including raw bytes")
@@ -51,7 +51,7 @@ def check_options(args):
     if args.backend == "host" and args.board:
         raise OptionsError("host execution does not select a Board")
     if args.action == "run":
-        if not math.isfinite(args.timeout) or not 0 < args.timeout <= 86400:
+        if args.timeout is not None and (not math.isfinite(args.timeout) or not 0 < args.timeout <= 86400):
             raise OptionsError("--timeout must be positive and at most 86400 seconds")
         if args.backend in ("serial", "uart-echo", "station"):
             if not args.project or not args.port or not args.port.strip():
@@ -126,6 +126,14 @@ def _prepare(context, args, parent, data):
             f"{example['name']} does not declare a {args.backend} test suite"
         )
     data["expected"] = contract["cases"]
+    if contract.get("benchmark") == "coremark":
+        data["benchmark"] = "coremark"
+        if args.project:
+            data["iterations"] = coremark.verify_inputs(resolved)
+    if args.action == "run":
+        if args.timeout is None:
+            args.timeout = 120 if contract.get("benchmark") == "coremark" else 10
+        data["timeout"] = args.timeout
     if "observations" in contract:
         data["expected_observations"] = contract["observations"]
     if args.dry_run:
@@ -155,12 +163,16 @@ def _prepare(context, args, parent, data):
             metadata = project.project_metadata(context, example_name=args.suite, project_name=args.suite,
                                                 board=board, target=target, profile=None)
             plan = project_model.resolve_project(context, example_source=source, metadata_override=metadata)
+            if data.get("benchmark"):
+                data["iterations"] = coremark.verify_inputs(plan)
             data.update(board=board, target=target, profile=plan["project"]["profile"])
             if args.action == "build":
                 project.create_project(context, args.suite, board=board, parent=parent, dry_run=True)
             return None
         project.create_project(context, args.suite, board=args.board, parent=parent,
                                validator=lambda p: project_model.resolve_project(context, project_root=p))
+    if not args.project and data.get("benchmark"):
+        data["iterations"] = coremark.verify_inputs(project_model.resolve_project(context, project_root=root))
     if args.action == "build" or not args.project:
         if args.dry_run:
             return None
@@ -186,7 +198,6 @@ def execute(context, args, data):
     if args.action == "build" or args.dry_run:
         _prepare(context, args, (getattr(args, "path", None) or Path.cwd()).expanduser().resolve(), data)
         return
-    data["timeout"] = args.timeout
     with tempfile.TemporaryDirectory(prefix="ecos-test-") as tmp:
         path = _prepare(context, args, Path(tmp), data)
         code = None

@@ -1,0 +1,4 @@
+# Preserve the reference bytes used by the upstream source checks.
+*.c text eol=lf
+*.h text eol=lf
+*.md5 text eol=lf

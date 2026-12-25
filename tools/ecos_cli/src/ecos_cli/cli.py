@@ -1704,6 +1704,9 @@ def run_test(argv: Sequence[str], sdk_context: SdkContext) -> int:
             print(f"Built {data['suite']}: {data['path']}")
         elif data.get("output"):
             print(data["output"].rstrip())
+        if "measurement" in data:
+            rate = data["measurement"]["iterations_per_second"]
+            print(f"Performance: {rate:.6f} iterations/s (hardware review required)")
         if args.backend == "station" and "build_id" in data:
             print(f"Build ID: {data['build_id']}")
             if "evidence" in data:

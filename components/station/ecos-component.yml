@@ -1,0 +1,8 @@
+schema: 1
+id: station
+name: ECOS Station Protocol v1
+cmake_target: ecos::validation::station
+sources: [src/station.c]
+include_dirs: [include]
+dependencies: [validation, driver-uart]
+requires: [console]

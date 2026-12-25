@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 
 from .. import monitoring
-from . import protocol
+from . import coremark, protocol
 
 
 def _unique(pairs):
@@ -69,6 +69,8 @@ def exchange(port, data):
     params = f"{data['suite']} {len(data['expected'])}"
     ready = f"ECOS_STATION READY 1 {data['build_id']} {params}"
     records = []
+    benchmark = data.get('benchmark') == 'coremark'
+    blocks = [[] for _ in data['expected']] if benchmark else []
     offset = 0
     phase = 'READY'
 
@@ -103,6 +105,10 @@ def exchange(port, data):
             if line.endswith('\r') or ('\r' in line and 'ECOS_' in line):
                 raise ValueError('invalid station line ending')
             if not any(tag in line for tag in ('ECOS_STATION', 'ECOS_TEST', 'ECOS_OBS', 'ECOS_ECHO')):
+                if benchmark and phase == 'DATA':
+                    blocks[len(records)].append(line)
+                elif 'ECOS_BENCH' in line:
+                    raise ValueError('unexpected benchmark record')
                 continue
             if phase == 'READY' and line == ready:
                 data['build_id_matched'] = True
@@ -132,7 +138,12 @@ def exchange(port, data):
         if phase != 'complete' or offset != len(raw):
             raise TimeoutError(f'incomplete station capture during {phase}')
         data['output'] = '\n'.join(records) + '\n'
-        data.update(protocol.evaluate(data['expected'], data['output'], None))
+        summary = protocol.evaluate(data['expected'], data['output'], None)
+        if benchmark and not summary['failed']:
+            if summary['passed'] != 2:
+                raise ValueError('both CoreMark runs are mandatory')
+            data['measurement'] = coremark.evaluate(blocks, data['iterations'])
+        data.update(summary)
     finally:
         data.update(rx_hex=raw.hex(), elapsed_seconds=time.monotonic() - start)
 

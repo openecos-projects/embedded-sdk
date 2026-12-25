@@ -127,6 +127,8 @@ sources:
 
 测试套件沿用 Example 名称和现有板级能力筛选。`cases` 为非空且名称唯一的有序列表，名称使用字母、数字、点、下划线或连字符，以字母或数字开头。`backends` 从 `host`、`unicorn`、`serial`、`uart-echo`、`station` 选择至少一项，不能重复。`serial` 只读。`uart-echo` 和 `station` 用于专用双向测试固件，会发送数据。声明 `station` 时配置头额外定义字符串 `ECOS_STATION_BUILD_ID`，内容为本次工程配置指纹。工位协议 v1 用带序号的 DATA 报告各用例，暂不支持同时声明 `observations`。可选 `observations` 为非空有序列表，元素遵循用例名的字符规则。成功时主机按顺序逐条比对第一条 CASE 之前的 `ECOS_OBS <元素>`，漏报、多报或错序均不通过。仅声明能满足相应[执行约定](cli.md#71-测试套件)的后端。
 
+可选 `test.benchmark: coremark` 启用[双轮基准校验](../examples/benchmark/coremark/README.md)。须显式引入 `coremark` 组件，`backends` 为 `[station]`，`cases` 为 `[performance, validation]`。`ecos test` 还检查参考源码摘要，`defines` 必须包含一个 `ECOS_COREMARK_ITERATIONS=N`，N 是无前导零的十进制整数，范围 1 至 2147483647。
+
 ```yaml
 schema: 1
 name: test-smoke

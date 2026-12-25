@@ -1203,6 +1203,11 @@ def _resolve_example(root: Path, expected_name: str, inputs: _Inputs) -> dict[st
     if "test" in value and "test" not in components:
         raise ManifestValidationError(f"Example.test requires the test component in {path}")
     contract = value.get("test", {})
+    if contract.get("benchmark") == "coremark" and (
+        contract["backends"] != ["station"] or contract["cases"] != ["performance", "validation"]
+        or "coremark" not in components
+    ):
+        raise ManifestValidationError(f"coremark requires the coremark component, station and both ordered runs in {path}")
     if "station" in contract.get("backends", []) and "observations" in contract:
         raise ManifestValidationError(f"station v1 does not support observations in {path}")
     for item in [*requires, *components]:

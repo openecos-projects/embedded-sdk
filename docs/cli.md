@@ -429,7 +429,9 @@ ecos test run test-smoke --board t2-pico --backend unicorn
 
 [硬件验证用例](../components/validation/README.md)在构建和执行时都需明确选择声明的后端，例如 `ecos test build validate-timer-irq --board t2-pico --backend serial`。声明了 `observations` 的套件成功时还要逐项匹配首条 CASE 前的 `ECOS_OBS`。UART 二进制载荷单独比较，原始字节以十六进制保存在 JSON 的 `data.echo.capture_hex`。
 
-**结果**。`--timeout` 对执行或串口采集生效，默认 10 秒，范围 `(0, 86400]`，不计固件构建。输出最多 64 KiB，按 UTF-8 和完整行解析。每个 `ECOS_TEST CASE` 必须按声明顺序出现一次，唯一的 `ECOS_TEST END` 须与通过、失败、跳过的数量一致。宿主进程或模拟 `main` 的返回值还须与结束行匹配。重复、乱序、超时、截断、错误摘要和过期工程均不会通过。
+**基准套件**。`ecos test build coremark --board t2-pico --backend station` 构建[双轮基准](../examples/benchmark/coremark/README.md)。`test run --project` 使用同一工位参数，默认超时 120 秒。两轮均通过后 `data.measurement` 包含原始计时、各项 CRC 和按性能轮复算的每秒迭代数。用例失败返回 1，参考源码或工程配置不符返回 3，主机发现数据矛盾返回 5。`requires_hardware_review` 提醒另行核实物理条件。
+
+**结果**。`--timeout` 对执行或串口采集生效，普通套件默认 10 秒，范围 `(0, 86400]`，不计固件构建。输出最多 64 KiB，按 UTF-8 和完整行解析。每个 `ECOS_TEST CASE` 必须按声明顺序出现一次，唯一的 `ECOS_TEST END` 须与通过、失败、跳过的数量一致。宿主进程或模拟 `main` 的返回值还须与结束行匹配。重复、乱序、超时、截断、错误摘要和过期工程均不会通过。
 
 JSON 的 `data` 包含套件、后端、实际输出和判定，固件附本地制品摘要。`data.result` 是 CLI 的执行判定，`returncode` 为宿主或模拟程序返回值。全跳过时程序可以返回 0，CLI 仍返回 1。`--junit` 写入已有目录下的新 XML 文件，不覆盖已有报告。断言失败记 `failure`，跳过记 `skipped`，执行异常及全跳过另记 `error`。原始输出保存在 `system-out`。测试报告不自动签收硬件。
 
