@@ -47,8 +47,17 @@ _start:
     beqz t0, .Lapplication
     jalr ra, t0, 0
 .Lapplication:
-    call main
+    tail ecos_runtime_entry
 .balign 4
 .Ltrap:
     j .Ltrap
 .size _start, . - _start
+
+.globl ecos_soc_runtime_quiesce
+.type ecos_soc_runtime_quiesce, @function
+ecos_soc_runtime_quiesce:
+    li t0, 0x88
+    csrc mstatus, t0
+    csrw mie, zero
+    ret
+.size ecos_soc_runtime_quiesce, . - ecos_soc_runtime_quiesce

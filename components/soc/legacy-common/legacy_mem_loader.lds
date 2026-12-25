@@ -2,6 +2,7 @@ ENTRY(_start)
 
 MEMORY {
     flash (rx) : ORIGIN = 0x30000000, LENGTH = 16M
+    mem (rw) : ORIGIN = 0x80000000, LENGTH = 128M
 }
 
 SECTIONS {
@@ -24,7 +25,9 @@ SECTIONS {
         *(COMMON)
     } > flash
 
-    . = ALIGN(16);
-    . += 0x4000;
-    _loader_stack_pointer = .;
+    /* Share the payload stack after the one-way jump to its reset entry.
+     * Even a full Flash image cannot overwrite the live loader stack. */
+    _loader_stack_pointer = ORIGIN(mem) + LENGTH(mem) - 16;
+    ASSERT(ORIGIN(mem) + LENGTH(flash) <= _loader_stack_pointer - 0x4000,
+           "MEM payload overlaps loader stack")
 }

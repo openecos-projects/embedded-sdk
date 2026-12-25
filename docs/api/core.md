@@ -1,9 +1,21 @@
-# 核心运行时：错误码与日志
+# 核心运行时、应用入口、错误码与日志
 
-核心运行时提供全 SDK 统一的错误模型（`ecos/error.h`）和日志/panic 设施
-（`ecos/log.h`），是其余所有公共 API 的基础。
+`core-runtime` 提供应用入口与退出处理、错误模型（`ecos/error.h`）和日志及 panic 接口（`ecos/log.h`）。
 
-头文件：`components/core/include/ecos/error.h`、`components/core/include/ecos/log.h`。
+## 应用入口与退出（ecos/runtime.h）
+
+官方 Target 从 `_start` 建立栈，按需要设置 `gp`、搬移代码与 `.data`、清零 `.bss`，完成芯片早期初始化，再单向进入 `ecos_runtime_entry()`。不要从应用手动调用入口。每次启动只调用一次 `ecos_runtime_before_main()`。默认实现返回 `ECOS_OK`，随后运行 `int main(void)`。应用可在直接编入固件的 C 源文件中提供同名强定义，例如在这里检查板级初始化结果。仅返回零会进入 `main()`。
+
+| `ecos_runtime_result.reason` | `ecos_runtime_result.code` |
+| --- | --- |
+| `ECOS_RUNTIME_NO_EXIT` | `.bss` 清零后为零，尚未记录退出 |
+| `ECOS_RUNTIME_INIT_FAILED` | 启动钩子返回的非零值，跳过 `main()` |
+| `ECOS_RUNTIME_MAIN_RETURNED` | `main()` 的有符号返回值，包括零 |
+| `ECOS_RUNTIME_EXPLICIT_EXIT` | 调用 `ecos_runtime_exit(int code)` 时传入的值 |
+
+三个终止路径都先执行 Target 的 `ecos_soc_runtime_quiesce()`，写入 `code` 和 `reason`，再调用一次可覆盖的弱函数 `void ecos_runtime_on_exit(int code, ecos_runtime_reason_t reason)`，最后自旋。CL1 清除 MIE 并清空 `mie`，CH32 同时清除 MPIE。其他官方 Target 使用空操作。T1 此前在 `main()` 返回后执行 `ebreak`，现在可在退出钩子设断点，或暂停 CPU 查看 `ecos_runtime_result`。该记录仅在本次启动期间有效。
+
+入口按单核裸机设计，不运行 C++ 构造析构或 `atexit`。显式退出用于前台代码。请在返回前完成必要的输出、停止 DMA 并释放外设。退出钩子应短小、非阻塞，禁止重新开中断、递归退出或重入启动。运行库不自动初始化控制台、停止看门狗或复位。异常、panic 和 [AM 的 `halt()`](../architecture/environment.md) 有各自的处理路径。
 
 ## 错误模型（ecos/error.h）
 

@@ -24,6 +24,7 @@ build:
   startup: startup/start.S
   sources:
     - startup/start.S
+    - ../../../arch/riscv/startup/runtime.S
   include_dirs:
     - include
     - ../../../arch/riscv/include

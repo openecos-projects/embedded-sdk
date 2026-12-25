@@ -6,4 +6,5 @@ _start:
     mv s0, zero
     la sp, _stack_pointer
     call _first_bootloader
-    ebreak
+1:
+    j 1b

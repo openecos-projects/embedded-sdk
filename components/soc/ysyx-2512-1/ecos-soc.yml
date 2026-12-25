@@ -28,6 +28,7 @@ build:
   loader: ../ysyx-2512-common/startup/loader.c
   sources:
     - ../ysyx-2512-common/startup/start.S
+    - ../../../arch/riscv/startup/runtime.S
     - ../ysyx-2512-common/startup/loader.c
   include_dirs:
     - include

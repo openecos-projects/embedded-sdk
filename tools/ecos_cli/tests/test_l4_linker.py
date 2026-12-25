@@ -109,6 +109,8 @@ class L4LinkerTest(unittest.TestCase):
             self.cc, "-march=rv32e", "-mabi=ilp32e", "-nostdlib", "-ffreestanding",
             "-ffunction-sections", "-fdata-sections", "-O0", "-Wl,-z,noexecstack",
             "-Wl,--gc-sections", "-T", root / build["linker_script"],
+            "-I", SDK / "components/core/include", SDK / "components/core/src/runtime.c",
+            SDK / "arch/riscv/startup/runtime.S",
             root / build["startup"], root / build["loader"], "main.c", "-o", elf,
         ], cwd=work, text=True, capture_output=True)
         if expected_error:

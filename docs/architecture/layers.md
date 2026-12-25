@@ -23,4 +23,4 @@ examples/peripherals/i2c/aht20/main.c
 
 `Component` 是构建单位。BSP、Driver、Device、HAL 契约和部分中间件都可以拥有 `ecos-component.yml`。`components/` 同时容纳基础库、中间件和芯片实现，判断依赖应查看清单和源码。
 
-`core-runtime` 默认引入错误处理、日志及 libc 子集。初始化控制台之前，输出可能失败。应用应检查负错误码，并按各接口约定处理正数返回值与短传输。
+`core-runtime` 默认引入[应用入口与退出处理](../api/core.md)、错误处理、日志及 libc 子集。初始化控制台之前，输出可能失败。应用应检查负错误码，并按各接口约定处理正数返回值与短传输。

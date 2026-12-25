@@ -20,21 +20,22 @@ static void loader_uart_init(void)
 #endif
 }
 
-static void loader_uart_putc(char value)
+/* The early UART is diagnostic only. A stalled transmitter must not prevent
+ * the payload from booting. No runtime, heap or initialized BSS is assumed. */
+static int loader_uart_puts(const char *text)
 {
+    while (*text != '\0') {
 #if LEGACY_UART0_SIMPLE
-    REG_UART_0_DATA = (uint32_t)(uint8_t)value;
+        REG_UART_0_DATA = (uint32_t)(uint8_t)*text++;
 #else
-    while ((REG_UART_0_LS & 0x20u) == 0u)
-        ;
-    REG_UART_0_TH = (uint8_t)value;
+        uint32_t polls = 1000000u;
+        while ((REG_UART_0_LS & 0x20u) == 0u) {
+            if (!--polls) return 0;
+        }
+        REG_UART_0_TH = (uint8_t)*text++;
 #endif
-}
-
-static void loader_uart_puts(const char *text)
-{
-    while (*text != '\0')
-        loader_uart_putc(*text++);
+    }
+    return 1;
 }
 
 void main(void)
@@ -44,11 +45,11 @@ void main(void)
     uint8_t *destination = (uint8_t *)APP_ENTRY;
 
     loader_uart_init();
-    loader_uart_puts("LOADING: ");
+    int report = loader_uart_puts("LOADING: ");
     while (source < end) {
         *destination++ = *source++;
     }
-    loader_uart_puts("\r\n");
+    if (report) (void)loader_uart_puts("\r\n");
 
     __asm__ volatile("fence.i" ::: "memory");
     ((void (*)(void))APP_ENTRY)();

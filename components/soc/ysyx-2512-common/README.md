@@ -30,8 +30,8 @@ Flash 起始地址为 `0x30000000`，容量为 16 MiB。PSRAM 起始地址为 `0
 
 1. [start.S](startup/start.S) 将 SP 设置为 `_stack_pointer`，随后进入一级引导程序。
 2. [loader.c](startup/loader.c) 将 GPIO 置为输入，复制 `.ssbl` 到 PSRAM 并跳转到 `_second_bootloader`。
-3. 二级引导程序复制 `.text`、`.rodata` 和 `.data`，清零 `.bss`，随后跳转到 `_text_op`。
-   链接脚本要求该地址等于 `main`。各节的 `_*_start` 为加载地址，`_*_op` 和 `_*_ed` 为运行区间的起点和开区间终点。
+3. 二级引导程序复制 `.text`、`.rodata` 和 `.data`，清零 `.bss`，随后进入 `ecos_runtime_entry()`。
+   链接脚本保留 `_text_op == main` 的布局约定。各节的 `_*_start` 为加载地址，`_*_op` 和 `_*_ed` 为运行区间的起点和开区间终点。
 
 `.stack` 在 `.bss` 之后按 4 KiB 对齐并预留 1 MiB，不占用烧录镜像。栈从 `_stack_pointer`
 向低地址增长，低地址边界为 `_stack_bottom`。历史符号 `_stack_top` 仍指向低地址边界。

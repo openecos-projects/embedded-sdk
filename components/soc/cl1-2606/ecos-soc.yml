@@ -30,6 +30,7 @@ build:
   startup: startup/start.S
   sources:
     - startup/start.S
+    - ../../../arch/riscv/startup/runtime.S
     - startup/early_init.c
   include_dirs:
     - include

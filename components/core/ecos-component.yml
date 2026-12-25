@@ -4,6 +4,7 @@ name: ECOS Core Runtime
 cmake_target: ecos::core::runtime
 sources:
   - src/error.c
+  - src/runtime.c
   - src/log.c
   - src/log_compat.c
 include_dirs:

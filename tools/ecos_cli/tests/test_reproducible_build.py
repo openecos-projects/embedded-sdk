@@ -29,7 +29,7 @@ class ReproducibleBuildTest(unittest.TestCase):
             shutil.copyfile(SDK / "tools/sdk-manifest.json", other / "tools/sdk-manifest.json")
             for relative in ("boards/StarrySkyL4_C1", "boards/include", "boards/common", "components/core",
                              "components/letter-shell", "components/libc", "components/libgcc",
-                             "components/soc/ysyx-2512-1", "components/soc/ysyx-2512-common",
+                             "arch/riscv/startup", "components/soc/ysyx-2512-1", "components/soc/ysyx-2512-common",
                              "drivers/gpio", "drivers/uart", "hal", "tools/ecos_cli/src/ecos_cli/resources",
                              "examples/concurrency/letter-shell-smoke"):
                 shutil.copytree(SDK / relative, other / relative, dirs_exist_ok=True)

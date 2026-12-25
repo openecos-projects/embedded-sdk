@@ -8,7 +8,7 @@
 - [硬件验证组件](../../components/validation/README.md) — 有限轮次执行、清理、观测与串口验收
 - [C 测试框架](../../components/test/README.md) — 静态用例、前后置动作、断言和结果回调，见 [test-smoke](../../examples/validation/test-smoke/README.md)
 - [bsp.md](bsp.md) — BSP：控制台、LED、按键、板级资源
-- [core.md](core.md) — 核心运行时：错误码与日志
+- [core.md](core.md) — 应用入口与退出、错误码和日志
 - [gpio.md](gpio.md) / [uart.md](uart.md) / [i2c.md](i2c.md) / [pwm.md](pwm.md) /
   [timer.md](timer.md) / [qspi.md](qspi.md) — 总线与外设驱动
 - [archinfo.md](archinfo.md) / [rng.md](rng.md) / [crc.md](crc.md) /

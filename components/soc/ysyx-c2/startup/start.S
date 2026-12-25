@@ -88,6 +88,4 @@ _start:
     addi a0, a0, 4
     j 3b
 4:
-    call main
-5:
-    j 5b
+    tail ecos_runtime_entry

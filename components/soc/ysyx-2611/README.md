@@ -53,7 +53,7 @@ python components/soc/ysyx-2611/tests/run_verilator.py \
 编译参数为 `-march=rv32e -mabi=ilp32e`，禁用 relaxation 和 small-data，
 不依赖 M/C 扩展、CSR、`fence.i` 或中断入口。链接使用 SDK 锁定工具链的匹配 multilib。
 启动时保持 GPIO0[8:0] 为 PSRAM FUNC0，从 Flash 复制 `.data`，清零 `.bss`，
-建立 `gp/sp` 后调用 `main`；`main` 返回后自旋。
+建立 `gp/sp` 并准备好数据段后进入 `ecos_runtime_entry`，启动钩子成功后调用 `main`，返回时记录结果并自旋。
 
 PSRAM 总线译码窗口大于实际存储；当前 wrapper 仅传低 24 位地址，存在别名。
 因此不能将整个窗口声明为可分配 RAM。本配置只使用第一颗 8 MiB PSRAM，

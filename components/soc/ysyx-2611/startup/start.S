@@ -36,7 +36,5 @@ _start:
     addi t1, t1, 4
     j 3b
 4:
-    call main
-5:
-    j 5b
+    tail ecos_runtime_entry
 .size _start, . - _start

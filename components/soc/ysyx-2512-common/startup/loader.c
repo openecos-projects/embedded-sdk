@@ -1,3 +1,4 @@
+#include "ecos/runtime.h"
 #include <stdint.h>
 
 #define REG_GPIO_PADDIR(port) \
@@ -22,7 +23,7 @@ extern char _data_ed;
 extern char _bss_op;
 extern char _bss_ed;
 
-typedef void (*voidfunc)();
+typedef void (*voidfunc)(void);
 
 
 __attribute__((section("entry.boot"))) void _first_bootloader()
@@ -108,7 +109,6 @@ __attribute__((section("ssbl.boot"))) void _second_bootloader()
     n = (uintptr_t)&_bss_ed - (uintptr_t)&_bss_op;
     zero(d, n);
 
-    voidfunc start = (voidfunc)(&_text_op);
-
-    start();
+    /* Keep main at _text_op for existing PSRAM images and debuggers. */
+    ecos_runtime_entry();
 }
