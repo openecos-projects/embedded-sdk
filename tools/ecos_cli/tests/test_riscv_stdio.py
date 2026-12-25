@@ -30,6 +30,9 @@ class RiscVStdioTest(unittest.TestCase):
             "math": ["components/libgcc/tests/test_math.c"],
             "heap": ["-Icomponents/heap/include", "components/heap/tests/test_heap.c",
                      "components/heap/src/heap.c"],
+            "runner": ["-Icomponents/test/include", "-Icomponents/heap/include",
+                       "components/test/tests/test_runner.c", "components/test/src/test.c",
+                       "components/heap/src/heap.c"],
             "dispatch": ["components/letter-shell/tests/test_dispatch.c",
                          "components/letter-shell/src/shell_ext.c"],
         }

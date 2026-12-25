@@ -1,0 +1,10 @@
+schema: 1
+id: test
+name: ECOS Test Framework
+cmake_target: ecos::test::runner
+sources:
+  - src/test.c
+include_dirs:
+  - include
+dependencies:
+  - libc

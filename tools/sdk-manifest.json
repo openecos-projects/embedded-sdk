@@ -69,6 +69,7 @@
       "components/soc/legacy-common/tests",
       "components/soc/ysyx-2611/tests",
       "components/soft_spi/tests",
+      "components/test/tests",
       "components/text_editor/tests",
       "devices/tests",
       "drivers/i2c/tests",

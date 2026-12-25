@@ -41,6 +41,11 @@ class RuntimeBoundaryTest(unittest.TestCase):
                       "-Icomponents/heap/include", "components/heap/src/heap.c",
                       "components/heap/tests/test_heap.c")
 
+    def test_runner(self):
+        self.run_case("-Werror", "-Icomponents/test/include", "-Icomponents/heap/include",
+                      "-Icomponents/core/include", "components/test/tests/test_runner.c",
+                      "components/test/src/test.c", "components/heap/src/heap.c")
+
     def test_string(self):
         self.run_case("-Icomponents/libc/include", "components/libc/src/string.c",
                       "components/libc/tests/test_string.c")

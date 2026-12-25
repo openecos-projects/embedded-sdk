@@ -3,6 +3,7 @@
 本文是 SDK 4.x 应用层公共 API 的总入口，说明分层架构、统一的错误模型、配置与
 命名惯例，并给出标准应用骨架。各模块的详细参考见子页面：
 
+- [C 测试框架](../../components/test/README.md) — 静态用例、前后置动作、断言和结果回调，见 [test-smoke](../../examples/validation/test-smoke/README.md)
 - [bsp.md](bsp.md) — BSP：控制台、LED、按键、板级资源
 - [core.md](core.md) — 核心运行时：错误码与日志
 - [gpio.md](gpio.md) / [uart.md](uart.md) / [i2c.md](i2c.md) / [pwm.md](pwm.md) /
