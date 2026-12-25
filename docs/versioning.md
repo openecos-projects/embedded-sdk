@@ -20,12 +20,15 @@ SDK 版本和通道以 `tools/sdk-manifest.json` 为准。开发版使用 SemVer
 `tools/ecos_cli/pyproject.toml` 和 `tools/ecos_cli/src/ecos_cli/__init__.py` 中的版本须一致。
 新增向后兼容的 Target、Board 或公共 API 时递增次版本，兼容修复递增补丁版本。
 
-### 原 `3.0.1` 基线与历史复现
+### 历史资料
 
-删除的只是本地及远端分支引用，不是代码或提交。原分支末端为
-`59bcb7733ffd1af1cf1a5913eaf174e22778eed1`，可从 `3.1` 的祖先历史定位。
-[Windows 实机清单](ch32v103-windows-test-checklist.md) 保留当时的分支名称、命令、提交号
-和结果，不把旧记录改写为新版本已验收。
+旧版手册和实测记录按原版本存档。复现时使用文中指定的代码、板号和工具，4.x 的验收流程见[开发手册](hardware/development-guide-v4.md)。
+
+- [3.1.0 发布说明](https://github.com/openecos-projects/embedded-sdk/blob/v3.1.0/docs/release-notes-3.1.0.md) · [3.1.1 发布说明](https://github.com/openecos-projects/embedded-sdk/blob/v3.1.1/docs/release-notes-3.1.1.md)
+- [3.0 人工验收清单](https://github.com/openecos-projects/embedded-sdk/blob/v3.1.1/docs/sdk-3.0-manual-validation.md) · [CH32V103 Windows 实测原始记录](https://github.com/openecos-projects/embedded-sdk/blob/v3.1.1/docs/ch32v103-windows-test-checklist.md)
+- [1.0 至 3.2 的历史路线图](https://github.com/openecos-projects/embedded-sdk/blob/e69851b7b4a19d7629078c7096bcf6bfd8385bce/docs/images/sdk-roadmap.svg)
+
+原 `3.0.1` 分支末端为 `59bcb7733ffd1af1cf1a5913eaf174e22778eed1`，可从 `3.1` 的祖先历史定位。
 
 旧清单中的 `git switch 3.0.1`、`git pull origin 3.0.1` 和 `clone --branch 3.0.1`
 不再适用于已撤销的分支。当前开发使用 `4.0-dev`；如需复现清单原始适配代码，可在干净
@@ -42,7 +45,7 @@ git switch --detach adf5293dae197fbcce6c364fe3232ebd4a710c89
 
 ## 3. 开发验证与证据边界
 
-硬件声明变更后运行 `python3 tools/hardware_matrix.py --check`。按[证据等级](hardware/validation.md)分别记录每个子项；复测基线见 [P0 验收报告](hardware/p0-report.md)，不得用旧报告替代新版本签收。
+硬件声明变更后运行 `python3 tools/hardware_matrix.py --check`。按[证据等级](hardware/validation.md)分别记录每个子项；复测基线见 [P0-17 证据索引](hardware/p0-17.md)，不得用旧报告替代新版本签收。
 
 所有本地编译工程和产物必须放在 `testdir/` 下，配置使用无头命令，不运行交互式
 `menuconfig`。测试应使用隔离的 `ECOS_SDK_REGISTRY`，不要为了通过测试改写用户全局
@@ -65,8 +68,13 @@ active SDK、工程 pin 或工具链配置。
 这是安全检查，不是版本解析失败；手动刷新方式见
 [安装指南：从旧开发版本切换](install.md#切换开发分支时刷新注册信息)。
 
-CH32 第一阶段范围保持关闭；本次版本迁移**不增加实机验收结论**。
-[Windows 实机清单](ch32v103-windows-test-checklist.md) 仍是 `3.0.1` 阶段的历史证据：
+### 发布前人工复核
+
+- 在隔离环境核对发布包安装、并存版本选择、离线校验失败与中断恢复。确认已有版本和用户工程保持完整。
+- VS Code 扩展检查工作区信任、多根工程目录隔离、任务取消与调试器所用 ELF 和工具链。
+- 核对 SBOM、许可证、固件摘要和 CI 实际执行的宿主。归档各平台报告和待测项。
+
+[CH32V103C8T6](../boards/CH32V103C8T6/README.md) 仍属实验性适配。历史测试的覆盖边界如下。
 
 - 编译、CI、ELF 检查、寄存器模型、初始化 smoke 和硬件测量是不同证据；
 - RTC 备份域修复已进入基线，但 `rtc-counter` 修复后的实机复测仍待完成；

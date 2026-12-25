@@ -10,13 +10,18 @@
 - [archinfo.md](archinfo.md) / [rng.md](rng.md) / [crc.md](crc.md) /
   [rcu.md](rcu.md) / [rtc.md](rtc.md) — 芯片服务类驱动（标识、随机数、校验、
   时钟复位、计数闹钟）
-- [interrupt.md](interrupt.md) — 通用机器中断（T1-Pico PLIC、CH32V103 PFIC）
-- [clint.md](clint.md) / [sdram.md](sdram.md) — T1-Pico 的机器计时器和 SDRAM 初始化
+- [interrupt.md](interrupt.md) — T1-Pico、T2-Pico 的 PLIC 和 CH32V103 的 PFIC
+- [clint.md](clint.md) / [sdram.md](sdram.md) — 机器计时器与 SDRAM 初始化
+- [PS2](ps2.md) / [WDG](wdg.md) — 原始键码与看门狗
+- [SPI](../../drivers/spi/README.md) / [DMA](../../drivers/dma/README.md) / [USB](../../drivers/usb/README.md) / [Flash](../../drivers/flash/README.md) — 驱动能力和限制
+- [备份域](../../drivers/backup/README.md) / [电源](../../drivers/power/README.md) / [SysTick](../../drivers/systick/README.md) / [窗口看门狗](../../drivers/wwdg/README.md) — 芯片专项接口
 - [gpio-interrupt.md](gpio-interrupt.md) / [timer-interrupt.md](timer-interrupt.md) — GPIO
   外部中断和 Timer 周期回调
 - [devices.md](devices.md) — 设备驱动（AHT20、AT24C64、蜂鸣器、ESP01S、SGP30、
   PCF8563、ST7735、ST7789、TM1650）
 - [components.md](components.md) — libc、heap、LightCoroutine、sfud、FatFs、Letter-Shell、letter-shell-fs、soft-spi、text-editor 与 fcc 使用说明
+
+工程清单中的组件 ID 见 `drivers/<模块>/ecos-component.yml`，例如 `driver-gpio`、`driver-archinfo` 和 `driver-uart`。组件依赖和目标能力由 `ecos validate` 核对。
 
 ## 分层架构
 

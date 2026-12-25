@@ -90,6 +90,12 @@ int main(void)
   对它 `init` 会重配控制台参数。
 - 使用 UART1 的示例可在 `ecos-example.yml` 的 `requires` 中声明 `uart-1`。
   该能力用于筛选 Target，板级引脚需另行确认。StarrySky L4 示例通过
-  [ESP01S 驱动](devices.md) 使用 UART1。参见 [SDK 4.0 迁移说明](../../drivers/uart/README.md)。
+  [ESP01S 驱动](devices.md) 使用 UART1。
 - 文本控制台语义（CRLF、CR→LF 归一化）只在 BSP console 层；UART 驱动收发的是
   原始字节。
+
+## 迁移旧高速串口工程
+
+1. 在 `ecos-example.yml` 中保留 `driver-uart` 组件，将旧高速串口能力改为 `uart-1`，重新执行 `ecos validate` 和 `ecos configure`。
+2. 包含 `ecos/driver/uart.h`，使用 `ecos_uart_init(ECOS_UART_PORT_1, &config)`。L4 系列的 UART1 使用 GPIO0[25] TX 和 GPIO0[26] RX，8N1、波特率可配。UART0 固定为 115200、8N1。
+3. `ecos_uart_read` 和 `ecos_uart_write` 返回后检查实际字节数及错误。按行读取时用 `ecos_uart_try_read` 逐字节处理，在协议层限制行长和等待时间。

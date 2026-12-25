@@ -40,7 +40,7 @@ python3 tools/ecos.py --sdk . monitor --project "$app" --port "${PORT:?set PORT}
 | C1 / C2 | `hello`、`spi-master-st7735`、`i2c-scan`；显示屏接线以各自 `display` 资源为准。 | C2 分开测试 `flash-xip`、`psram-data`，核对 `.data`、`.bss` 和堆所在介质。FCC 另测，不用首次启动验证执行区。 |
 | L3 / L3.1 | 两板分别测 `flash-xip` 和 `mem`；按对应加载器说明复位。L3.1 可测 `blink` 的 GPIO0[26] 高有效。 | LP64 启动和外设单独记录。L3 不套用 L3.1 的 LED、Timer 或 PS2 接线。 |
 | L5 | 当前 [BSP](../../boards/StarrySkyL5/README.md) 描述仿真资源。执行 [RTL 验证](rtl-checklist.md)。 | 未核实实物修订、时钟与 Pad 前不把仿真 UART 回环、PWM、I2C 视为实物接线。 |
-| CH32V103C8T6 | USART1 PA9/PA10；GPIO PA0 输入 → PA1 输出；TIM1 CH1 PA8；I2C1 PB6/PB7。 | 按[专用清单](../ch32v103-windows-test-checklist.md)复测，不能沿用 R8T6 结果。RTC 保持、PFIC、USB 分项记录。 |
+| CH32V103C8T6 | USART1 PA9/PA10；GPIO PA0 输入 → PA1 输出；TIM1 CH1 PA8；I2C1 PB6/PB7。 | 按[板级适配说明](../../boards/CH32V103C8T6/README.md)复测，不能沿用 R8T6 结果。RTC 保持、PFIC、USB 分项记录。 |
 
 ## 3. 子项判定
 
@@ -65,4 +65,5 @@ python3 tools/ecos.py --sdk . monitor --project "$app" --port "${PORT:?set PORT}
 - 显示与总线：确认 CS、DC、复位、背光电源及共用设备片选。先核对颜色、方向、边界和频率，再连续刷新 30 分钟，记录花屏、丢帧及异常复位。CRC 用相同输入顺序、初值和多项式的独立参考值；RNG 数值变化不证明随机质量。
 - V5 扩展需在工程副本执行：覆盖 PWM 的 0/100%、Timer 停止及重启、中断禁用与重新注册、串口短传输、总线 NACK 后恢复。建议持续 30 分钟以上并预先规定负载、次数及容差。保留异常前后波形，不将单次 smoke 计作耐久通过。
 - 涉及存储时先确认非启动区、非数据加载区、有备份且已获授权；记录相邻区域、写后比对、掉电保持和恢复。`fcc` 仅在专用卷运行可信自测源码，验证返回 42 后 Shell 仍可用。看门狗和低功耗放最后，先验证复位/唤醒与救援方案。
+- 存储与交互扩展：在批准的专用介质上分别核对 SFUD 容量与跨页读写、FatFs 挂载与重启后读回、编辑器保存和退出确认。软件 SPI 单独验证片选与 JEDEC 读取。Shell 交互使用真实串口输入，覆盖退格、历史、长输入和连续操作。
 - 超时或失联停止测试，记录最后日志、供电和故障寄存器。断开外部激励，恢复正常启动配置、已知良好镜像与数据，再复测 BOOT-TX。无恢复条件则标 `BLOCKED` 并暂停后续破坏性操作。

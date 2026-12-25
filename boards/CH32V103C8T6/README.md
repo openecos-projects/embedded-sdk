@@ -5,8 +5,7 @@
 Target 为 `ch32v103`。
 这不是 CH32F103（ARM）适配，也不是其他 CH32V 系列芯片的通用适配。
 
-Windows 实机测试请按 [3.0.1 测试 Checklist](../../docs/ch32v103-windows-test-checklist.md)
-逐项记录；其中区分原样示例、需修改的扩展测试和当前未实现的范围。
+4.x 按[实机清单](../../docs/hardware/board-checklist.md)逐项记录原样与扩展测试。R8T6 的历史结果不能替代 C8T6 验收。RTC 备份域修复后的 `rtc-counter` 实机复测仍待完成。旧版 Windows 实测记录见[历史资料](../../docs/versioning.md#历史资料)。
 
 ## 当前范围
 

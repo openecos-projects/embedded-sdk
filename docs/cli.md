@@ -205,7 +205,15 @@ ecos toolchain install [--prefix PATH] [--cache-dir PATH] [--archive PATH]
 `--custom` 只检查明确提供的工具链目录。`--archive` 使用本地归档，但仍执行清单要求的
 SHA-256 校验。`--force` 允许替换无效安装；正常且匹配的安装默认复用。
 
-更完整的工具链行为见 [toolchain-cli.md](toolchain-cli.md)。
+`ecos toolchain status --format json` 即使发现工具链缺失也可能正常退出。检查 `data.installation.state` 和 `diagnostics` 判断安装状态。`ecos build` 使用解析出的绝对路径，无需把版本化的 `riscv-none-elf-gcc` 加入全局 `PATH`。CMake 和 Ninja 由安装器单独管理。
+
+```bash
+ecos toolchain status --custom /path/to/toolchain
+ecos toolchain install --dry-run
+ecos toolchain install --archive /path/to/xpack-archive
+```
+
+源码 checkout 的默认工具链前缀为 `~/.local/ecos-sdk`，发布版工具链位于对应 SDK 的 `toolchain/`。以当前 `status` 输出为准。安装位置和离线依赖见[安装指南](install.md)，退出码见第 8 节。
 
 ## 6. 工程命令组设计
 

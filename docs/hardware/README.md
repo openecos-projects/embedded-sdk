@@ -4,6 +4,9 @@
 
 | 需要回答的问题 | 入口 |
 | --- | --- |
+| 如何从源码到实机完成一次跨板验证？ | [SDK 4.x 测试与实板验证开发手册](development-guide-v4.md) |
+| 如何设计功能、性能和故障恢复测试？ | [附录 A · 十二类硬件测试规程](test-cases-v4.md) |
+| 新芯片或 PCB 需要交付哪些材料？ | [附录 B · SoC 与 Board 交付规范](soc-delivery-v4.md) |
 | 这块板对应哪个 Target，有哪些 profile、资源和原生示例？ | [硬件清单矩阵](matrix.md) |
 | 如何给具体功能评级、记录失败或缺失的证据？ | [V0～V5 与记录模板](validation.md) |
 | 实物到位后先测什么、接哪里、何时停止？ | [板卡与外设清单](board-checklist.md) |
@@ -23,4 +26,4 @@ python3 tools/ecos.py --sdk . project list --format json
 
 最后一条显示当前工作区的实际可选项，可能包含 AM 或用户板卡。`project list` 的组合数不包含同一板卡的其他 profile。使用发布包时直接阅读随包矩阵并用 `ecos --sdk SDK_ROOT ...` 查询；矩阵生成、记录助手和内部 RTL 工程是源码维护工具，不随 SDK 发布。
 
-`docs/sdk-3.0-manual-validation.md` 和历史 CH32V103 记录用于追溯，不是本版本验收结果。对外报告请标注具体提交、板卡修订、配置和镜像摘要。
+旧版验收记录见[历史资料](../versioning.md#历史资料)。对外报告请标注具体提交、板卡修订、配置和镜像摘要。

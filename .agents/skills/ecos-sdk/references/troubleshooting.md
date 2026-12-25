@@ -46,8 +46,8 @@ it. Timers, PWM, RTC/LSI and USB clock errors need actual time/waveform evidence
 ## Windows / CH32 checks
 
 Only apply these after querying that the project really selects CH32V103. Read
-`<SDK>/boards/CH32V103C8T6/README.md` and, if available,
-`<SDK>/docs/ch32v103-windows-test-checklist.md` for the selected revision's limits.
+`<SDK>/boards/CH32V103C8T6/README.md` and
+`<SDK>/docs/hardware/board-checklist.md` for the selected revision's limits.
 
 - Refreshing SDK source JSON does not refresh an old installed CLI's bundled
   manifests. Offer the current install guide's refresh command; ask before running.

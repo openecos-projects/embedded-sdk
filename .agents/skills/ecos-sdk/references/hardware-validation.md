@@ -1,8 +1,8 @@
 # Hardware validation and evidence
 
-Start with `<SDK>/docs/sdk-3.0-manual-validation.md`, the actual Board README,
-Example source/README and relevant Driver contract. For CH32V103 use the selected
-SDK's `docs/ch32v103-windows-test-checklist.md` if present. Do not copy a stale
+Start with `<SDK>/docs/hardware/board-checklist.md`, the actual Board README,
+Example source/README and relevant Driver contract. Use
+`<SDK>/docs/hardware/validation.md` to classify evidence. Do not copy a stale
 hardware PASS table into a new board/revision's record.
 
 ## Build a checklist from facts

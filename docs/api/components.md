@@ -5,11 +5,11 @@ LightCoroutine 协程、sfud 串口 Flash 驱动、FatFs 文件系统、Letter-S
 文件系统命令、GPIO bit-bang SPI、终端文本编辑器和小型 C 编译器。
 `core-runtime` 与 `libc` 子集是 SDK 默认构建单元；LightCoroutine、sfud、FatFs、
 Letter-Shell、letter-shell-fs、soft-spi、text-editor、fcc 需要由 Example 声明组件 ID。
-上述组件均随 SDK 3.0 release 包发布；真实 Flash 挂载、文件读写、终端交互和掉电恢复
+上述组件随 SDK 发布。真实 Flash 挂载、文件读写、终端交互和掉电恢复
 仍需按板卡逐项完成实板验收，结果记录在各示例 README 和发布验收清单中。
 
 不记录：`soc`（SDK 内部 SoC 层）和 `libgcc`（编译器内部例程）。旧版固定引脚
-`spi_software` 已移除；3.0 应使用下述 `soft-spi`。
+`spi_software` 已移除，请使用下述 `soft-spi`。
 
 ## libc 子集
 
@@ -92,14 +92,14 @@ size_t ecos_heap_free_bytes(ecos_heap_zone_t zone);
 
 ## LightCoroutine（轻量协程）
 
-3.0 组件 ID 为 `light-coroutine`，示例
+组件 ID 为 `light-coroutine`，示例
 [coroutine-smoke](../../examples/concurrency/coroutine-smoke) 覆盖任务创建、
 上下文保存、让出和有限轮次调度。组件不依赖具体外设；需要调整任务数量或
 上下文大小时，在 `ecos menuconfig` 中启用对应的 `COMPONENT_COROUTINE_*`
 配置。
 
 头文件：`components/LightCoroutine/include/coroutine.h`、`yield.h`，
-配置见 `conf.h`。组件源码使用 GCC 的 computed-goto 扩展，SDK 3.0 的
+配置见 `conf.h`。组件源码使用 GCC 的 computed-goto 扩展，SDK 锁定的
 RISC-V GCC 工具链已覆盖该语法。
 示例：`examples/concurrency/coroutine-smoke`。
 
@@ -185,7 +185,7 @@ round-robin 调度、1 ms 轮询 tick、sleep/wake、挂起/恢复，并把 Lett
 
 ## sfud（串口 Flash 通用驱动）
 
-3.0 组件 ID 为 `sfud`，需要 Board 提供 `qspi` 和 `console` 能力。示例
+组件 ID 为 `sfud`，需要 Board 提供 `qspi` 和 `console` 能力。示例
 [flash-sfud](../../examples/storage/flash-sfud) 覆盖初始化与设备识别；实板
 擦写、校验和掉电恢复仍按人工验收清单执行。
 
@@ -220,7 +220,7 @@ sfud_err sfud_write_status(const sfud_flash *flash, bool is_volatile, uint8_t st
 
 ## fatfs（FatFs 文件系统）
 
-3.0 组件 ID 为 `fatfs`，需要 Board 提供 `qspi` 和 `console` 能力；示例
+组件 ID 为 `fatfs`，需要 Board 提供 `qspi` 和 `console` 能力；示例
 [flash-fatfs](../../examples/storage/flash-fatfs) 只做非破坏性挂载探测。
 头文件：`components/fatfs/include/ff.h`（ChaN FatFs R0.16），SDK 胶水：`ffinit.h`。
 
@@ -261,9 +261,9 @@ FRESULT format_filesystem(void); /* 显式格式化并挂载，会擦除卷 */
 
 ## letter-shell（命令行 Shell）
 
-3.0 组件 ID 为 `letter-shell`，需要 Board 提供 `console` 能力；示例
+组件 ID 为 `letter-shell`，需要 Board 提供 `console` 能力；示例
 [letter-shell-smoke](../../examples/concurrency/letter-shell-smoke) 覆盖命令表初始化、
-公共控制台收发回调和 `help` 命令解析。组件随 3.0 release 提供；串口交互、
+公共控制台收发回调和 `help` 命令解析。串口交互、
 长时间输入、退格/历史/方向键和边界输入仍需按板卡完成实板验收。
 
 头文件：`components/letter-shell/include/shell.h`，
@@ -311,7 +311,7 @@ shell 的字节收发钩子，SDK 已对接系统串口。
 
 ## letter-shell-fs（文件系统命令）
 
-3.0 组件 ID 为 `letter-shell-fs`，依赖 `letter-shell` 和 `fatfs`。头文件：
+组件 ID 为 `letter-shell-fs`，依赖 `letter-shell` 和 `fatfs`。头文件：
 `components/letter-shell-fs/include/ecos/shell/fs.h`。示例
 [text-editor](../../examples/storage/text-editor) 在挂载已有卷后注册 `cd`、`ls`、
 `touch` 和 `edit` 命令。
@@ -332,7 +332,7 @@ Letter-Shell 命令表注册它们。该组件目前只用于单一活动 Shell 
 
 ## soft-spi（GPIO bit-bang SPI）
 
-3.0 组件 ID 为 `soft-spi`，依赖 `driver-gpio`。头文件：
+组件 ID 为 `soft-spi`，依赖 `driver-gpio`。头文件：
 `components/soft_spi/include/ecos/soft_spi.h`。它替代旧的固定引脚实现。Board 通过 `soft-spi-bus` 资源声明四个
 引脚和 mode，配置阶段生成 `ecos/board_resources.h` 宏，应用不能把板卡引脚写进组件。
 
@@ -362,7 +362,7 @@ ecos_soft_spi_stop(&bus);
 
 ## text-editor（终端文本编辑器）
 
-3.0 组件 ID 为 `text-editor`，依赖 `fatfs` 和 `letter-shell`，要求 Target 声明
+组件 ID 为 `text-editor`，依赖 `fatfs` 和 `letter-shell`，要求 Target 声明
 `ram-64k` 能力。编辑器状态约占 42 KiB 静态 RAM；当前示例
 [text-editor](../../examples/storage/text-editor) 支持 C1、C2、L3.1 和 L4 C1/C2/C3。
 T1-Pico 片内 RAM 不足，L3 缺少示例所需的 QSPI 资源。
@@ -374,11 +374,11 @@ FatFs 卷，并在自己的 Letter-Shell 命令表注册 `edit` 和文件系统�
 按 `Esc` 才会丢弃。单文件最多 24 KiB、8192 行，超限时拒绝加载或插入。
 示例不会自动格式化空 Flash；格式化前须先备份卷内数据。
 
-组件和示例随 3.0 release 提供；保存、重启后读取、终端兼容性及掉电行为需要实板验收。
+保存、重启后读取、终端兼容性及掉电行为需要实板验收。
 
 ## fcc（小型 C 编译器）
 
-3.0 组件 ID 为 `fcc`，依赖 `fatfs`、`letter-shell`，要求 Target 声明
+组件 ID 为 `fcc`，依赖 `fatfs`、`letter-shell`，要求 Target 声明
 `rv32im-exec-sram`；当前只有 C2 支持。[fcc 示例](../../examples/storage/fcc) 挂载已有
 FatFs 卷，在 Shell 中注册 `fcc <source.c>` 和 `fcc-run`。前者把源码编译到链接脚本
 预留的 32 KiB 片内 SRAM，后者执行最近一次成功编译的无参 `main`。
@@ -386,4 +386,4 @@ FatFs 卷，在 Shell 中注册 `fcc <source.c>` 和 `fcc-run`。前者把源码
 它只实现整数、函数、条件、循环和少量运算符，不是完整 C 编译器。
 
 两个 C2 启动 profile 已完成交叉构建和地址检查；实板运行、栈余量与文件系统读写
-仍需按 C2 板卡和人工验收清单确认。组件和示例随 3.0 release 提供。
+仍需按 C2 板卡和[实机清单](../hardware/board-checklist.md)确认。

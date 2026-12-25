@@ -82,6 +82,8 @@ int main(void)
 
 ## 注意事项
 
+- 通用示例优先使用 `ECOS_TIMER_DEFAULT`。多实例应用先查询实例数。`ysyx-2512-1` 提供 Timer0～3，默认将 25 MHz 输入预分频到 1 MHz，支持轮询到期但无法读取 CNT。
+
 - 轮询延时函数（`delay_us/ms/s`）会在内部临时改写该 Timer 实例的配置，因此
   **不要与同一实例的周期计时（start/is_expired）混用**；需要两者时请用不同
   实例。

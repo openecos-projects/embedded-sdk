@@ -85,6 +85,7 @@ int main(void)
 ## 注意事项
 
 - 地址一律为 **7 位**（不含读写位），范围 0x08–0x77 之外的保留地址不要扫。
-- `probe` 的 0（NACK）是正常结果不是错误；只有负数才表示总线故障。
+- `probe` 返回 1 表示 ACK，返回 0 表示 NACK，负数表示故障。读写事务的长度必须大于零。
+- `ysyx-2512-1` 的 I2C0 使用 GPIO0[27:28]，分频范围 `1..256`。组合事务在写后发重复 START，最后一个读字节带 STOP。读写遇到 NACK、仲裁丢失或超时分别返回 `ECOS_ERR_NOT_FOUND`、`ECOS_ERR_IO` 或 `ECOS_ERR_TIMEOUT`，异常时后端尝试释放总线。
 - 挂接设备驱动（AHT20、EEPROM 等）前必须先 `ecos_i2c_init` 同一实例，
   见 [devices.md](devices.md)。

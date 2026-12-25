@@ -11,7 +11,8 @@ ecos_interrupt_global_enable();
 ecos_timer_start(ECOS_TIMER_DEFAULT);
 ```
 
-当前实现覆盖 T1-Pico Timer0 和实验性 CH32V103 TIM2（公共实例号均为 0）。
+当前实现覆盖 T1-Pico、T2-Pico 的 Timer0 和实验性 CH32V103 TIM2（公共实例号均为 0）。
+三个目标的构建和实机采集流程见[跨板 Timer IRQ 验证](../hardware/development-guide-v4.md)。
 注册回调后，重新初始化、反初始化或使用同一 Timer 做轮询延时会返回
 `ECOS_ERR_BUSY`。回调中只更新状态，注销前应先停止 Timer。
 
