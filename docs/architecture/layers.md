@@ -18,7 +18,7 @@ examples/peripherals/i2c/aht20/main.c
 | Device | 外部器件协议和数据格式 | `ecos/device/*.h` |
 | Driver | 公共配置、参数、返回值 | `ecos/driver/*.h` |
 | HAL | SDK 内部硬件操作契约 | `hal/*/include/ecos/hal/` |
-| Architecture | RISC-V CSR、当前 hart 中断保存与恢复、屏障 | [arch/riscv/](../../arch/riscv/README.md) |
+| Architecture | RISC-V CSR、当前 hart 中断保存与恢复、屏障、机器态整数现场 | [arch/riscv/](../../arch/riscv/README.md) |
 | Target | 寄存器、启动和内存布局 | `components/soc/` |
 
 `Component` 是构建单位。BSP、Driver、Device、HAL 契约和部分中间件都可以拥有 `ecos-component.yml`。`components/` 同时容纳基础库、中间件和芯片实现，判断依赖应查看清单和源码。

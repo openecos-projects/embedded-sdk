@@ -35,4 +35,4 @@ flowchart TD
 
 ## 当前边界
 
-CPU 指令集和 ABI 由各 Target 指定。Trap 入口、上下文保存与中断控制器仍由支持它们的 Target 实现。`arch/riscv/` 提供按编译器 ISA 特性裁剪的内联操作。[统一时间与超时组件](../api/time.md)按需选用可用的时基。通用运行环境入口仍待实现。使用现有 [公共接口](../api/README.md) 时应检查具体 Target 的返回值与限制。
+CPU 指令集和 ABI 由各 Target 指定。`arch/riscv/` 提供按编译器 ISA 特性裁剪的内联操作和机器态整数现场保存与恢复。Target 选择 Trap 入口、向量模式和中断控制器实现。[统一时间与超时组件](../api/time.md)按需选用可用的时基。通用运行环境入口仍待实现。使用现有 [公共接口](../api/README.md) 时应检查具体 Target 的返回值与限制。

@@ -154,5 +154,5 @@ GPIO、I2C 和 QSPI 已移除旧头文件。ST7735、ST7789、PCF8563 和 SGP30
 接口时请显式包含 `ecos/driver/i2c.h`。
 
 Timer 的轮询延时和计数读取迁移见 [Timer](timer.md)，周期回调见
-[Timer Interrupt](timer-interrupt.md)。CL1-2512 的异常处理扩展见
+[Timer Interrupt](timer-interrupt.md)。CL1 与 CH32 的异常处理和现场诊断见
 [Interrupt](interrupt.md)。所有 HAL 模块均使用 `ecos/hal/*` 头文件。

@@ -95,7 +95,9 @@ static inline void ch32v103_io_fence(void)
  * Public threshold masks priorities <= threshold; 0 permits every priority.
  * These helpers reject holes in the V103 IRQ map, not just out-of-range IDs. */
 int ch32v103_irq_source_valid(uint32_t source);
-void ecos_ch32v103_trap_handler(uint32_t mcause, uint32_t mepc, uint32_t mtval);
+struct ecos_riscv_trap_frame;
+void ecos_ch32v103_trap_handler(uint32_t mcause, uint32_t mepc, uint32_t mtval,
+                                const struct ecos_riscv_trap_frame *frame);
 
 /* Inspectable in a debugger; no serial I/O is attempted in exception context.
  * A user hook may override the weak, non-returning exception handler. */

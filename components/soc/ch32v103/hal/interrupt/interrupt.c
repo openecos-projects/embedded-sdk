@@ -26,6 +26,7 @@ static irq_entry_t entries[CH32V103_IRQ_COUNT];
 static uint32_t threshold;
 static uint8_t initialized;
 volatile ch32v103_fault_t ecos_ch32v103_last_fault;
+const struct ecos_riscv_trap_frame *volatile ecos_riscv_fault_frame;
 
 int ch32v103_irq_source_valid(uint32_t source)
 {
@@ -158,9 +159,11 @@ ecos_err_t hal_interrupt_disable(uint32_t source)
     uint32_t state;
     if (!ch32v103_irq_source_valid(source))
         return ECOS_ERR_INVALID_ARGUMENT;
-    if (initialized == 0u)
-        return ECOS_ERR_NOT_INITIALIZED;
     state = ch32v103_irq_lock();
+    if (entries[source].handler == NULL) {
+        ch32v103_irq_restore(state);
+        return ECOS_ERR_NOT_INITIALIZED;
+    }
     entries[source].enabled = 0u;
     irq_disable_hw(source);
     ch32v103_irq_restore(state);
@@ -205,11 +208,13 @@ void ecos_ch32v103_exception_handler(uint32_t mcause, uint32_t mepc, uint32_t mt
         ;
 }
 
-void ecos_ch32v103_trap_handler(uint32_t mcause, uint32_t mepc, uint32_t mtval)
+void ecos_ch32v103_trap_handler(uint32_t mcause, uint32_t mepc, uint32_t mtval,
+                                const struct ecos_riscv_trap_frame *frame)
 {
     uint32_t source = mcause & ~MCAUSE_INTERRUPT;
     if ((mcause & MCAUSE_INTERRUPT) == 0u || !ch32v103_irq_source_valid(source)) {
         hal_interrupt_global_disable();
+        ecos_riscv_fault_frame = frame;
         ecos_ch32v103_last_fault.mcause = mcause;
         ecos_ch32v103_last_fault.mepc = mepc;
         ecos_ch32v103_last_fault.mtval = mtval;

@@ -13,9 +13,9 @@ RNG 的寄存器写入顺序是保留差异的实例。`ysyx-2512-1` 先使能�
 
 ## CL1 系列
 
-`cl1-2512` 和 `cl1-2606` 的 `capability_sources` 直接引用 `cl1-common/hal/` 下的基础 GPIO 和 CLINT。每个 Target 的 `include/cl1_hal_config.h` 选择本型号的寄存器定义、端口数、引脚上限和时基。CL1-2512 有 A 至 D 四个端口，CL1-2606 只有 A 和 B。两款板卡的 CLINT 均为 5 MHz，CL1-2606 仍按振荡器配置计算频率。
+`cl1-2512` 和 `cl1-2606` 的 `capability_sources` 直接引用 `cl1-common/hal/` 下的基础 GPIO、CLINT 和 PLIC。每个 Target 的 `include/cl1_hal_config.h` 选择本型号的寄存器定义、端口数、引脚上限和时基。CL1-2512 有 A 至 D 四个端口，CL1-2606 只有 A 和 B。两款板卡的 CLINT 均为 5 MHz，CL1-2606 仍按振荡器配置计算频率。
 
-GPIO 中断和 PLIC 仍由型号单独实现，保留中断源、优先级和阈值检查差异。UART 波特率配置、I²C 传输与错误恢复、Timer 通道数及中断状态各有差异，继续由独立后端维护。RCU、SDRAM、DMA、MSHC 沿用各自的能力声明。
+GPIO 中断仍按型号实现。共享 PLIC 通过配置头选择源数量、优先级上限和 Trap 符号，保留型号间的阈值差异。UART 波特率配置、I²C 传输与错误恢复、Timer 通道数及中断状态各有差异，继续由独立后端维护。RCU、SDRAM、DMA、MSHC 沿用各自的能力声明。
 
 ## 回归检查
 

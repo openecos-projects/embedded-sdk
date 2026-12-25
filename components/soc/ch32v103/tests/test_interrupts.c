@@ -109,7 +109,7 @@ void ecos_ch32v103_exception_handler(uint32_t mcause, uint32_t mepc, uint32_t mt
 static void dispatch(uint32_t source)
 {
     uint32_t state = ch32v103_irq_lock();
-    ecos_ch32v103_trap_handler(0x80000000u | source, 0x1234u, 0u);
+    ecos_ch32v103_trap_handler(0x80000000u | source, 0x1234u, 0u, NULL);
     ch32v103_irq_restore(state);
 }
 static int is_enabled(uint32_t source)
@@ -168,6 +168,7 @@ static void test_pfic(void)
     assert(ecos_interrupt_enable(53u) == ECOS_ERR_NOT_INITIALIZED);
     assert(ecos_interrupt_free(14u) == ECOS_OK);
     assert(ecos_interrupt_free(14u) == ECOS_ERR_NOT_INITIALIZED);
+    assert(ecos_interrupt_disable(14u) == ECOS_ERR_NOT_INITIALIZED);
     assert(ecos_interrupt_alloc(12u, 1u, increment, &calls) == ECOS_OK);
     assert(ecos_interrupt_free(12u) == ECOS_OK);
     /* Unallocated peripheral IRQ is masked rather than repeatedly dispatched. */
@@ -318,11 +319,11 @@ static void test_exti(void)
 static void test_faults(void)
 {
     if (setjmp(fault_return) == 0) {
-        ecos_ch32v103_trap_handler(2u, 0x123456u, 0xDEADu);
+        ecos_ch32v103_trap_handler(2u, 0x123456u, 0xDEADu, NULL);
         assert(0);
     }
     if (setjmp(fault_return) == 0) {
-        ecos_ch32v103_trap_handler(0x80000023u, 0x100u, 0u); /* reserved IRQ35 */
+        ecos_ch32v103_trap_handler(0x80000023u, 0x100u, 0u, NULL); /* reserved IRQ35 */
         assert(0);
     }
 }

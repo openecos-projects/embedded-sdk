@@ -36,6 +36,8 @@ class ReleaseManifestTest(unittest.TestCase):
         excludes = sdk_manifest.release_excludes(manifest)
         for relative in (
             "arch/riscv/include/ecos/arch/riscv.h",
+            "arch/riscv/include/ecos/arch/riscv_context.h",
+            "components/soc/cl1-common/hal/interrupt/interrupt.c",
             "components/soc/ch32v103/ecos-soc.yml",
             "components/soc/ysyx-2512-common/include/ysyx_2512_soc.h",
             "components/soc/ysyx-2512-common/hal/qspi/qspi.c",

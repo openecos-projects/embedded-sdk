@@ -37,6 +37,20 @@ void update_flags(volatile unsigned *flags, unsigned mask)
 
 机器态底层接口包括 `ecos_riscv_mstatus_read()`、`ecos_riscv_mstatus_read_clear(mask)`、`ecos_riscv_mstatus_set(mask)`、`ecos_riscv_mstatus_clear(mask)`、`ecos_riscv_mie_set(mask)`、`ecos_riscv_mie_clear(mask)` 与 `ecos_riscv_mtvec_write(entry)`。读清操作返回修改前的值。`mtvec` 的对齐和模式位由调用方根据芯片要求设置。使用 `ECOS_RISCV_MSTATUS_MIE`、`ECOS_RISCV_MIE_MEIE` 区分全局开关与机器外部中断使能。
 
+## 机器态 Trap 现场
+
+[ecos/arch/riscv_context.h](include/ecos/arch/riscv_context.h) 同时供 C 和预处理汇编使用。`ecos_machine_trap handler, read_mtval` 保存整数现场，向 C 分发函数传入 `mcause`、`mepc`、`mtval` 和帧指针。函数正常返回后恢复 `mepc`、`mstatus` 和整数寄存器，执行 `mret`。入口要求 Zicsr、机器态和可用的当前栈。向量模式和入口对齐由 Target 选择。
+
+| ABI | 保存的整数寄存器 | 帧大小 |
+| --- | --- | ---: |
+| RV32E / ILP32E | x1、x3..x15 | 80 B |
+| RV32I / ILP32 | x1、x3..x31 | 144 B |
+| RV64I / LP64 | x1、x3..x31 | 272 B |
+
+`ecos_riscv_trap_frame_t` 以 XLEN 为槽宽。`gpr[0]` 保存 x1，x3 起按 `gpr[n-2]` 访问，随后是 `mepc`、`mstatus`、`mcause`、`mtval`。x0 恒为零，用 `ecos_riscv_interrupted_sp(frame)` 从原始帧位置还原 x2。RV32 帧末尾两个保留槽没有有效数据。帧大小为 16 的倍数，保持进入时的栈对齐。另需预留 C 调用链和回调栈空间。没有独立中断栈，也不保存浮点、向量或其他扩展状态。
+
+`ecos_riscv_is_interrupt(cause)` 判断最高位，`ecos_riscv_cause_code(cause)` 取其余位。链接中断后端后，进入不可返回的异常钩子前会设置 `ecos_riscv_fault_frame`，供调试器或钩子只读检查。指针指向当前栈，不能跨复位或栈复用保存，普通中断不发布此指针。CL1 暂未确认 `mtval`，对应槽固定为零；CH32 从 CSR 读取。RV32E、RV64I 仅验证了帧和返回路径，现有正式中断后端使用 RV32I 系列 ABI。此帧不提供调度、嵌套中断或线程切换接口。
+
 ## 屏障
 
 | 接口 | 作用 |

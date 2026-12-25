@@ -50,7 +50,7 @@ build:
     i2c:
       - hal/i2c/i2c.c
     interrupt:
-      - hal/interrupt/interrupt.c
+      - ../cl1-common/hal/interrupt/interrupt.c
       - hal/interrupt/trap.S
     qspi:
       - hal/qspi/qspi.c

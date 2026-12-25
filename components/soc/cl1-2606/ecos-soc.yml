@@ -41,7 +41,7 @@ build:
       - hal/rcu/rcu.c
     dma:
       - hal/dma/dma.c
-      - hal/interrupt/interrupt.c
+      - ../cl1-common/hal/interrupt/interrupt.c
       - hal/interrupt/trap.S
     cl1-2606-mshc:
       - hal/mshc/mshc.c
@@ -55,12 +55,12 @@ build:
       - ../cl1-common/hal/gpio/gpio.c
     gpio-interrupt:
       - hal/gpio/gpio_interrupt.c
-      - hal/interrupt/interrupt.c
+      - ../cl1-common/hal/interrupt/interrupt.c
       - hal/interrupt/trap.S
     i2c:
       - hal/i2c/i2c.c
     interrupt:
-      - hal/interrupt/interrupt.c
+      - ../cl1-common/hal/interrupt/interrupt.c
       - hal/interrupt/trap.S
     qspi:
       - hal/qspi/qspi.c
@@ -75,7 +75,7 @@ build:
     timer-interrupt:
       - hal/timer/timer_interrupt.c
       - hal/timer/timer.c
-      - hal/interrupt/interrupt.c
+      - ../cl1-common/hal/interrupt/interrupt.c
       - hal/interrupt/trap.S
     uart:
       - hal/uart/uart.c
