@@ -1,6 +1,6 @@
 #include "ecos/arch/riscv.h"
 #include "ecos/hal/rcu.h"
-#include "cl1_2512_soc.h"
+#include "cl1_wait.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -17,35 +17,6 @@
 static int rcu_id_is_valid(hal_rcu_id_t id)
 {
     return id == HAL_RCU_ID_0;
-}
-
-/**
- * 稳定读取核心本地计时器的 64 位当前值。
- */
-static uint64_t cru_read_mtime(void)
-{
-    uint32_t high_before;
-    uint32_t low;
-    uint32_t high_after;
-
-    do {
-        high_before = REG_CLINT_MTIME_HIGH;
-        low = REG_CLINT_MTIME_LOW;
-        high_after = REG_CLINT_MTIME_HIGH;
-    } while (high_before != high_after);
-
-    return ((uint64_t)high_after << 32) | low;
-}
-
-/**
- * 使用核心本地计时器等待指定数量的计时周期。
- */
-static void cru_delay_ticks(uint64_t ticks)
-{
-    uint64_t start = cru_read_mtime();
-
-    while ((cru_read_mtime() - start) < ticks) {
-    }
 }
 
 ecos_err_t hal_rcu_init(hal_rcu_id_t id, const hal_rcu_config_t *config)
@@ -116,7 +87,11 @@ ecos_err_t hal_rcu_pll_apply(hal_rcu_id_t id, const hal_rcu_pll_config_t *config
     settle_ticks = config->settle_ticks != 0u
                        ? config->settle_ticks
                        : CL1_2512_PLL_SETTLE_TICKS_DEFAULT;
-    cru_delay_ticks(settle_ticks);
+    if (!cl1_delay_ticks(settle_ticks)) {
+        ecos_riscv_memory_fence();
+        ecos_riscv_fence_i();
+        return ECOS_ERR_TIMEOUT;
+    }
     REG_CRU_CLK_CTRL = config->keep_apb ? CL1_2512_CRU_CLK_CTRL_KEEP_APB
                                         : CL1_2512_CRU_CLK_CTRL_SWITCH_ALL;
 

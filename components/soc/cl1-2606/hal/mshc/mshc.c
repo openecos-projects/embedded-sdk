@@ -47,7 +47,7 @@ static ecos_err_t fail(ecos_err_t err)
 
 static ecos_err_t wait_event(uint16_t mask)
 {
-    uint32_t start = REG_CLINT_MTIME_LOW;
+    cl1_wait_t wait = cl1_wait_ms(1000);
     do {
         uint16_t status = NORMAL;
         if (status & 0x8000u)
@@ -56,7 +56,7 @@ static ecos_err_t wait_event(uint16_t mask)
             NORMAL = mask;
             return ECOS_OK;
         }
-    } while (!cl1_elapsed_ms(start, 1000));
+    } while (!cl1_wait_expired(&wait));
     return fail(ECOS_ERR_TIMEOUT);
 }
 
@@ -65,14 +65,14 @@ static ecos_err_t command(unsigned cmd, uint32_t arg, unsigned flags, uint16_t m
     sd.command = cmd;
     sd.argument = arg;
     sd.response = 0;
-    uint32_t start = REG_CLINT_MTIME_LOW;
+    cl1_wait_t wait = cl1_wait_ms(500);
     unsigned inhibit = (flags & DATA) || flags == R1B ? 3u : 1u;
     while (PRESENT & inhibit)
-        if (cl1_elapsed_ms(start, 500)) return fail(ECOS_ERR_TIMEOUT);
+        if (cl1_wait_expired(&wait)) return fail(ECOS_ERR_TIMEOUT);
     NORMAL = 0xffffu;
     ERROR = 0xffffu;
     while ((NORMAL & 0x803bu) || ERROR)
-        if (cl1_elapsed_ms(start, 500)) return fail(ECOS_ERR_TIMEOUT);
+        if (cl1_wait_expired(&wait)) return fail(ECOS_ERR_TIMEOUT);
     SD32(0x08) = arg;
     SD16(0x0c) = mode;
     SD16(0x0e) = (cmd << 8) | flags;
@@ -103,9 +103,9 @@ static ecos_err_t set_clock(uint32_t hz)
     sd.clock_hz = actual;
     /* Pad CLK is driven by CRU, not by the SDHCI frequency-select field. */
     CLOCK = 1;
-    uint32_t start = REG_CLINT_MTIME_LOW;
+    cl1_wait_t wait = cl1_wait_ms(100);
     while (!(CLOCK & 2u))
-        if (cl1_elapsed_ms(start, 100)) return fail(ECOS_ERR_TIMEOUT);
+        if (cl1_wait_expired(&wait)) return fail(ECOS_ERR_TIMEOUT);
     CLOCK = 7;
     return ECOS_OK;
 }
@@ -171,14 +171,14 @@ static ecos_err_t prepare_width(bool writing)
 static ecos_err_t wait_card_ready(void)
 {
     const uint32_t dat0 = 1u << 20;
-    uint32_t start = REG_CLINT_MTIME_LOW;
+    cl1_wait_t wait = cl1_wait_ms(1000);
     while ((PRESENT & (dat0 | 2u)) != dat0)
-        if (cl1_elapsed_ms(start, 1000)) return fail(ECOS_ERR_TIMEOUT);
+        if (cl1_wait_expired(&wait)) return fail(ECOS_ERR_TIMEOUT);
     do {
         ECOS_RETURN_ON_ERROR(command(13, sd.rca, R1, 0));
         /* READY_FOR_DATA and CURRENT_STATE == TRAN. */
         if ((sd.response & 0x1f00u) == 0x900u) return ECOS_OK;
-    } while (!cl1_elapsed_ms(start, 1000));
+    } while (!cl1_wait_expired(&wait));
     return fail(ECOS_ERR_TIMEOUT);
 }
 #endif
@@ -187,9 +187,9 @@ ecos_err_t cl1_sd_deinit(void)
 {
     sd.ready = false;
     if (sd.reset_pending) {
-        uint32_t start = REG_CLINT_MTIME_LOW;
+        cl1_wait_t wait = cl1_wait_ms(100);
         while (RESET & 7u) {
-            if (cl1_elapsed_ms(start, 100)) {
+            if (cl1_wait_expired(&wait)) {
                 /* Keep the clock and ownership until reset is confirmed. */
                 sd.recovery_error = ECOS_ERR_TIMEOUT;
                 return sd.recovery_error;
@@ -212,9 +212,9 @@ static ecos_err_t host_init(uint32_t transfer_hz, unsigned width)
     ECOS_RETURN_ON_ERROR(cl1_sd_deinit());
     sd = (cl1_sd_status_t){ .width = 1 };
     RESET = 7u;
-    uint32_t start = REG_CLINT_MTIME_LOW;
+    cl1_wait_t wait = cl1_wait_ms(100);
     while (RESET & 7u)
-        if (cl1_elapsed_ms(start, 100)) return fail(ECOS_ERR_TIMEOUT);
+        if (cl1_wait_expired(&wait)) return fail(ECOS_ERR_TIMEOUT);
     SD8(0x29) = 0x0fu;
     SD8(0x2e) = 0x0eu;
     SD16(0x3e) = 0;
@@ -223,8 +223,8 @@ static ecos_err_t host_init(uint32_t transfer_hz, unsigned width)
     SD16(0x34) = 0x3bu;
     SD16(0x36) = 0xffffu;
     ECOS_RETURN_ON_ERROR(set_clock(CL1_2606_SD_IDENT_HZ));
-    start = REG_CLINT_MTIME_LOW;
-    while (!cl1_elapsed_ms(start, 1)) {}
+    if (!cl1_delay_ticks(CL1_2606_CLINT_MTIME_FREQ_HZ / 1000u))
+        return fail(ECOS_ERR_TIMEOUT);
     return command(0, 0, 0, 0);
 }
 
@@ -252,12 +252,12 @@ ecos_err_t cl1_sd_init(uint32_t transfer_hz, unsigned width)
     ECOS_RETURN_ON_ERROR(host_init(transfer_hz, width));
     ECOS_RETURN_ON_ERROR(command(8, 0x1aau, R1, 0));
     if ((sd.response & 0xfffu) != 0x1aau) return fail(ECOS_ERR_UNSUPPORTED);
-    uint32_t start = REG_CLINT_MTIME_LOW;
+    cl1_wait_t wait = cl1_wait_ms(1500);
     do {
         ECOS_RETURN_ON_ERROR(command(55, 0, R1, 0));
         ECOS_RETURN_ON_ERROR(command(41, 0x40ff8000u, R3, 0));
         sd.ocr = sd.response;
-        if (cl1_elapsed_ms(start, 1500)) return fail(ECOS_ERR_TIMEOUT);
+        if (cl1_wait_expired(&wait)) return fail(ECOS_ERR_TIMEOUT);
     } while (!(sd.ocr & 0x80000000u));
     ECOS_RETURN_ON_ERROR(command(2, 0, R2, 0));
     return select_card(transfer_hz, width);
@@ -348,11 +348,11 @@ ecos_err_t cl1_sdio_init(uint32_t transfer_hz, unsigned width)
     sd.io_functions = (sd.response >> 28) & 7u;
     if (!voltage || !sd.io_functions || (sd.response & (1u << 27)))
         return fail(ECOS_ERR_UNSUPPORTED); /* no combo card negotiation */
-    uint32_t start = REG_CLINT_MTIME_LOW;
+    cl1_wait_t wait = cl1_wait_ms(1500);
     do {
         ECOS_RETURN_ON_ERROR(command(5, voltage, R3, 0));
         sd.ocr = sd.response;
-        if (cl1_elapsed_ms(start, 1500)) return fail(ECOS_ERR_TIMEOUT);
+        if (cl1_wait_expired(&wait)) return fail(ECOS_ERR_TIMEOUT);
     } while (!(sd.ocr & 0x80000000u));
     return select_card(transfer_hz, width);
 }
@@ -390,11 +390,11 @@ ecos_err_t cl1_sdio_enable(unsigned fn, bool enable)
     uint8_t control, bit = 1u << fn;
     ECOS_RETURN_ON_ERROR(cl1_sdio_readb(0, 2, &control));
     ECOS_RETURN_ON_ERROR(cl1_sdio_writeb(0, 2, enable ? control | bit : control & ~bit));
-    uint32_t start = REG_CLINT_MTIME_LOW;
+    cl1_wait_t wait = cl1_wait_ms(1000);
     do {
         ECOS_RETURN_ON_ERROR(cl1_sdio_readb(0, 3, &control));
         if (!!(control & bit) == enable) return ECOS_OK;
-    } while (!cl1_elapsed_ms(start, 1000));
+    } while (!cl1_wait_expired(&wait));
     return fail(ECOS_ERR_TIMEOUT);
 }
 

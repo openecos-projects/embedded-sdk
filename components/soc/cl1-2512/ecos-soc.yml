@@ -31,9 +31,12 @@ build:
   sources:
     - startup/start.S
     - startup/early_init.c
+    - hal/sdram/sdram.c
   include_dirs:
+    - ../../../hal/sdram/include
     - include
     - ../../../arch/riscv/include
+    - ../cl1-common/include
   capability_sources:
     monotonic-time:
       - ../common/hal/time/clint_time.c
@@ -61,8 +64,6 @@ build:
       - hal/timer/timer_interrupt.c
     uart:
       - hal/uart/uart.c
-    sdram:
-      - hal/sdram/sdram.c
   capability_include_dirs:
     monotonic-time:
       - ../../../hal/time/include
@@ -91,8 +92,6 @@ build:
       - ../../../hal/timer/include
     uart:
       - ../../../hal/uart/include
-    sdram:
-      - ../../../hal/sdram/include
   outputs:
     - elf
     - bin

@@ -100,7 +100,10 @@ static ecos_err_t transfer(hal_i2c_id_t i2c, uint8_t address,
         for (uint32_t remaining = IC_POLL_LIMIT; remaining; --remaining) {
             uint32_t raw = IC_RAW_INTR_STAT;
             if (raw & IC_TX_ABRT) {
-                result = (IC_TX_ABRT_SOURCE & 1u) ? ECOS_ERR_NOT_FOUND : ECOS_ERR_IO;
+                /* Only a lone 7-bit address NACK means absent. The upper
+                 * bits count flushed FIFO entries, not abort causes. */
+                uint32_t causes = IC_TX_ABRT_SOURCE & 0x1ffffu;
+                result = causes == 1u ? ECOS_ERR_NOT_FOUND : ECOS_ERR_IO;
                 break;
             }
             if ((raw & IC_STOP_DET) && !(IC_STATUS & 1u)) {

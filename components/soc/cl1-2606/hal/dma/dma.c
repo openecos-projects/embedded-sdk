@@ -241,9 +241,9 @@ ecos_err_t hal_dma_stop(hal_dma_channel_t n)
     ECOS_RETURN_ON_ERROR(check(n));
     mask_channel(n, false);
     ENABLE = 1u << (n + 8);
-    uint32_t start = REG_CLINT_MTIME_LOW;
+    cl1_wait_t wait = cl1_wait_ms(100);
     while (ENABLE & (1u << n))
-        if (cl1_elapsed_ms(start, 100)) return ECOS_ERR_TIMEOUT;
+        if (cl1_wait_expired(&wait)) return ECOS_ERR_TIMEOUT;
     cl1_dma_sync();
     if (channels[n].progress == DMA_RUNNING) {
         uint32_t bit = 1u << n;

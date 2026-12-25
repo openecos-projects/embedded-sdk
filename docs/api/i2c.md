@@ -84,6 +84,9 @@ int main(void)
 
 ## 注意事项
 
+- T1-Pico 丢失仲裁时停止驱动总线，返回 `ECOS_ERR_IO`，不向其他主机占用的总线发送 STOP。STOP 后总线或传输状态无法空闲时返回 `ECOS_ERR_TIMEOUT`。这两类故障都会禁用控制器，确认总线释放后重新初始化。`deinit` 只关闭本机控制器。
+- T2-Pico 的 `probe` 在单独出现七位地址 NACK 时返回 0。若同时报告仲裁丢失等错误则返回 `ECOS_ERR_IO`。关闭控制器超时后需重新初始化。
+
 - 地址一律为 **7 位**（不含读写位），范围 0x08–0x77 之外的保留地址不要扫。
 - `probe` 返回 1 表示 ACK，返回 0 表示 NACK，负数表示故障。读写事务的长度必须大于零。
 - `ysyx-2512-1` 的 I2C0 使用 GPIO0[27:28]，分频范围 `1..256`。组合事务在写后发重复 START，最后一个读字节带 STOP。读写遇到 NACK、仲裁丢失或超时分别返回 `ECOS_ERR_NOT_FOUND`、`ECOS_ERR_IO` 或 `ECOS_ERR_TIMEOUT`，异常时后端尝试释放总线。

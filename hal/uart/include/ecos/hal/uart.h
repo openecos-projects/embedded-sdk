@@ -32,6 +32,9 @@ typedef struct {
 
 ecos_err_t hal_uart_init(hal_uart_port_t port,
                          const hal_uart_config_t *config);
+/* Per byte, independent of interrupts and the availability of a time source. */
+#define HAL_UART_TX_POLL_LIMIT 1000000u
+
 int hal_uart_write(hal_uart_port_t port, const uint8_t *data, size_t size);
 int hal_uart_read(hal_uart_port_t port, uint8_t *data, size_t size);
 int hal_uart_try_read(hal_uart_port_t port, uint8_t *data);

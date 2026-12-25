@@ -1,5 +1,5 @@
 #include "ecos/hal/timer.h"
-#include "cl1_2512_soc.h"
+#include "cl1_wait.h"
 #include "timer_internal.h"
 
 #include <limits.h>
@@ -10,7 +10,7 @@
 #define TIMER_TICKS_PER_MICROSECOND \
     (CL1_2512_TIMER_CLOCK_HZ / 1000000u)
 #define TIMER_MAX_PERIOD_US \
-    (UINT32_MAX / TIMER_TICKS_PER_MICROSECOND)
+    (UINT32_MAX / TIMER_TICKS_PER_MICROSECOND - 1000u)
 #define TIMER_CONTROL_ENABLE        (1u << 0)
 #define TIMER_CONTROL_USER_DEFINED  (1u << 1)
 
@@ -136,8 +136,13 @@ ecos_err_t hal_timer_delay_us(hal_timer_id_t timer, uint32_t duration_us)
             (void)hal_timer_deinit(timer);
             return result;
         }
+        /* Allow 1 ms beyond the requested period for control and sampling. */
+        cl1_wait_t wait = cl1_wait_ticks((config.period_ticks + 1000u) *
+                                         (CL1_CLINT_MTIME_FREQ_HZ / 1000000u));
         do {
             result = hal_timer_is_expired(timer);
+            if (result == 0 && cl1_wait_expired(&wait))
+                result = ECOS_ERR_TIMEOUT;
         } while (result == 0);
         if (result < 0) {
             (void)hal_timer_deinit(timer);

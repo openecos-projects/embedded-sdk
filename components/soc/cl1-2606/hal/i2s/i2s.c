@@ -95,7 +95,7 @@ static int move(cl1_i2s_frame_t *rx, const cl1_i2s_frame_t *tx, size_t count)
     if (dma & dir) return ECOS_ERR_BUSY;
     if (rx && !running) return ECOS_ERR_INVALID_STATE;
     for (size_t n = 0; n < count; ++n) {
-        uint32_t start = REG_CLINT_MTIME_LOW;
+        cl1_wait_t wait = cl1_wait_ms(100);
         for (;;) {
             uint32_t status = ISR;
             if (status & (rx ? 2u : 0x20u)) {
@@ -103,7 +103,7 @@ static int move(cl1_i2s_frame_t *rx, const cl1_i2s_frame_t *tx, size_t count)
                 return n ? (int)n : ECOS_ERR_IO;
             }
             if (status & (rx ? 1u : 0x10u)) break;
-            if (!running || cl1_elapsed_ms(start, 100))
+            if (!running || cl1_wait_expired(&wait))
                 return n ? (int)n : running ? ECOS_ERR_TIMEOUT : ECOS_ERR_BUSY;
         }
         if (rx) {

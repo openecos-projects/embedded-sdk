@@ -1,7 +1,7 @@
 #ifndef CL1_2606_TRANSFER_H
 #define CL1_2606_TRANSFER_H
 
-#include "cl1_2606_soc.h"
+#include "cl1_wait.h"
 #include "ecos/error.h"
 
 #ifdef CONFIG_BOARD_SD_IDENT_HZ
@@ -22,11 +22,6 @@ static inline void cl1_dma_sync(void)
 {
     /* CL1 Syn_fence: fence.i cleans D-cache; fence invalidates it. */
     __asm__ volatile("fence.i\n\tfence iorw, iorw" ::: "memory");
-}
-
-static inline bool cl1_elapsed_ms(uint32_t start, uint32_t ms)
-{
-    return REG_CLINT_MTIME_LOW - start >= ms * (CL1_2606_CLINT_MTIME_FREQ_HZ / 1000u);
 }
 
 /* Both clients stop their peripheral before changing its clock. */

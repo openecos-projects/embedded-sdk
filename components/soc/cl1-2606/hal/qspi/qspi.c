@@ -57,8 +57,10 @@ static int qspi_wait_tx_space(void)
     uint32_t timeout = QSPI_TIMEOUT;
 
     while ((REG_QSPI_0_SR & QSPI_STATUS_TX_NOT_FULL) == 0u) {
-        if (timeout-- == 0u)
+        if (timeout-- == 0u) {
+            qspi_reset();
             return ECOS_ERR_TIMEOUT;
+        }
     }
     return ECOS_OK;
 }
@@ -75,6 +77,7 @@ static int qspi_wait_idle(void)
             return ECOS_OK;
         --timeout;
     }
+    qspi_reset();
     return ECOS_ERR_TIMEOUT;
 }
 
@@ -83,12 +86,15 @@ static int qspi_wait_rx_data(void)
     uint32_t timeout = QSPI_TIMEOUT;
 
     while (timeout != 0u) {
-        if ((REG_QSPI_0_RISR & QSPI_RISR_RX_OVERFLOW) != 0u)
+        if ((REG_QSPI_0_RISR & QSPI_RISR_RX_OVERFLOW) != 0u) {
+            qspi_reset();
             return ECOS_ERR_IO;
+        }
         if ((REG_QSPI_0_SR & QSPI_STATUS_RX_NOT_EMPTY) != 0u)
             return ECOS_OK;
         --timeout;
     }
+    qspi_reset();
     return ECOS_ERR_TIMEOUT;
 }
 
@@ -190,13 +196,17 @@ ecos_err_t hal_spi_transfer_byte(hal_spi_id_t id, uint8_t tx, uint8_t *rx)
     if (id || !rx) return ECOS_ERR_INVALID_ARGUMENT;
     if (owner != SSI_SPI) return ECOS_ERR_NOT_INITIALIZED;
     int rc = qspi_wait_tx_space();
-    if (rc) return rc;
+    if (rc) {
+        qspi_configure(REG_QSPI_0_CTRLR0, 0);
+        return rc;
+    }
     REG_QSPI_0_DR = wire_byte(tx);
     REG_QSPI_0_SER = QSPI_SER_CS0;
     rc = qspi_wait_rx_data();
     if (!rc) {
-        *rx = wire_byte(REG_QSPI_0_DR);
+        uint8_t byte = wire_byte(REG_QSPI_0_DR);
         rc = qspi_wait_idle();
+        if (!rc) *rx = byte;
     }
     REG_QSPI_0_SER = 0;
     if (rc) qspi_configure(REG_QSPI_0_CTRLR0, 0);

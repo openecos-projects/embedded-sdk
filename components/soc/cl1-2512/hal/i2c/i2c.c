@@ -51,17 +51,23 @@ static ecos_err_t i2c_wait_for_transfer(void)
     return ECOS_OK;
 }
 
+static ecos_err_t i2c_disable(ecos_err_t error)
+{
+    REG_I2C_0_CTRL = 0u;
+    i2c_initialized[0] = 0u;
+    return error;
+}
+
 static ecos_err_t i2c_wait_idle(void)
 {
-    uint32_t timeout = I2C_TRANSFER_TIMEOUT;
-
-    while ((REG_I2C_0_SR & I2C_STATUS_BUSY) != 0u) {
-        if ((REG_I2C_0_SR & I2C_STATUS_ARBITRATION_LOST) != 0u)
-            return ECOS_ERR_IO;
-        if (timeout-- == 0u)
-            return ECOS_ERR_TIMEOUT;
+    for (uint32_t polls = I2C_TRANSFER_TIMEOUT; polls; --polls) {
+        uint32_t status = REG_I2C_0_SR;
+        if (status & I2C_STATUS_ARBITRATION_LOST)
+            return i2c_disable(ECOS_ERR_IO);
+        if (!(status & (I2C_STATUS_BUSY | I2C_STATUS_TRANSFER_IN_PROGRESS)))
+            return ECOS_OK;
     }
-    return ECOS_OK;
+    return i2c_disable(ECOS_ERR_TIMEOUT);
 }
 
 static ecos_err_t i2c_stop(void)
@@ -69,6 +75,15 @@ static ecos_err_t i2c_stop(void)
     REG_I2C_0_CMD = I2C_COMMAND_CLEAR_STATUS;
     REG_I2C_0_CMD = I2C_COMMAND_STOP;
     return i2c_wait_idle();
+}
+
+static ecos_err_t i2c_abort(ecos_err_t error)
+{
+    /* Arbitration loss transfers ownership to another master. Never drive STOP. */
+    if (error == ECOS_ERR_IO || (REG_I2C_0_SR & I2C_STATUS_ARBITRATION_LOST))
+        return i2c_disable(ECOS_ERR_IO);
+    ecos_err_t cleanup = i2c_stop();
+    return cleanup == ECOS_OK ? error : cleanup;
 }
 
 static ecos_err_t i2c_send_byte(uint8_t value, uint8_t command)
@@ -132,17 +147,13 @@ ecos_err_t hal_i2c_init(hal_i2c_id_t i2c,
 
 ecos_err_t hal_i2c_deinit(hal_i2c_id_t i2c)
 {
-    ecos_err_t result;
-
     if (!i2c_id_is_valid(i2c))
         return ECOS_ERR_INVALID_ARGUMENT;
     if (i2c_initialized[i2c] == 0u)
         return ECOS_ERR_NOT_INITIALIZED;
 
-    result = i2c_stop();
-    REG_I2C_0_CTRL = 0u;
-    i2c_initialized[i2c] = 0u;
-    return result;
+    /* Every synchronous transfer already ends in STOP or disables this port. */
+    return i2c_disable(ECOS_OK);
 }
 
 int hal_i2c_probe(hal_i2c_id_t i2c, uint8_t address)
@@ -161,10 +172,8 @@ int hal_i2c_probe(hal_i2c_id_t i2c, uint8_t address)
         result = i2c_stop();
         return result == ECOS_OK ? 0 : result;
     }
-    if (result != ECOS_OK) {
-        (void)i2c_stop();
-        return result;
-    }
+    if (result != ECOS_OK)
+        return i2c_abort(result);
     result = i2c_stop();
     return result == ECOS_OK ? 1 : result;
 }
@@ -206,8 +215,7 @@ ecos_err_t hal_i2c_write(hal_i2c_id_t i2c,
     return i2c_stop();
 
 fail:
-    (void)i2c_stop();
-    return result;
+    return i2c_abort(result);
 }
 
 ecos_err_t hal_i2c_read(hal_i2c_id_t i2c,
@@ -237,8 +245,7 @@ ecos_err_t hal_i2c_read(hal_i2c_id_t i2c,
     return i2c_wait_idle();
 
 fail:
-    (void)i2c_stop();
-    return result;
+    return i2c_abort(result);
 }
 
 ecos_err_t hal_i2c_write_read(hal_i2c_id_t i2c,
@@ -280,6 +287,5 @@ ecos_err_t hal_i2c_write_read(hal_i2c_id_t i2c,
     return i2c_wait_idle();
 
 fail:
-    (void)i2c_stop();
-    return result;
+    return i2c_abort(result);
 }

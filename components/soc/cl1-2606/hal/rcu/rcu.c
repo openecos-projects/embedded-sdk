@@ -71,18 +71,16 @@ static inline __attribute__((always_inline)) void irq_restore(uint32_t status)
     ecos_riscv_irq_restore(status);
 }
 
-static RAM void delay(uint32_t ticks)
+static RAM bool delay(uint32_t ticks)
 {
-    uint32_t start = REG_CLINT_MTIME_LOW;
-    while (REG_CLINT_MTIME_LOW - start < ticks) {}
+    return cl1_delay_ticks(ticks);
 }
 
 static RAM bool write_checked(volatile uint32_t *reg, uint32_t value)
 {
     *reg = value;
     ecos_riscv_io_fence();
-    delay(GUARD_TICKS);
-    return *reg == value;
+    return delay(GUARD_TICKS) && *reg == value;
 }
 
 /* CLK_STATUS mirrors the request. Only the counters observe mux outputs.
@@ -92,11 +90,17 @@ static RAM bool sample(uint32_t mask, uint32_t *lo, uint32_t *hi)
 {
     uint32_t saved = REG_CRU_MEASURE_EN;
     REG_CRU_MEASURE_EN = saved & ~mask;
-    delay(GUARD_TICKS);
+    if (!delay(GUARD_TICKS)) {
+        REG_CRU_MEASURE_EN = saved;
+        return false;
+    }
     bool cleared = mask == UART_REF ? !(REG_CRU_FLASH_UART_RATIO >> 16) :
                    !(REG_CRU_CPU_AXI_RATIO | REG_CRU_AHB_APB_RATIO);
     REG_CRU_MEASURE_EN = saved | mask;
-    delay(3u * 256u + GUARD_TICKS);
+    if (!delay(3u * 256u + GUARD_TICKS)) {
+        REG_CRU_MEASURE_EN = saved;
+        return false;
+    }
     if (mask == UART_REF) {
         *lo = REG_CRU_FLASH_UART_RATIO >> 16;
     } else {
@@ -197,12 +201,12 @@ static RAM void snapshot(pll_state_t *s)
 
 static RAM ecos_err_t wait_ready(uint32_t ticks)
 {
-    uint32_t start = REG_CLINT_MTIME_LOW;
+    cl1_wait_t wait = cl1_wait_ticks(CL1_2606_CLINT_MTIME_FREQ_HZ / 100u);
     while (!(REG_CRU_PLL_STATUS & PLL_READY)) {
-        if (REG_CLINT_MTIME_LOW - start >= CL1_2606_CLINT_MTIME_FREQ_HZ / 100u)
+        if (cl1_wait_expired(&wait))
             return ECOS_ERR_TIMEOUT;
     }
-    delay(ticks < GUARD_TICKS ? GUARD_TICKS : ticks);
+    if (!delay(ticks < GUARD_TICKS ? GUARD_TICKS : ticks)) return ECOS_ERR_TIMEOUT;
     return REG_CRU_PLL_STATUS & PLL_READY ? ECOS_OK : ECOS_ERR_IO;
 }
 
@@ -210,7 +214,7 @@ static RAM ecos_err_t wait_ready(uint32_t ticks)
 static RAM ecos_err_t program(const pll_state_t *s, uint32_t ticks)
 {
     REG_CRU_PLL_CTRL3 = (REG_CRU_PLL_CTRL3 & PLL_WRITABLE) & ~PLL_ENABLE;
-    delay(GUARD_TICKS);
+    if (!delay(GUARD_TICKS)) return ECOS_ERR_TIMEOUT;
     if (REG_CRU_PLL_CTRL3 & PLL_ENABLE) return ECOS_ERR_IO;
     REG_CRU_PLL_CTRL0 = s->od;
     REG_CRU_PLL_CTRL2 = s->n;

@@ -1,5 +1,6 @@
 #include "ecos/hal/sdram.h"
 #include "cl1_2512_soc.h"
+#include "cl1_2512_sdram.h"
 
 #include <stdint.h>
 
@@ -19,12 +20,19 @@ static void sdram_delay(uint32_t count)
     }
 }
 
-ecos_err_t hal_sdram_init(void)
+static ecos_err_t sdram_check_ready(void)
+{
+    if (REG_SDRAM_CONTROL != SDRAM_CONTROL_NORMAL ||
+        REG_SDRAM_REFRESH != SDRAM_REFRESH_NORMAL ||
+        (REG_SDRAM_COMMAND & 0x0fu) != 0u)
+        return ECOS_ERR_INVALID_STATE;
+    return ECOS_OK;
+}
+
+/* Always perform the established cold-start sequence, even on a warm reset. */
+ecos_err_t cl1_2512_sdram_startup(void)
 {
     uint32_t readback;
-
-    if (REG_SDRAM_CONTROL == SDRAM_CONTROL_NORMAL)
-        return ECOS_OK;
 
     REG_SDRAM_COMMAND = SDRAM_COMMAND_NOP;
     readback = REG_SDRAM_COMMAND;
@@ -56,5 +64,11 @@ ecos_err_t hal_sdram_init(void)
     REG_SDRAM_COMMAND = 0u;
     (void)REG_SDRAM_COMMAND;
     __asm__ volatile("fence rw, rw" : : : "memory");
-    return readback == SDRAM_CONTROL_NORMAL ? ECOS_OK : ECOS_ERR_IO;
+    return readback == SDRAM_CONTROL_NORMAL ? sdram_check_ready() : ECOS_ERR_IO;
+}
+
+ecos_err_t hal_sdram_init(void)
+{
+    /* Startup owns the controller. Never reprogram a potentially live heap. */
+    return sdram_check_ready();
 }

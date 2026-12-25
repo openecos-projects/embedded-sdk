@@ -45,6 +45,9 @@ int main(void)
     cfg.baud_rate = 9600u;
     assert(hal_uart_init(HAL_UART_PORT_1, &cfg) == ECOS_OK);
     assert(uart1_div == 50000000u / 9600u - 1u);
+    lsr = 0x100u;
+    assert(hal_uart_write(HAL_UART_PORT_1, &tx, 1u) == ECOS_ERR_TIMEOUT && trx == 0u);
+    lsr = 0u;
     assert(hal_uart_write(HAL_UART_PORT_1, &tx, 1u) == 1 && trx == tx);
     lsr = 0x80u;
     assert(hal_uart_try_read(HAL_UART_PORT_1, &rx) == 0 && rx == 0u);
@@ -54,6 +57,8 @@ int main(void)
     trx = 0x42u;
     assert(hal_uart_read(HAL_UART_PORT_1, &rx, 1u) == 1 && rx == 0x42u);
     assert(uart0_lc == 3u && uart0_ie == 0u && uart0_data == 13u);
+    assert(hal_uart_write(HAL_UART_PORT_0, &tx, 1u) == ECOS_ERR_TIMEOUT);
+    assert(uart0_data == 13u);
     uart0_ls = 0x20u;
     assert(hal_uart_write(HAL_UART_PORT_0, &tx, 1u) == 1);
     assert(uart0_data == tx && trx == 0x42u);

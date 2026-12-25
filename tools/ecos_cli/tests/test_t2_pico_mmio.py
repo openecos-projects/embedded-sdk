@@ -1,4 +1,4 @@
-"""Run T2-Pico startup and SD transfers only in a bounded RV32 register model."""
+"""Run CL1 startup and fault recovery in bounded RV32 register models."""
 import importlib.util
 import subprocess
 import sys
@@ -11,6 +11,10 @@ from test_ch32v103_build import build_dependencies_ready
 from ecos_cli.artifacts import inspect_elf
 
 SDK = Path(__file__).resolve().parents[3]
+UART = 0x10010000
+I2C = 0x10030000
+SSI = 0x10040000
+DMA_ENABLE = 0x110003A0
 SDRAM = 0x100B0000
 MSHC = 0x10090000
 MTIME = 0x0200BFF8
@@ -20,7 +24,8 @@ RETURN = 0x01001000
 
 @unittest.skipUnless(sys.platform == "linux" and importlib.util.find_spec("unicorn")
                      and build_dependencies_ready(), "requires Unicorn and RISC-V SDK tools")
-class T2PicoTest(unittest.TestCase):
+class Cl1Model:
+    board = None
     @classmethod
     def setUpClass(cls):
         workspace = SDK / "testdir"
@@ -28,24 +33,47 @@ class T2PicoTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(dir=workspace)
         cls.addClassCleanup(temp.cleanup)
         cli = [sys.executable, str(SDK / "tools/ecos.py"), "--sdk", str(SDK)]
-        subprocess.run([*cli, "project", "create", "sdram-init", "--board", "t2-pico",
+        subprocess.run([*cli, "project", "create", "sdram-init", "--board", cls.board,
                         "--path", temp.name], check=True, timeout=60)
         app = Path(temp.name) / "sdram-init"
         # Retain the public APIs in one linked image. Stop before entering main.
         manifest = app / "ecos-example.yml"
         example = yaml.safe_load(manifest.read_text(encoding="utf-8"))
-        example["components"].append("cl1-2606-mshc")
+        example["components"].extend(["driver-i2c", "driver-qspi", "driver-uart", "driver-timer"])
+        if cls.board == "t2-pico":
+            example["components"].extend(["cl1-2606-mshc", "cl1-2606-clock", "cl1-2606-i2s", "driver-dma"])
         manifest.write_text(yaml.safe_dump(example), encoding="utf-8")
         (app / "main.c").write_text('''
 #include "ecos/driver/sdram.h"
 #include "ecos/heap.h"
+#include "ecos/driver/i2c.h"
+#include "ecos/driver/qspi.h"
+#include "ecos/driver/uart.h"
+#include "ecos/driver/timer.h"
+static const ecos_uart_config_t uart = ECOS_UART_CONFIG_DEFAULT;
+static const void *volatile common[] = {
+    ecos_timer_delay_us, ecos_timer_is_expired,
+    ecos_sdram_init, ecos_heap_alloc, ecos_i2c_init, ecos_i2c_probe,
+    ecos_qspi_init, ecos_qspi_send_cmd, ecos_uart_write, ecos_uart_init, &uart
+};
+int main(void) { return common[0] == 0; }
+''' + ('''
 #include "ecos/cl1_2606/mshc.h"
-static const void *volatile keep[] = {
-    ecos_sdram_init, ecos_heap_alloc, cl1_sd_init, cl1_sd_read, cl1_sd_write,
+#include "ecos/cl1_2606/clock.h"
+#include "ecos/cl1_2606/i2s.h"
+#include "ecos/driver/dma.h"
+static const ecos_dma_config_t probe_dma_config = {
+    .direction = ECOS_DMA_DIRECTION_MEMORY_TO_MEMORY, .count = 4,
+    .peripheral_address = 0x01802000, .memory_address = 0x01802100,
+    .peripheral_width = ECOS_DMA_WIDTH_WORD, .memory_width = ECOS_DMA_WIDTH_WORD
+};
+__attribute__((retain, used)) static const void *const keep[] = {
+    &probe_dma_config, ecos_dma_init, ecos_dma_start, ecos_dma_stop, ecos_dma_deinit,
+    cl1_clock_measure, cl1_i2s_init, cl1_i2s_start, cl1_i2s_read, cl1_i2s_deinit,
+    cl1_sd_init, cl1_sd_read, cl1_sd_write, cl1_sd_deinit,
     cl1_sdio_init, cl1_sdio_read, cl1_sdio_write, cl1_sdio_writeb
 };
-int main(void) { return keep[0] == 0; }
-''', encoding="utf-8")
+''' if cls.board == "t2-pico" else ''), encoding="utf-8")
         subprocess.run([*cli, "build", "--project", str(app)], check=True, timeout=120)
         cls.symbols = inspect_elf(app / "build/retrosoc_fw.elf")["symbols"]
         cls.binary = (app / "build/retrosoc_fw.bin").read_bytes()
@@ -55,7 +83,8 @@ int main(void) { return keep[0] == 0; }
         self.cpu = Uc(UC_ARCH_RISCV, UC_MODE_RISCV32)
         for address, size in ((0x20000000, 0x10000), (0x01000000, 0x10000),
                               (0x01800000, 0x10000), (0x80000000, 0x40000),
-                              (0x10090000, 0x30000), (0x0200B000, 0x1000)):
+                              (0x10010000, 0x50000), (0x11000000, 0x1000),
+                              (0x10080000, 0x40000), (0x0200B000, 0x1000)):
             self.cpu.mem_map(address, size)
         self.cpu.mem_write(0x20000000, self.binary)
         self.write(0x100A0050, 0x111111)  # CRU selects reference clocks
@@ -74,7 +103,7 @@ int main(void) { return keep[0] == 0; }
 
     def on_read(self, cpu, access, address, size, value, user):
         if address == MTIME:
-            self.ticks += self.tick_step
+            self.ticks = (self.ticks + self.tick_step) & 0xffffffff
             self.write(MTIME, self.ticks)
         elif self.commands and self.commands[-1] == (4, 0):
             self.write(address, 0x20 if self.busy_reads else 0)
@@ -84,20 +113,173 @@ int main(void) { return keep[0] == 0; }
     def on_write(self, cpu, access, address, size, value, user):
         self.commands.append((address - SDRAM, value))
 
-    def call(self, name, *args):
+    def call(self, name, *args, budget=1_000_000):
         from unicorn.riscv_const import UC_RISCV_REG_A0, UC_RISCV_REG_PC, UC_RISCV_REG_RA, UC_RISCV_REG_SP
         stop = self.symbols["main"] if name == "_start" else RETURN
         self.cpu.reg_write(UC_RISCV_REG_RA, RETURN)
         self.cpu.reg_write(UC_RISCV_REG_SP, self.symbols["_stack_pointer"])
         for index, arg in enumerate(args):
             self.cpu.reg_write(UC_RISCV_REG_A0 + index, arg)
-        self.cpu.emu_start(self.symbols[name], stop, count=1_000_000)
+        self.cpu.emu_start(self.symbols[name], stop, count=budget)
         self.assertEqual(self.cpu.reg_read(UC_RISCV_REG_PC), stop, name)
         result = self.cpu.reg_read(UC_RISCV_REG_A0)
         # The allocator returns an address, all other tested APIs return signed errors.
         if name != "ecos_heap_alloc" and result >= 1 << 31:
             result -= 1 << 32
         return result
+
+    def test_timer_missing_expiry_deinitializes_and_retries(self):
+        self.call("_start")
+        status = 0x10080010 if self.board == "t1-pico" else 0x100800a8
+        for step in (100, 0):
+            self.tick_step = step
+            self.ticks = 0xffffff00
+            self.write(status, 0)
+            self.assertEqual(self.call("ecos_timer_delay_us", 0, 100), -5)
+            self.assertFalse(self.cpu.mem_read(0x10080008, 1)[0] & 1)
+            self.assertEqual(self.call("ecos_timer_is_expired", 0), -3)
+            self.write(status, 1)
+            self.assertEqual(self.call("ecos_timer_delay_us", 0, 100), 0)
+
+    def test_uart_partial_write_and_resume(self):
+        from unicorn import UC_HOOK_MEM_WRITE
+        self.call("_start")
+        self.assertEqual(self.call("ecos_uart_init", 0, self.symbols["uart"]), 0)
+        sent = []
+
+        def tx(cpu, access, address, size, value, user):
+            sent.append(value)
+            self.write(UART + 0x14, 0)
+
+        self.cpu.hook_add(UC_HOOK_MEM_WRITE, tx, begin=UART, end=UART)
+        self.cpu.mem_write(DATA, b'ab')
+        self.write(UART + 0x14, 0x20)
+        self.assertEqual(self.call("ecos_uart_write", 0, DATA, 2, budget=12_000_000), 1)
+        self.assertEqual(self.call("ecos_uart_write", 0, DATA + 1, 1, budget=12_000_000), -5)
+        self.write(UART + 0x14, 0x20)
+        self.assertEqual(self.call("ecos_uart_write", 0, DATA + 1, 1), 1)
+        self.assertEqual(sent, [97, 98])
+
+    def test_qspi_busy_releases_controller_before_retry(self):
+        self.call("_start")
+        self.write(DATA, 10)
+        self.assertEqual(self.call("ecos_qspi_init", 0, DATA), 0)
+        self.write(SSI + 0x28, 1)
+        self.assertEqual(self.call("ecos_qspi_send_cmd", 0, 6, 8, 0, 0, budget=15_000_000), -5)
+        for offset in (8, 16):
+            self.assertEqual(self.cpu.mem_read(SSI + offset, 4), bytes(4))
+        self.write(SSI + 0x28, 6)
+        self.assertEqual(self.call("ecos_qspi_send_cmd", 0, 6, 8, 0, 0), 0)
+
+
+class T1PicoTest(Cl1Model, unittest.TestCase):
+    board = "t1-pico"
+
+    def test_refresh_failure_excludes_external_heap(self):
+        from unicorn import UC_HOOK_MEM_READ
+        hook = self.cpu.hook_add(UC_HOOK_MEM_READ, lambda *args: self.write(SDRAM + 8, 0),
+                                 begin=SDRAM + 8, end=SDRAM + 8)
+        self.call("_start")
+        self.assertEqual(self.call("ecos_heap_alloc", 1, 64), 0)
+        self.assertNotEqual(self.call("ecos_heap_alloc", 0, 64), 0)
+        self.assertEqual(self.call("ecos_sdram_init"), -9)
+        self.assertEqual(self.commands, [(4, 11), (4, 11), (4, 9), (8, 10), (8, 800),
+                                         (4, 10), (0, 0x01f8000a), (4, 0)])
+        self.cpu.hook_del(hook)
+        self.call("_start")
+        self.assertEqual(self.call("ecos_sdram_init"), 0)
+        self.assertGreaterEqual(self.call("ecos_heap_alloc", 1, 64), 0x80000000)
+
+    def test_arbitration_loss_does_not_drive_stop(self):
+        from unicorn import UC_HOOK_MEM_WRITE
+        self.call("_start")
+        self.write(DATA, 10)
+        self.assertEqual(self.call("ecos_i2c_init", 0, DATA), 0)
+        commands = []
+
+        def command(cpu, access, address, size, value, user):
+            commands.append(value)
+            if value == 0x90:
+                self.write(I2C + 0x14, 0x60)
+
+        hook = self.cpu.hook_add(UC_HOOK_MEM_WRITE, command, begin=I2C + 16, end=I2C + 16)
+        self.assertEqual(self.call("ecos_i2c_probe", 0, 0x42), -4)
+        self.assertNotIn(0x40, commands)
+        self.assertEqual(self.cpu.mem_read(I2C, 4), bytes(4))
+        self.assertEqual(self.call("ecos_i2c_probe", 0, 0x42), -3)
+        self.cpu.hook_del(hook)
+        self.write(I2C + 0x14, 1)
+        self.assertEqual(self.call("ecos_i2c_init", 0, DATA), 0)
+        self.assertEqual(self.call("ecos_i2c_probe", 0, 0x42), 1)
+
+
+class T2PicoTest(Cl1Model, unittest.TestCase):
+    board = "t2-pico"
+
+    def test_stalled_clock_blocks_sd_commands_until_reinit(self):
+        self.call("_start")
+        card = Card(self.cpu, self.symbols)
+        self.tick_step = 0
+        self.assertEqual(self.call("cl1_sd_init", 20000000, 4), -5)
+        self.assertEqual(card.trace, [])
+        self.assertEqual(self.call("cl1_sd_read", 0, DATA, 1, 1), -3)
+        self.tick_step = 100
+        self.ticks = 0xfffff800
+        self.assertEqual(self.call("cl1_sd_init", 20000000, 4), 0)
+        self.tick_step = 0
+        card.dat0_ready = False
+        self.assertEqual(self.call("cl1_sd_write", 0, DATA, 1, 1), -5)
+        self.assertEqual([cmd for cmd, _, _ in card.trace].count(24), 1)
+        self.assertEqual(self.call("cl1_sd_read", 0, DATA, 1, 1), -3)
+
+    def test_stalled_clock_dma_stop_retains_channel(self):
+        from unicorn import UC_HOOK_MEM_READ
+        self.call("_start")
+        config = self.symbols["probe_dma_config"]
+        self.assertEqual(self.call("ecos_dma_init", 0, config), 0)
+        self.assertEqual(self.call("ecos_dma_start", 0), 0)
+        self.tick_step = 0
+        hook = self.cpu.hook_add(UC_HOOK_MEM_READ, lambda *args: self.write(DMA_ENABLE, 1),
+                                 begin=DMA_ENABLE, end=DMA_ENABLE)
+        self.assertEqual(self.call("ecos_dma_deinit", 0), -5)
+        self.assertEqual(self.call("ecos_dma_start", 0), -6)
+        self.cpu.hook_del(hook)
+        self.assertEqual(self.call("ecos_dma_deinit", 0), 0)
+        self.assertEqual(self.call("ecos_dma_start", 0), -3)
+        self.assertEqual(self.call("ecos_dma_init", 0, config), 0)
+
+    def test_stalled_measurement_restores_mask(self):
+        self.call("_start")
+        self.tick_step = 0
+        self.write(0x100A000C, 0x1111)
+        self.write(DATA, 0xabcdef)
+        self.assertEqual(self.call("cl1_clock_measure", DATA), -4)
+        self.assertEqual(self.cpu.mem_read(0x100A000C, 4), (0x1111).to_bytes(4, 'little'))
+        self.assertEqual(self.cpu.mem_read(DATA, 4), (0xabcdef).to_bytes(4, 'little'))
+
+    def test_i2s_stall_then_resume(self):
+        self.call("_start")
+        Card(self.cpu, self.symbols)  # stub the shared auxiliary clock
+        self.assertEqual(self.call("cl1_i2s_init", 2, 48000, DATA), 0)
+        self.assertEqual(self.call("cl1_i2s_start"), 0)
+        self.tick_step = 0
+        self.assertEqual(self.call("cl1_i2s_read", DATA, 1), -5)
+        self.write(0x10050038, 1)
+        self.assertEqual(self.call("cl1_i2s_read", DATA, 1), 1)
+        self.assertEqual(self.call("cl1_i2s_deinit"), 0)
+
+    def test_i2c_mixed_abort_is_not_absence(self):
+        from unicorn import UC_HOOK_MEM_WRITE
+        self.call("_start")
+        self.write(DATA, 10)
+        self.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda cpu, access, address, size, value, user:
+                          self.write(I2C + 0x9c, value), begin=I2C + 0x6c, end=I2C + 0x6c)
+        self.assertEqual(self.call("ecos_i2c_init", 0, DATA), 0)
+        self.write(I2C + 0x34, 0x40)
+        for causes, expected in ((0x1001, -4), (1, 0)):
+            self.write(I2C + 0x80, causes)
+            self.assertEqual(self.call("ecos_i2c_probe", 0, 0x42), expected)
+            self.assertEqual(self.cpu.mem_read(I2C + 0x6c, 4), bytes(4))
 
     def test_retained_busy_controller_never_registers_heap(self):
         self.busy_reads = -1

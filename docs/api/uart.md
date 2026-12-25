@@ -67,10 +67,10 @@ int main(void)
                         ecos_uart_init(ECOS_UART_PORT_1, &config),
                         "initialize UART1");
 
-    ECOS_PANIC_ON_ERROR(LOG_TAG,
-                        ecos_uart_write(ECOS_UART_PORT_1,
-                                        message, sizeof(message) - 1u),
-                        "write UART1");
+    int sent = ecos_uart_write(ECOS_UART_PORT_1, message, sizeof(message) - 1u);
+    ECOS_PANIC_ON_ERROR(LOG_TAG, sent, "write UART1");
+    if ((size_t)sent != sizeof(message) - 1u)
+        ECOS_PANIC_ON_ERROR(LOG_TAG, ECOS_ERR_TIMEOUT, "short UART1 write");
 
     for (;;) {
         int result = ecos_uart_try_read(ECOS_UART_PORT_1, &byte);
@@ -83,6 +83,9 @@ int main(void)
 ```
 
 ## 注意事项
+
+- 官方后端轮询发送就绪位时，每字节最多读取 `HAL_UART_TX_POLL_LIMIT` 次（当前为 1,000,000）。首字节等待耗尽返回 `ECOS_ERR_TIMEOUT`，已有进展则返回写入的字节数。返回正数只保证这些字节已交给外设。按协议决定是否从未发送的后缀继续，避免重发整帧。轮询次数不能换算成固定毫秒数。
+- `ecos_uart_read()` 保留等待指定字节数的阻塞语义。需要超时时，使用 `ecos_uart_try_read()` 配合[时间服务](time.md)和独立轮询上限。
 
 - 纯阻塞字节流：**没有中断、环形缓冲或 DMA API**；需要持续接收时请轮询
   `try_read` 或在专用任务中阻塞 `read`。

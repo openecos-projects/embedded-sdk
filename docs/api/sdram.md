@@ -7,7 +7,10 @@ ecos_err_t result = ecos_sdram_init();
 ```
 
 初始化时序、刷新周期和模式寄存器访问属于 Target HAL 的实现细节。T1-Pico 启动时
-已初始化 SDRAM，重复调用该接口不会重置正在使用的外部内存。
+执行一次完整初始化，核对控制字、刷新值和命令低四位，通过后才注册外部堆。
+核对失败时仍可使用 SDK 管理的片内堆。后续 `ecos_sdram_init()` 只复核配置，
+异常返回 `ECOS_ERR_INVALID_STATE`。它不会重置可能正在使用的外部内存，
+也不会补注册外部堆。配置恢复后需重新启动才能重新建立堆。
 
 [T2-Pico](../../boards/StarrySkyT2Pico/README.md) 默认不启用外部堆。
 启用 `CONFIG_BOARD_SDRAM_HEAP` 后，启动代码完成初始化并注册外部堆。

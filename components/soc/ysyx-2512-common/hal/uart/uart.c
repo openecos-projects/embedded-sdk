@@ -89,8 +89,10 @@ static int uart1_write(const uint8_t *data, size_t size)
     size_t index;
 
     for (index = 0u; index < size; ++index) {
-        while ((REG_UART_1_LSR & UART1_LSR_TX_FULL) != 0u)
-            ;
+        uint32_t polls = HAL_UART_TX_POLL_LIMIT;
+        while ((REG_UART_1_LSR & UART1_LSR_TX_FULL) != 0u) {
+            if (!--polls) return index ? (int)index : ECOS_ERR_TIMEOUT;
+        }
         REG_UART_1_TRX = data[index];
     }
     return (int)size;
@@ -145,8 +147,10 @@ int hal_uart_write(hal_uart_port_t port, const uint8_t *data, size_t size)
         return uart1_write(data, size);
 
     for (index = 0u; index < size; ++index) {
-        while ((REG_UART_0_LS & UART_LSR_THR_EMPTY) == 0u)
-            ;
+        uint32_t polls = HAL_UART_TX_POLL_LIMIT;
+        while ((REG_UART_0_LS & UART_LSR_THR_EMPTY) == 0u) {
+            if (!--polls) return index ? (int)index : ECOS_ERR_TIMEOUT;
+        }
         REG_UART_0_TH = data[index];
     }
     return (int)size;

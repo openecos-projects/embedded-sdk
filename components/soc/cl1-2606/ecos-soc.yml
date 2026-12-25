@@ -34,6 +34,7 @@ build:
   include_dirs:
     - include
     - ../../../arch/riscv/include
+    - ../cl1-common/include
   capability_sources:
     cl1-2606-i2s:
       - hal/i2s/i2s.c

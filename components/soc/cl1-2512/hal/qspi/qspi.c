@@ -55,8 +55,10 @@ static int qspi_wait_tx_space(void)
     uint32_t timeout = QSPI_TIMEOUT;
 
     while ((REG_QSPI_0_SR & QSPI_STATUS_TX_NOT_FULL) == 0u) {
-        if (timeout-- == 0u)
+        if (timeout-- == 0u) {
+            qspi_reset();
             return ECOS_ERR_TIMEOUT;
+        }
     }
     return ECOS_OK;
 }
@@ -73,6 +75,7 @@ static int qspi_wait_idle(void)
             return ECOS_OK;
         --timeout;
     }
+    qspi_reset();
     return ECOS_ERR_TIMEOUT;
 }
 
@@ -81,12 +84,15 @@ static int qspi_wait_rx_data(void)
     uint32_t timeout = QSPI_TIMEOUT;
 
     while (timeout != 0u) {
-        if ((REG_QSPI_0_RISR & QSPI_RISR_RX_OVERFLOW) != 0u)
+        if ((REG_QSPI_0_RISR & QSPI_RISR_RX_OVERFLOW) != 0u) {
+            qspi_reset();
             return ECOS_ERR_IO;
+        }
         if ((REG_QSPI_0_SR & QSPI_STATUS_RX_NOT_EMPTY) != 0u)
             return ECOS_OK;
         --timeout;
     }
+    qspi_reset();
     return ECOS_ERR_TIMEOUT;
 }
 

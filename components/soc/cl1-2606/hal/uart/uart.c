@@ -62,8 +62,10 @@ int hal_uart_write(hal_uart_port_t port, const uint8_t *data, size_t size)
     if (!base || (!data && size) || size > INT_MAX)
         return ECOS_ERR_INVALID_ARGUMENT;
     for (size_t index = 0; index < size; ++index) {
-        while (!(UART_LSR(base) & 0x20u))
-            ;
+        uint32_t polls = HAL_UART_TX_POLL_LIMIT;
+        while (!(UART_LSR(base) & 0x20u)) {
+            if (!--polls) return index ? (int)index : ECOS_ERR_TIMEOUT;
+        }
         UART_DATA(base) = data[index];
     }
     return (int)size;
