@@ -69,12 +69,12 @@ _ecos_complete() {{
     elif [[ "$cmd" == "test" && $COMP_CWORD -eq 2 ]]; then
         candidates="list build run"
     elif [[ "$cmd" == "test" && "${{COMP_WORDS[COMP_CWORD-1]}}" == "--backend" ]]; then
-        candidates="host unicorn serial uart-echo"
+        candidates="host unicorn serial uart-echo station"
     elif [[ "$cmd" == "test" && "$cur" == -* ]]; then
         candidates="--board --backend --format --help"
         case "$sub" in
             build) candidates+=" --project --path --dry-run" ;;
-            run) candidates+=" --project --port --timeout --junit --dry-run" ;;
+            run) candidates+=" --project --port --timeout --junit --station --evidence --retest-of --dry-run" ;;
         esac
     elif [[ "$cmd" == "schema" && $COMP_CWORD -eq 2 ]]; then
         candidates="{schemas}"
@@ -159,12 +159,12 @@ _ecos() {{
     elif [[ "$words[2]" == "test" && $CURRENT -eq 3 ]]; then
         candidates=(list build run)
     elif [[ "$words[2]" == "test" && "$words[CURRENT-1]" == "--backend" ]]; then
-        candidates=(host unicorn serial uart-echo)
+        candidates=(host unicorn serial uart-echo station)
     elif [[ "$words[2]" == "test" && "$PREFIX" == -* ]]; then
         candidates=(--board --backend --format --help)
         case "$words[3]" in
             build) candidates+=(--project --path --dry-run) ;;
-            run) candidates+=(--project --port --timeout --junit --dry-run) ;;
+            run) candidates+=(--project --port --timeout --junit --station --evidence --retest-of --dry-run) ;;
         esac
     elif [[ "$words[2]" == "schema" && $CURRENT -eq 3 ]]; then
         candidates=({schemas})
@@ -262,13 +262,16 @@ def _fish() -> str:
 {sdk_lines}
 {project_lines}
 complete -c ecos -f -n '__fish_seen_subcommand_from test' -a 'list build run'
-complete -c ecos -f -n '__fish_seen_subcommand_from test' -l backend -a 'host unicorn serial uart-echo' -r
+complete -c ecos -f -n '__fish_seen_subcommand_from test' -l backend -a 'host unicorn serial uart-echo station' -r
 complete -c ecos -f -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from build run' -l dry-run
 complete -c ecos -f -n '__fish_seen_subcommand_from test' -l board -r
 complete -c ecos -f -n '__fish_seen_subcommand_from test' -l format -a 'text json'
 complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from build' -l path -r
 complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from run' -l project -r
 complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from run' -l junit -r
+complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from run' -l station -r
+complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from run' -l evidence -r
+complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from run' -l retest-of -r
 complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from run' -l timeout -r
 complete -c ecos -n '__fish_seen_subcommand_from test; and __fish_seen_subcommand_from run' -l port -r
 {resource_lines}
@@ -354,9 +357,9 @@ Register-ArgumentCompleter -Native -CommandName ecos -ScriptBlock {{
     }} elseif ($command -eq 'test') {{
         $candidates = @('--board', '--backend', '--format', '--help')
         if ($subcommand -eq 'build') {{ $candidates += @('--project', '--path', '--dry-run') }}
-        if ($subcommand -eq 'run') {{ $candidates += @('--project', '--port', '--timeout', '--junit', '--dry-run') }}
+        if ($subcommand -eq 'run') {{ $candidates += @('--project', '--port', '--timeout', '--junit', '--station', '--evidence', '--retest-of', '--dry-run') }}
         if ($words[-2] -eq '--backend' -or $words[-1] -eq '--backend') {{
-            $candidates = @('host', 'unicorn', 'serial', 'uart-echo')
+            $candidates = @('host', 'unicorn', 'serial', 'uart-echo', 'station')
         }}
     }} elseif ($command -eq 'schema' -and $words.Count -le 3) {{
         $candidates = @({schemas})

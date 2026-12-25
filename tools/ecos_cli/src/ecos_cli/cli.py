@@ -1704,6 +1704,10 @@ def run_test(argv: Sequence[str], sdk_context: SdkContext) -> int:
             print(f"Built {data['suite']}: {data['path']}")
         elif data.get("output"):
             print(data["output"].rstrip())
+        if args.backend == "station" and "build_id" in data:
+            print(f"Build ID: {data['build_id']}")
+            if "evidence" in data:
+                print(f"Station: {data['station']['asset']} on {data['port']}  Evidence: {data['evidence']}")
         for item in diagnostics:
             ConsoleProgress().error(f"[{item['code']}] {item['message']}")
     return int(code)

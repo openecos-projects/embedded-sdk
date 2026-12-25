@@ -150,6 +150,10 @@ def run_image(app, name, idle, fault=None):
         cpu.hook_add(UC_HOOK_MEM_READ, sample, begin=mtime, end=mtime + 7)
     output, echo = bytearray(), bytearray()
     rx = bytearray(b"START deadbeef" + bytes(range(256)) * 16)
+    if name == "station":
+        rx = bytearray(b"ECOS_STATION START 0123456789abcdef station-smoke 3\n")
+        if fault == "id":
+            rx[19] = ord('G')
     if fault == "corrupt":
         rx[-1] = 0
     samples = iter([idle] * 32 + [1 - idle] * 32 + [idle] * 32)
@@ -207,6 +211,10 @@ def run_image(app, name, idle, fault=None):
             fired += 1
     else:
         raise AssertionError((name, fault, output, calls))
+    if name == "station":
+        assert not rx
+        assert bool(cpu.reg_read(A0)) == bool(fault)
+        return bytes(output)
     case = {"gpio": "gpio_cycle", "gpio-irq": "gpio_edges", "uart-echo": "uart_echo",
             "timer-irq": "timer_irq"}[name]
     contract = yaml.safe_load((app / "ecos-example.yml").read_text(encoding="utf-8"))["test"]

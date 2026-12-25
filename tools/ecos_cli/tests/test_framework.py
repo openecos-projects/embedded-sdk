@@ -71,7 +71,7 @@ class ProtocolTest(unittest.TestCase):
                 schema_contract.validate_manifest("example", manifest, Path("ecos-example.yml"))
         for shell in completion.SUPPORTED_SHELLS:
             text = completion.generate(shell)
-            for option in ("test", "backend", "unicorn", "uart-echo", "junit"):
+            for option in ("test", "backend", "unicorn", "uart-echo", "junit", "station", "evidence", "retest-of"):
                 self.assertIn(option, text)
 
     def test_host_timeout(self):
@@ -89,7 +89,7 @@ class CliCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
 
-    def cli(self, *args, code=0):
+    def cli(self, *args, code=0, diagnostic=None):
         result = subprocess.run([sys.executable, str(SDK / "tools/ecos.py"), "--sdk", str(SDK),
                                  *map(str, args), "--format", "json"], cwd=self.tmp,
                                 env=dict(os.environ, ECOS_USER_BSP_ROOT=str(self.tmp / "bsp"),
@@ -98,6 +98,8 @@ class CliCase(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         response = json.loads(result.stdout)
         self.assertEqual(response["status"], "error" if code else "ok")
+        if diagnostic:
+            self.assertEqual(response["diagnostics"][0]["code"], diagnostic)
         return response["data"]
 
 

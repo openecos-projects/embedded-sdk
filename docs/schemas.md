@@ -125,7 +125,7 @@ sources:
 | `unsupported_boards` | 显式排除的 Board ID。 |
 | `test` | 可选的自动化测试契约。声明后，`components` 必须包含 `test`。 |
 
-测试套件沿用 Example 名称和现有板级能力筛选。`cases` 为非空且名称唯一的有序列表，名称使用字母、数字、点、下划线或连字符，以字母或数字开头。`backends` 从 `host`、`unicorn`、`serial`、`uart-echo` 选择至少一项，不能重复。`serial` 只读。`uart-echo` 用于专用双向测试固件，会发送数据。可选 `observations` 为非空有序列表，元素遵循用例名的字符规则。成功时主机按顺序逐条比对第一条 CASE 之前的 `ECOS_OBS <元素>`，漏报、多报或错序均不通过。仅声明能满足相应[执行约定](cli.md#71-测试套件)的后端。
+测试套件沿用 Example 名称和现有板级能力筛选。`cases` 为非空且名称唯一的有序列表，名称使用字母、数字、点、下划线或连字符，以字母或数字开头。`backends` 从 `host`、`unicorn`、`serial`、`uart-echo`、`station` 选择至少一项，不能重复。`serial` 只读。`uart-echo` 和 `station` 用于专用双向测试固件，会发送数据。声明 `station` 时配置头额外定义字符串 `ECOS_STATION_BUILD_ID`，内容为本次工程配置指纹。工位协议 v1 用带序号的 DATA 报告各用例，暂不支持同时声明 `observations`。可选 `observations` 为非空有序列表，元素遵循用例名的字符规则。成功时主机按顺序逐条比对第一条 CASE 之前的 `ECOS_OBS <元素>`，漏报、多报或错序均不通过。仅声明能满足相应[执行约定](cli.md#71-测试套件)的后端。
 
 ```yaml
 schema: 1

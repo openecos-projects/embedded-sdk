@@ -695,6 +695,8 @@ def configure_project(
     configuration_fingerprint = _configuration_fingerprint(
         resolved["source_fingerprint"], config_content
     )
+    if "station" in resolved["example"].get("test", {}).get("backends", []):
+        header_content += f'\n#define ECOS_STATION_BUILD_ID "{configuration_fingerprint}"\n'
     resolved["configuration"] = {
         "fingerprint": configuration_fingerprint,
         "values": values,

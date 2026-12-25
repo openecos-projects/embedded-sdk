@@ -105,7 +105,7 @@ ecos toolchain --sdk 4.0.0-dev.0 status
 | `ecos toolchain install` | 下载或导入并安装锁定的工具链。 |
 | `ecos test list` | 列出声明测试契约的套件，可按 Board 或执行后端筛选。 |
 | `ecos test build` | 编译宿主测试程序或构建指定板卡的测试工程。 |
-| `ecos test run` | 运行可信宿主程序、模拟固件或被动采集串口，可导出 JUnit XML。 |
+| `ecos test run` | 运行可信宿主程序、模拟固件、只读采集或执行显式双向串口会话，可导出 JUnit XML。 |
 | `ecos project list` | 列出可创建的 Example、有效能力需求和兼容 Board。 |
 | `ecos project create EXAMPLE` | 从指定 Example 创建外部工程并写入工程元数据。 |
 | `ecos project set-board BOARD` | 设置 Board，并用 Board 清单映射覆盖 Target。 |
@@ -399,11 +399,12 @@ Windows 默认受管 wlink 使用 x86 构建，兼容常见的 WCH WDM 驱动；
 ### 7.1 测试套件
 
 ```text
-ecos test list [--board ID] [--backend host|unicorn|serial|uart-echo] [--format text|json]
-ecos test build NAME [--board ID] [--backend host|unicorn|serial|uart-echo] [--path PARENT]
-ecos test build --project DIR [--backend unicorn|serial|uart-echo]
+ecos test list [--board ID] [--backend host|unicorn|serial|uart-echo|station] [--format text|json]
+ecos test build NAME [--board ID] [--backend host|unicorn|serial|uart-echo|station] [--path PARENT]
+ecos test build --project DIR [--backend unicorn|serial|uart-echo|station]
 ecos test run NAME [--board ID] [--backend host|unicorn] [--timeout SECONDS] [--junit FILE]
 ecos test run --project DIR [--backend host|unicorn|serial|uart-echo] [--port PORT] [--timeout SECONDS] [--junit FILE]
+ecos test run --project DIR --backend station --port PORT --station FILE --evidence NEW_FILE [--retest-of FILE] [--timeout SECONDS] [--junit FILE]
 ```
 
 所有子命令都支持 `--format json`。`build` 与 `run` 可加 `--dry-run` 预览，校验选择及现有运行镜像，不创建目录、编译、执行、打开串口或写报告。预演不能确认实际端口或环境依赖是否可用。`NAME` 是在 [Example 清单](schemas.md#example-v1)声明了 `test` 的套件名。`list` 校验清单和能力，支持板卡别名，不检查工位和工具安装状态。`--board` 筛选兼容套件，`supported_boards` 仍列出该套件支持的全部板卡。普通示例不会自动执行。
@@ -422,6 +423,9 @@ ecos test run test-smoke --board t2-pico --backend unicorn
 | `unicorn` | 将验证过的 RISC-V ELF 装入运行地址，从 `main` 执行，替代 `bsp_console_init` 与 `ecos_stdio_write` | 需要 CLI 所用 Python 可导入 `unicorn`，已验证 2.1.4。最多 1000 万条指令、64 MiB 映射页和位于 `0x50000000` 的独立 64 KiB 栈。应用必须返回并提供相关符号。无复位流程、MMIO 或真实 UART 验证 |
 | `serial` | `build` 仅构建固件。`run` 使用 Board 的监视器配置，在整个窗口内只读采集 | `run` 必须显式指定 `--project DIR --backend serial --port PORT`。需自行确认已加载的镜像、端口、复位和接线。无自动烧录、复位命令或身份握手，`device_identity_verified` 为 `false` |
 | `uart-echo` | `build` 仅构建。`run` 在专用串口等待 READY，主动发送 START 和 4096 字节图案 | 必须显式指定 `--project DIR --backend uart-echo --port PORT`，先核实镜像、接线及独占端口。详见 [UART 回显规程](../examples/validation/validate-uart-echo/README.md) |
+| `station` | 匹配 READY 的版本、工程配置指纹、套件和用例数后发送带新会话号的 START | 仅用于声明该协议的固件。见[工位自检、JSON 示例和复测流程](../examples/validation/station-smoke/README.md) |
+
+`station` 运行时要求 `--station` 为 UTF-8 JSON 对象，必填字符串 `board`（规范 ID）、`asset`（板卡资产号）和 `port`（与 `--port` 相同），可选 `adapter_serial`。该字段启用串口适配器序列号唯一匹配。`--evidence` 指定已有目录中的新 JSON 文件，须与 `--junit` 分开。`--retest-of` 引用同一板型、资产与套件的既有会话文件。`--dry-run` 检查输入和本地制品，不枚举串口。`build_id` 取自 `configuration_fingerprint`，`images` 保存本地制品摘要。`build_id_matched`、`adapter_serial_matched` 和 `device_identity_verified` 独立记录。工位配置错误返回 3，端口、协议或证据写入失败返回 5。证据文件在打开端口前独占创建，记录会话结果，随后才生成 JUnit。
 
 [硬件验证用例](../components/validation/README.md)在构建和执行时都需明确选择声明的后端，例如 `ecos test build validate-timer-irq --board t2-pico --backend serial`。声明了 `observations` 的套件成功时还要逐项匹配首条 CASE 前的 `ECOS_OBS`。UART 二进制载荷单独比较，原始字节以十六进制保存在 JSON 的 `data.echo.capture_hex`。
 

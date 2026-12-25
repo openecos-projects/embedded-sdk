@@ -1,0 +1,8 @@
+schema: 1
+name: station-smoke
+sources: [main.c]
+components: [test, validation, driver-uart]
+requires: [console]
+test:
+  cases: [runtime_state, error_names, overlap_copy]
+  backends: [station]

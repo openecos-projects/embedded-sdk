@@ -52,6 +52,8 @@ class ReleaseManifestTest(unittest.TestCase):
             "boards/CH32V103C8T6/ecos-board.yml",
             "hal/spi/include/ecos/hal/spi.h",
             "drivers/spi/include/ecos/driver/spi.h",
+            "examples/validation/station-smoke/main.c",
+            "tools/ecos_cli/src/ecos_cli/testing/station.py",
             "examples/peripherals/rtc/counter/ecos-example.yml",
             ".agents/skills/ecos-sdk/SKILL.md",
             "tools/install_skill.py",

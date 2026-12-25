@@ -1202,6 +1202,9 @@ def _resolve_example(root: Path, expected_name: str, inputs: _Inputs) -> dict[st
     )
     if "test" in value and "test" not in components:
         raise ManifestValidationError(f"Example.test requires the test component in {path}")
+    contract = value.get("test", {})
+    if "station" in contract.get("backends", []) and "observations" in contract:
+        raise ManifestValidationError(f"station v1 does not support observations in {path}")
     for item in [*requires, *components]:
         project.validate_selection("Example dependency", item)
     for item in unsupported_boards:
