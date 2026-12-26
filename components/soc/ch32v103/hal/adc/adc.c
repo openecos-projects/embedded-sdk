@@ -25,6 +25,7 @@
 #define ADC_CTLR2_ADON 0x01u
 #define ADC_CTLR2_CAL 0x04u
 #define ADC_CTLR2_RSTCAL 0x08u
+#define ADC_CTLR2_EXTSEL_SWSTART (7u << 17) /* EXTSEL=111 selects software trigger. */
 #define ADC_CTLR2_EXTTRIG 0x00100000u
 #define ADC_CTLR2_SWSTART 0x00400000u
 #define ADC_CTLR2_TSVREFE 0x00800000u
@@ -130,7 +131,7 @@ ecos_err_t hal_adc_init(hal_adc_id_t adc, const hal_adc_config_t *config)
     ADC1_RSQR1 = 0u;
     ADC1_RSQR2 = 0u;
     ADC1_RSQR3 = config->channel;
-    ADC1_CTLR2 = ADC_CTLR2_ADON | ADC_CTLR2_EXTTRIG;
+    ADC1_CTLR2 = ADC_CTLR2_ADON | ADC_CTLR2_EXTSEL_SWSTART | ADC_CTLR2_EXTTRIG;
     if (config->channel >= 16u)
         ADC1_CTLR2 |= ADC_CTLR2_TSVREFE;
     ADC1_CTLR2 |= ADC_CTLR2_RSTCAL;
